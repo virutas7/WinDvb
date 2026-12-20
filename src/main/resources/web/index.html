@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WinDvb — Windows WinUSB DVB-T/T2/C Player</title>
+<script src="https://cdn.jsdelivr.net/npm/mpegts.js@1.7.3/dist/mpegts.min.js"></script>
+<style>
+  :root {
+    --bg: #0b0f17; --card: #131a26; --card2: #192233; --border: #253147;
+    --text: #e6edf7; --muted: #8b9bb4; --accent: #3b82f6; --accent2: #22d3ee;
+    --ok: #10b981; --warn: #f59e0b; --err: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+  header {
+    display: flex; align-items: center; justify-content: space-between; padding: 14px 24px;
+    background: var(--card); border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 36px; height: 36px; border-radius: 10px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 16px;
+  }
+  .brand h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.3px; }
+  .brand small { color: var(--muted); font-size: 12px; display: block; }
+  .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #1e293b; color: var(--muted); border: 1px solid var(--border); }
+  .badge.ok { background: rgba(16,185,129,.15); color: #34d399; border-color: rgba(16,185,129,.35); }
+  .badge.v4 { background: rgba(34,211,238,.12); color: #22d3ee; border-color: rgba(34,211,238,.35); }
+
+  main { max-width: 1360px; margin: 0 auto; padding: 20px; display: grid; grid-template-columns: 1.45fr 1fr; gap: 18px; }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+  .card h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+
+  .video-wrap { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16/9; border: 1px solid var(--border); }
+  video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+  .video-overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(11,15,23,.78); color: var(--muted); text-align: center; padding: 20px; pointer-events: none;
+  }
+  .video-overlay.hidden { display: none; }
+
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  select, input {
+    background: var(--card2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; font-size: 13px; outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  button, a.btn {
+    background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 8px 14px;
+    font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+  }
+  button.sec, a.btn.sec { background: var(--card2); color: var(--text); border: 1px solid var(--border); }
+  button.danger { background: var(--err); }
+  button.ok { background: var(--ok); }
+  button:hover, a.btn:hover { filter: brightness(1.1); }
+
+  .leds { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .led {
+    flex: 1; min-width: 72px; text-align: center; padding: 8px 6px; border-radius: 8px;
+    background: var(--card2); border: 1px solid var(--border); font-size: 12px; font-weight: 700; color: var(--muted);
+  }
+  .led.on { background: rgba(16,185,129,.16); border-color: rgba(16,185,129,.5); color: #34d399; }
+
+  .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+  .metric { background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+  .metric .k { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+  .metric .v { font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+  canvas { width: 100%; height: 92px; background: #0c121d; border: 1px solid var(--border); border-radius: 8px; display: block; }
+
+  .channels { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .ch-item {
+    display: flex; justify-content: space-between; align-items: center; padding: 9px 12px;
+    background: var(--card2); border: 1px solid var(--border); border-radius: 8px; cursor: pointer;
+  }
+  .ch-item:hover { border-color: var(--accent); }
+  .ch-item .meta { font-size: 11px; color: var(--muted); }
+  .prog { width: 100%; height: 6px; background: var(--card2); border-radius: 99px; overflow: hidden; margin-top: 8px; }
+  .prog > div { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .25s; }
+  .toast { margin-top: 8px; font-size: 12px; color: var(--muted); min-height: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">TV</div>
+    <div>
+      <h1>WinDvb Player</h1>
+      <small>Windows WinUSB Port of AndroidDvbDriver (RTL2832U / Blog V4 / MyGica / AF9035)</small>
+    </div>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <span id="v4Badge" class="badge v4" style="display:none;">RTL-SDR Blog V4 · Bias-T OFF (0V)</span>
+    <span id="connBadge" class="badge">Disconnected</span>
+  </div>
+</header>
+
+<main>
+  <!-- Left column: Video Player & Tuner Controls -->
+  <div style="display:flex;flex-direction:column;gap:18px;">
+    <div class="card">
+      <h2>
+        <span>Live TV Player (MPEG-TS)</span>
+        <span id="streamMeta" style="font-weight:500;text-transform:none;">Idle</span>
+      </h2>
+      <div class="video-wrap">
+        <video id="video" controls autoplay muted playsinline></video>
+        <div id="videoOverlay" class="video-overlay">
+          <div style="font-size:15px;font-weight:600;color:#cbd5e1;margin-bottom:6px;">Ready to Stream DVB-T / DVB-T2</div>
+          <div style="font-size:12px;max-width:400px;">Open your WinUSB dongle, tune to a multiplex with Lock, then click <b>Play Live Stream</b> or open <code>/playlist.m3u</code> in VLC.</div>
+        </div>
+      </div>
+      <div class="row">
+        <button onclick="startPlayer()">▶ Play Live Stream</button>
+        <button class="sec" onclick="stopPlayer()">■ Stop Player</button>
+        <a class="btn sec" href="/playlist.m3u" download="windvb.m3u">📺 Open in VLC (.m3u)</a>
+        <button id="recBtn" class="sec" onclick="toggleRecord()">⏺ Record .TS</button>
+      </div>
+      <div id="toast" class="toast"></div>
+    </div>
+
+    <div class="card">
+      <h2>Hardware &amp; Tuner</h2>
+      <div class="row" style="margin-top:0;">
+        <select id="devSelect" style="flex:1;min-width:220px;"></select>
+        <button class="sec" onclick="refreshDevices()">↻ Refresh</button>
+        <button class="ok" onclick="openDevice()">Open</button>
+        <button class="danger" onclick="closeDevice()">Close</button>
+      </div>
+      <div class="row">
+        <label style="font-size:12px;color:var(--muted);">Freq (MHz)</label>
+        <input id="freqInput" type="number" value="586" min="48" max="900" step="1" style="width:90px;">
+        <label style="font-size:12px;color:var(--muted);">BW</label>
+        <select id="bwSelect">
+          <option value="8" selected>8 MHz</option>
+          <option value="7">7 MHz</option>
+          <option value="6">6 MHz</option>
+        </select>
+        <label style="font-size:12px;color:var(--muted);">System</label>
+        <select id="sysSelect">
+          <option value="DVBT" selected>DVB-T</option>
+          <option value="DVBT2">DVB-T2</option>
+          <option value="DVBC">DVB-C</option>
+        </select>
+        <button onclick="tune()">Tune</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right column: Live Signal Telemetry & Channel Scanner -->
+  <div style="display:flex;flex-direction:column;gap:18px;">
+    <div class="card">
+      <h2>
+        <span>Signal Telemetry</span>
+        <span id="debugStr" style="font-weight:500;text-transform:none;">—</span>
+      </h2>
+      <div class="leds">
+        <div id="ledSig" class="led">SIGNAL</div>
+        <div id="ledCar" class="led">CARRIER</div>
+        <div id="ledVit" class="led">VITERBI</div>
+        <div id="ledSyn" class="led">SYNC</div>
+        <div id="ledLoc" class="led">LOCK</div>
+      </div>
+      <div class="metrics">
+        <div class="metric"><div class="k">SNR</div><div id="mSnr" class="v">0.0 dB</div></div>
+        <div class="metric"><div class="k">RF Strength</div><div id="mRf" class="v">0%</div></div>
+        <div class="metric"><div class="k">BER</div><div id="mBer" class="v">0</div></div>
+        <div class="metric"><div class="k">TS Rate</div><div id="mRate" class="v">0.00</div></div>
+      </div>
+      <canvas id="snrChart" width="520" height="92"></canvas>
+    </div>
+
+    <div class="card">
+      <h2>
+        <span>UHF Scanner &amp; Channels</span>
+        <span id="chCount" style="font-weight:500;text-transform:none;">0 services</span>
+      </h2>
+      <div class="row" style="margin-top:0;">
+        <span style="font-size:12px;color:var(--muted);">Ch</span>
+        <input id="scanStart" type="number" value="21" min="21" max="60" style="width:66px;">
+        <span style="font-size:12px;color:var(--muted);">to</span>
+        <input id="scanEnd" type="number" value="48" min="21" max="60" style="width:66px;">
+        <button onclick="startScan()">Scan UHF</button>
+        <button class="sec" onclick="stopScan()">Stop</button>
+      </div>
+      <div class="prog"><div id="scanBar"></div></div>
+      <div id="scanText" class="toast"></div>
+      <div id="channelList" class="channels"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+let player = null;
+let isRecording = false;
+const snrHistory = [];
+
+function toast(msg) { document.getElementById('toast').textContent = msg; }
+
+async function refreshDevices() {
+  const res = await fetch('/api/devices');
+  const devs = await res.json();
+  const sel = document.getElementById('devSelect');
+  sel.innerHTML = '';
+  if (!devs.length) {
+    sel.innerHTML = '<option value="0">No WinUSB DVB device found (check Zadig)</option>';
+    return;
+  }
+  devs.forEach(d => {
+    const opt = document.createElement('option');
+    opt.value = d.index;
+    opt.textContent = `[${d.index}] ${d.name} (${d.vid}:${d.pid})`;
+    sel.appendChild(opt);
+  });
+}
+
+async function openDevice() {
+  const idx = document.getElementById('devSelect').value || 0;
+  toast('Opening WinUSB device...');
+  const r = await (await fetch(`/api/open?index=${idx}`)).json();
+  toast(r.ok ? 'Device opened cleanly.' : 'Error: ' + r.error);
+}
+
+async function closeDevice() {
+  stopPlayer();
+  await fetch('/api/close');
+  toast('Device closed.');
+}
+
+async function tune(freqMhzOverride) {
+  const freq = freqMhzOverride || document.getElementById('freqInput').value;
+  if (freqMhzOverride) document.getElementById('freqInput').value = freqMhzOverride;
+  const bw = document.getElementById('bwSelect').value;
+  const sys = document.getElementById('sysSelect').value;
+  toast(`Tuning ${freq} MHz (${bw} MHz ${sys})...`);
+  const r = await (await fetch(`/api/tune?freq=${freq}&bw=${bw}&sys=${sys}`)).json();
+  toast(r.ok ? `Tuned to ${freq} MHz (${sys}).` : 'Tune error: ' + r.error);
+}
+
+function startPlayer() {
+  stopPlayer();
+  const video = document.getElementById('video');
+  document.getElementById('videoOverlay').classList.add('hidden');
+  if (window.mpegts && mpegts.isSupported()) {
+    player = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: '/stream.ts' }, { enableStashBuffer: false });
+    player.attachMediaElement(video);
+    player.load();
+    player.play().catch(() => {});
+    toast('Live MPEG-TS player attached to /stream.ts');
+  } else {
+    toast('Browser does not support mpegts.js MSE — use Open in VLC (.m3u)');
+  }
+}
+
+function stopPlayer() {
+  if (player) { try { player.destroy(); } catch {} player = null; }
+  document.getElementById('videoOverlay').classList.remove('hidden');
+}
+
+async function toggleRecord() {
+  const r = await (await fetch(isRecording ? '/api/record/stop' : '/api/record/start')).json();
+  if (r.ok) toast(isRecording ? 'Recording stopped.' : 'Recording to ' + r.file);
+  else toast('Record error: ' + r.error);
+}
+
+async function startScan() {
+  const s = document.getElementById('scanStart').value;
+  const e = document.getElementById('scanEnd').value;
+  const sys = document.getElementById('sysSelect').value;
+  const r = await (await fetch(`/api/scan/start?start=${s}&end=${e}&sys=${sys}`)).json();
+  if (!r.ok) toast('Scan error: ' + r.error);
+}
+
+async function stopScan() { await fetch('/api/scan/stop'); }
+
+function drawChart() {
+  const c = document.getElementById('snrChart');
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+  [10, 20, 30].forEach(db => {
+    const y = c.height - (db / 35) * c.height;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(c.width, y); ctx.stroke();
+  });
+  if (snrHistory.length < 2) return;
+  ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2; ctx.beginPath();
+  snrHistory.forEach((v, i) => {
+    const x = (i / 59) * c.width;
+    const y = c.height - Math.min(35, Math.max(0, v)) / 35 * c.height;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+}
+
+function renderServices(list) {
+  const el = document.getElementById('channelList');
+  document.getElementById('chCount').textContent = `${list.length} services`;
+  if (!list.length) {
+    el.innerHTML = '<div style="font-size:12px;color:var(--muted);padding:6px;">No channels discovered yet. Tune a locked multiplex or run UHF Scan.</div>';
+    return;
+  }
+  el.innerHTML = list.map(s => `
+    <div class="ch-item" onclick="tune(${Math.round(s.freqHz/1e6)})">
+      <div>
+        <div style="font-weight:600;font-size:13px;">${s.name} ${s.scrambled ? '🔒' : ''}</div>
+        <div class="meta">${s.provider || 'DVB'} · SID 0x${s.sid.toString(16).toUpperCase()}</div>
+      </div>
+      <div class="meta">${Math.round(s.freqHz/1e6)} MHz · ${s.sys}</div>
+    </div>`).join('');
+}
+
+async function pollStatus() {
+  try {
+    const s = await (await fetch('/api/status')).json();
+    const badge = document.getElementById('connBadge');
+    badge.textContent = s.open ? s.deviceName : 'Disconnected';
+    badge.className = 'badge' + (s.open ? ' ok' : '');
+    document.getElementById('v4Badge').style.display = (s.open && s.isBlogV4) ? 'inline-block' : 'none';
+    document.getElementById('debugStr').textContent = s.debugString || '—';
+
+    document.getElementById('ledSig').className = 'led' + (s.hasSignal ? ' on' : '');
+    document.getElementById('ledCar').className = 'led' + (s.hasCarrier ? ' on' : '');
+    document.getElementById('ledVit').className = 'led' + (s.hasViterbi ? ' on' : '');
+    document.getElementById('ledSyn').className = 'led' + (s.hasSync ? ' on' : '');
+    document.getElementById('ledLoc').className = 'led' + (s.hasLock ? ' on' : '');
+
+    document.getElementById('mSnr').textContent = `${s.snrDb.toFixed(1)} dB`;
+    document.getElementById('mRf').textContent = `${s.rfStrengthPct}%`;
+    document.getElementById('mBer').textContent = `${s.ber}`;
+    document.getElementById('mRate').textContent = `${s.bitrateMbps.toFixed(2)} Mb/s`;
+    document.getElementById('streamMeta').textContent = s.open
+      ? `${(s.freqHz/1e6).toFixed(0)} MHz · ${s.validTsPackets.toLocaleString()} valid TS pkts`
+      : 'Idle';
+
+    isRecording = s.recording;
+    const recBtn = document.getElementById('recBtn');
+    recBtn.textContent = s.recording ? '⏹ Stop Rec' : '⏺ Record .TS';
+    recBtn.className = s.recording ? 'danger' : 'sec';
+
+    document.getElementById('scanBar').style.width = `${s.scanProgressPct}%`;
+    document.getElementById('scanText').textContent = s.scanStatusText || '';
+
+    snrHistory.push(s.snrDb);
+    if (snrHistory.length > 60) snrHistory.shift();
+    drawChart();
+
+    if (s.liveServices && s.liveServices.length) {
+      renderServices(s.liveServices);
+    } else if (!s.scanning) {
+      const saved = await (await fetch('/api/channels')).json();
+      if (saved.length) renderServices(saved);
+    }
+  } catch {}
+}
+
+refreshDevices();
+setInterval(pollStatus, 1000);
+</script>
+</body>
+</html>
