@@ -141,7 +141,18 @@ public sealed class Rtl2832Device : IDvbDevice
             throw new NotSupportedException("RTL2832U native demodulator supports DVB-T only.");
 
         int bwMhz = (int)((bandwidthHz + 500_000L) / 1_000_000L);
-        if (!_tuner.Tune(frequencyHz, bwMhz))
+        // R828D PLL lock is marginal when the VCO is cold/warm: re-init the tuner and retry before giving up
+        bool locked = false;
+        for (int attempt = 0; attempt < 3 && !locked; attempt++)
+        {
+            if (attempt > 0)
+            {
+                Thread.Sleep(40);
+                try { _tuner.Init(); } catch { }
+            }
+            locked = _tuner.Tune(frequencyHz, bwMhz);
+        }
+        if (!locked)
             throw new IOException($"Tuner PLL failed to lock at {frequencyHz / 1_000_000.0:F2} MHz.");
 
         SetDemodParams(_tuner.IfFrequencyHz, bandwidthHz);

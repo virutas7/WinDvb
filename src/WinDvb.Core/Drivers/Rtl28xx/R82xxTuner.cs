@@ -188,12 +188,14 @@ public sealed class R82xxTuner
         WriteReg(0x15, sdm & 0xFF);
 
         byte[] lockData = new byte[3];
-        for (int i = 0; i < 2; i++)
+        // Retry with progressively higher VCO current: min-current V4 setting can fail to lock in upper UHF when warm
+        int[] vcoSteps = _isBlogV4 ? [0x00, 0x80, 0x60, 0xA0, 0xC0, 0xE0] : [0x80, 0x60, 0xA0, 0xC0];
+        for (int i = 0; i < vcoSteps.Length; i++)
         {
-            Thread.Sleep(10);
+            if (i > 0) WriteRegMask(0x12, _isBlogV4 ? (vcoSteps[i] | 0x06) : vcoSteps[i], _isBlogV4 ? 0xe7 : 0xe0);
+            Thread.Sleep(15);
             lockData = ReadRegs(0x00, 3);
             if ((lockData[2] & 0x40) != 0) break;
-            if (i == 0) WriteRegMask(0x12, _isBlogV4 ? 0x06 : 0x60, _isBlogV4 ? 0xe7 : 0xe0);
         }
 
         HasLock = (lockData[2] & 0x40) != 0;
