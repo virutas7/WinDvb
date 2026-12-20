@@ -1,8 +1,11 @@
-.gradle/
-build/
-out/
+bin/
+obj/
+publish/
+dist/
+payload.zip
 recordings/
 *.ts
 *.log
+*.user
+.vs/
 .idea/
-*.iml

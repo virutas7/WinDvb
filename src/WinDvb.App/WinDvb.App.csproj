@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RollForward>Major</RollForward>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>WinDvb</AssemblyName>
+    <RootNamespace>WinDvb.App</RootNamespace>
+    <Version>2.0.0</Version>
+    <Product>WinDvb</Product>
+    <Company>virutas7</Company>
+    <Description>Native Windows DVB-T/T2/C TV Player and WinUSB Driver Suite</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WinDvb.Core\WinDvb.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="ui\index.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>

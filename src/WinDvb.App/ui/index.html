@@ -1,0 +1,1061 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WinDvb — Reproductor TV Digital (WinUSB)</title>
+<script src="https://cdn.jsdelivr.net/npm/mpegts.js@1.7.3/dist/mpegts.min.js"></script>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #111827;
+    --panel-2: #161f32;
+    --border: #1f2a40;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #0ea5e9;
+    --ok: #10b981;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* Layout */
+  .app {
+    display: grid;
+    grid-template-rows: 54px 1fr;
+    height: 100vh;
+  }
+
+  /* Top Bar */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    gap: 12px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: -0.2px;
+    white-space: nowrap;
+  }
+  .brand-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: linear-gradient(135deg, #38bdf8, #10b981);
+    box-shadow: 0 0 10px rgba(56,189,248,0.7);
+  }
+  .ver-pill {
+    font-size: 10px; font-weight: 600;
+    padding: 2px 7px; border-radius: 99px;
+    background: rgba(56,189,248,0.14); color: var(--accent);
+    border: 1px solid rgba(56,189,248,0.3);
+  }
+  .device-bar {
+    display: flex; align-items: center; gap: 8px; flex: 1; max-width: 640px;
+  }
+  select, input[type="number"], input[type="text"] {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12.5px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  select:focus, input:focus { border-color: var(--accent); }
+  #deviceSelect { flex: 1; min-width: 180px; }
+
+  button {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: inline-flex; align-items: center; gap: 6px;
+    white-space: nowrap;
+  }
+  button:hover { background: #1e293b; border-color: #334155; }
+  button.primary {
+    background: linear-gradient(135deg, #0284c7, #2563eb);
+    border-color: transparent; color: #fff; font-weight: 600;
+  }
+  button.primary:hover { filter: brightness(1.1); }
+  button.danger {
+    background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.4); color: #fca5a5;
+  }
+  button.danger:hover { background: rgba(239,68,68,0.28); }
+  button.rec-active {
+    background: #dc2626; border-color: #ef4444; color: #fff;
+    animation: pulse 1.4s infinite;
+  }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.72; } }
+
+  .badges { display: flex; align-items: center; gap: 8px; }
+  .badge {
+    font-size: 11px; font-weight: 600; padding: 4px 9px; border-radius: 99px;
+    background: rgba(16,185,129,0.12); color: #34d399;
+    border: 1px solid rgba(16,185,129,0.28);
+    white-space: nowrap;
+  }
+  .badge.v4 {
+    background: rgba(56,189,248,0.14); color: #7dd3fc;
+    border-color: rgba(56,189,248,0.35);
+    display: none;
+  }
+
+  /* Main Workspace */
+  .workspace {
+    display: grid;
+    grid-template-columns: 1fr 370px;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  /* Left Column */
+  .main-col {
+    display: flex;
+    flex-direction: column;
+    padding: 12px 14px;
+    gap: 10px;
+    overflow-y: auto;
+  }
+
+  /* Video Player */
+  .player-wrap {
+    position: relative;
+    background: #04070d;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    flex: 1;
+    min-height: 290px;
+    display: flex;
+    flex-direction: column;
+  }
+  .video-stage {
+    position: relative;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at center, #0f172a 0%, #04070d 75%);
+  }
+  video {
+    width: 100%; height: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    background: #000;
+  }
+  .player-overlay {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 10px;
+    background: rgba(6, 10, 18, 0.78);
+    backdrop-filter: blur(4px);
+    text-align: center;
+    padding: 20px;
+    transition: opacity 0.2s;
+  }
+  .player-overlay.hidden { opacity: 0; pointer-events: none; }
+  .overlay-title { font-size: 17px; font-weight: 600; color: #f8fafc; }
+  .overlay-sub { font-size: 12.5px; color: var(--muted); max-width: 440px; line-height: 1.5; }
+  .player-controls {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px;
+    background: #0d1320;
+    border-top: 1px solid var(--border);
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .ctrl-group { display: flex; align-items: center; gap: 6px; }
+  .vol-slider { width: 80px; accent-color: var(--accent); }
+
+  /* Tuner Bar */
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 11px 13px;
+  }
+  .tuner-row {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .tuner-row label { font-size: 11.5px; color: var(--muted); }
+  .presets-row {
+    display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap;
+  }
+  .chip {
+    font-size: 11px; padding: 3px 8px; border-radius: 6px;
+    background: var(--panel-2); color: var(--muted);
+    border: 1px solid var(--border); cursor: pointer;
+  }
+  .chip:hover { color: var(--text); border-color: var(--accent); }
+
+  /* Telemetry Panel */
+  .telemetry-grid {
+    display: grid;
+    grid-template-columns: 1fr 240px;
+    gap: 12px;
+    align-items: center;
+  }
+  .leds {
+    display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 9px;
+  }
+  .led {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 600;
+    padding: 3px 8px; border-radius: 6px;
+    background: var(--panel-2); color: var(--muted);
+    border: 1px solid var(--border);
+  }
+  .led::before {
+    content: ""; width: 7px; height: 7px; border-radius: 50%;
+    background: #334155;
+  }
+  .led.on { color: #a7f3d0; border-color: rgba(16,185,129,0.4); background: rgba(16,185,129,0.1); }
+  .led.on::before { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .led.warn { color: #fde68a; border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.1); }
+  .led.warn::before { background: var(--warn); }
+
+  .metrics {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;
+  }
+  .metric {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 9px;
+  }
+  .metric-k { font-size: 10.5px; color: var(--muted); }
+  .metric-v { font-size: 15px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tps-line {
+    margin-top: 8px; font-size: 11.5px; color: var(--muted);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .snr-canvas-wrap {
+    background: #070b12;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px;
+    height: 104px;
+    display: flex; flex-direction: column;
+  }
+  .snr-canvas-title { font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 3px; }
+  #snrCanvas { width: 100%; height: 80px; display: block; }
+
+  /* Right Sidebar */
+  .sidebar {
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid var(--border);
+    background: #0d1320;
+  }
+  .tab-btn {
+    border: none; border-radius: 0; background: transparent;
+    padding: 11px 6px; justify-content: center;
+    font-size: 12px; color: var(--muted);
+    border-bottom: 2px solid transparent;
+  }
+  .tab-btn:hover { background: rgba(255,255,255,0.03); color: var(--text); }
+  .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+
+  .tab-pane {
+    display: none;
+    flex: 1;
+    flex-direction: column;
+    padding: 12px;
+    overflow-y: auto;
+    gap: 10px;
+  }
+  .tab-pane.active { display: flex; }
+
+  /* Channels list */
+  .filter-pills { display: flex; gap: 5px; }
+  .pill {
+    flex: 1; text-align: center; padding: 5px 6px; font-size: 11.5px;
+    border-radius: 7px; background: var(--panel-2); color: var(--muted);
+    border: 1px solid var(--border); cursor: pointer;
+  }
+  .pill.active { background: rgba(56,189,248,0.16); color: var(--accent); border-color: rgba(56,189,248,0.4); font-weight: 600; }
+
+  .ch-list {
+    flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+  }
+  .ch-item {
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 8px 10px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .ch-item:hover { border-color: var(--accent); background: #1a263c; }
+  .ch-name { font-weight: 600; font-size: 13px; color: var(--text); }
+  .ch-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .star-btn {
+    background: transparent; border: none; font-size: 16px; padding: 2px 6px; color: #475569;
+  }
+  .star-btn.fav { color: #fbbf24; }
+  .empty-state {
+    text-align: center; color: var(--muted); padding: 28px 14px; line-height: 1.5;
+    border: 1px dashed var(--border); border-radius: 10px;
+  }
+
+  /* Progress bar */
+  .progress-track {
+    width: 100%; height: 9px; border-radius: 99px;
+    background: var(--panel-2); overflow: hidden; border: 1px solid var(--border);
+  }
+  .progress-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, #0ea5e9, #10b981);
+    transition: width 0.25s;
+  }
+
+  /* Advisor Cards */
+  .advice-box {
+    background: rgba(56,189,248,0.09);
+    border: 1px solid rgba(56,189,248,0.3);
+    border-radius: 10px;
+    padding: 11px 12px;
+    line-height: 1.5;
+    color: #e0f2fe;
+  }
+  .tip-card {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    line-height: 1.5;
+  }
+  .tip-card h4 { font-size: 12.5px; color: var(--accent); margin-bottom: 4px; }
+  .tip-card p { font-size: 12px; color: var(--muted); }
+  .dipole-readout {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px;
+  }
+  .dipole-box {
+    background: #0b1220; border: 1px solid var(--border); border-radius: 8px; padding: 8px; text-align: center;
+  }
+  .dipole-num { font-size: 18px; font-weight: 700; color: #34d399; }
+
+  /* Settings */
+  .setting-row {
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 11px 12px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .setting-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+  .setting-desc { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); }
+  code.mono {
+    font-family: Consolas, monospace; font-size: 11.5px;
+    background: #090e18; padding: 6px 8px; border-radius: 6px;
+    border: 1px solid var(--border); color: #93c5fd; word-break: break-all;
+    user-select: text;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    background: #1e293b; color: #f8fafc; border: 1px solid #334155;
+    padding: 8px 16px; border-radius: 99px; font-size: 12.5px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 99;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- TOP HEADER -->
+  <header>
+    <div class="brand">
+      <span class="brand-dot"></span>
+      WinDvb
+      <span class="ver-pill">v2.0 Nativo</span>
+    </div>
+
+    <div class="device-bar">
+      <select id="deviceSelect"><option value="0">Buscando receptores WinUSB...</option></select>
+      <button onclick="refreshDevices()" title="Buscar dispositivos USB">↻</button>
+      <button id="btnOpen" class="primary" onclick="toggleOpen()">Abrir</button>
+    </div>
+
+    <div class="badges">
+      <span id="badgeV4" class="badge v4">RTL-SDR Blog V4</span>
+      <span id="badgeBias" class="badge">Bias-T OFF (0V)</span>
+      <button onclick="window.open('https://zadig.akeo.ie/','_blank')" title="Instalar driver WinUSB">Zadig</button>
+    </div>
+  </header>
+
+  <!-- WORKSPACE -->
+  <div class="workspace">
+    <!-- LEFT: PLAYER + TUNER + TELEMETRY -->
+    <div class="main-col">
+      <div class="player-wrap">
+        <div class="video-stage">
+          <video id="tvPlayer" playsinline></video>
+          <div id="playerOverlay" class="player-overlay">
+            <div id="overlayTitle" class="overlay-title">Sin señal de TV activa</div>
+            <div id="overlaySub" class="overlay-sub">
+              Conecta tu pincho DVB-T/T2 (RTL-SDR Blog V4, RTL2832U, Astrometa, MyGica o AF9035) con driver WinUSB, pulsa <b>Abrir</b> y sintoniza un canal.
+            </div>
+            <div style="display:flex; gap:8px; margin-top:6px;">
+              <button class="primary" onclick="startVideoPlayer()">▶ Iniciar reproductor</button>
+              <button onclick="downloadM3u()">Abrir en VLC (.m3u)</button>
+            </div>
+          </div>
+        </div>
+        <div class="player-controls">
+          <div class="ctrl-group">
+            <button class="primary" onclick="startVideoPlayer()">▶ Ver</button>
+            <button onclick="stopVideoPlayer()">■ Parar</button>
+            <button id="btnMute" onclick="toggleMute()">🔊</button>
+            <input id="volSlider" class="vol-slider" type="range" min="0" max="1" step="0.05" value="0.9" oninput="setVolume(this.value)">
+          </div>
+          <div class="ctrl-group">
+            <button id="btnRec" onclick="toggleRecord()">● Grabar .TS</button>
+            <button onclick="openRecordings()" title="Abrir carpeta de grabaciones">📁</button>
+            <button onclick="downloadM3u()" title="Descargar lista M3U para VLC">VLC</button>
+            <button onclick="togglePip()" title="Picture-in-Picture">PiP</button>
+            <button onclick="toggleFullscreen()" title="Pantalla completa">⛶</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TUNER BAR -->
+      <div class="card">
+        <div class="tuner-row">
+          <label>Frecuencia (MHz)</label>
+          <input id="freqInput" type="number" value="586" min="48" max="862" step="1" style="width:92px">
+          <label>Ancho</label>
+          <select id="bwSelect">
+            <option value="8" selected>8 MHz (Europa/ES)</option>
+            <option value="7">7 MHz (VHF/AU)</option>
+            <option value="6">6 MHz</option>
+          </select>
+          <label>Estándar</label>
+          <select id="sysSelect">
+            <option value="DVBT" selected>DVB-T</option>
+            <option value="DVBT2">DVB-T2</option>
+            <option value="DVBC">DVB-C</option>
+          </select>
+          <button class="primary" onclick="tuneCurrent()">Sintonizar</button>
+        </div>
+        <div class="presets-row">
+          <span style="font-size:11px; color:var(--muted);">Rápido UHF:</span>
+          <span class="chip" onclick="quickTune(482)">Ch 22 · 482 MHz</span>
+          <span class="chip" onclick="quickTune(506)">Ch 25 · 506 MHz</span>
+          <span class="chip" onclick="quickTune(514)">Ch 26 · 514 MHz</span>
+          <span class="chip" onclick="quickTune(562)">Ch 32 · 562 MHz</span>
+          <span class="chip" onclick="quickTune(586)">Ch 35 · 586 MHz</span>
+          <span class="chip" onclick="quickTune(642)">Ch 42 · 642 MHz</span>
+          <span class="chip" onclick="quickTune(666)">Ch 45 · 666 MHz</span>
+        </div>
+      </div>
+
+      <!-- TELEMETRY + SNR GRAPH -->
+      <div class="card">
+        <div class="telemetry-grid">
+          <div>
+            <div class="leds">
+              <span id="ledPll" class="led">PLL</span>
+              <span id="ledSig" class="led">Signal</span>
+              <span id="ledCar" class="led">Carrier</span>
+              <span id="ledVit" class="led">Viterbi</span>
+              <span id="ledLock" class="led">Sync / Lock</span>
+            </div>
+            <div class="metrics">
+              <div class="metric"><div class="metric-k">SNR</div><div id="mSnr" class="metric-v">0.0 dB</div></div>
+              <div class="metric"><div class="metric-k">Señal RF</div><div id="mRf" class="metric-v">0%</div></div>
+              <div class="metric"><div class="metric-k">BER</div><div id="mBer" class="metric-v">—</div></div>
+              <div class="metric"><div class="metric-k">Bitrate</div><div id="mRate" class="metric-v">0.0 Mbps</div></div>
+              <div class="metric"><div class="metric-k">DAGC / IF</div><div id="mAgc" class="metric-v">—</div></div>
+            </div>
+            <div class="tps-line">
+              <span id="tpsInfo">Modulación TPS: esperando señal...</span>
+              <span id="tsPkts">0 pkts TS</span>
+            </div>
+          </div>
+          <div class="snr-canvas-wrap">
+            <div class="snr-canvas-title"><span>SNR (60s)</span><span style="color:#10b981;">Umbral 15 dB</span></div>
+            <canvas id="snrCanvas" width="228" height="80"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT SIDEBAR -->
+    <aside class="sidebar">
+      <div class="tabs">
+        <button class="tab-btn active" onclick="switchTab('channels', this)">Canales</button>
+        <button class="tab-btn" onclick="switchTab('scanner', this)">Escáner</button>
+        <button class="tab-btn" onclick="switchTab('advisor', this)">Antena RF</button>
+        <button class="tab-btn" onclick="switchTab('settings', this)">Ajustes</button>
+      </div>
+
+      <!-- TAB 1: CHANNELS -->
+      <div id="tab-channels" class="tab-pane active">
+        <input id="chSearch" type="text" placeholder="Buscar canal o frecuencia..." oninput="renderChannels()">
+        <div class="filter-pills">
+          <div class="pill active" onclick="setFilter('all', this)">Todos</div>
+          <div class="pill" onclick="setFilter('fav', this)">★ Favs</div>
+          <div class="pill" onclick="setFilter('tv', this)">TV</div>
+          <div class="pill" onclick="setFilter('radio', this)">Radio</div>
+        </div>
+        <div id="chList" class="ch-list">
+          <div class="empty-state">
+            Aún no hay canales guardados.<br><br>
+            Sintoniza un múltiplex o ve a la pestaña <b>Escáner</b> para detectar automáticamente todos los canales de tu zona.
+          </div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button style="flex:1; justify-content:center;" onclick="downloadM3u()">Exportar .M3U</button>
+          <button class="danger" onclick="clearChannels()">Limpiar</button>
+        </div>
+      </div>
+
+      <!-- TAB 2: SCANNER -->
+      <div id="tab-scanner" class="tab-pane">
+        <div class="setting-row">
+          <div class="setting-head">Rango de canales UHF (8 MHz)</div>
+          <div style="display:flex; gap:8px; align-items:center; margin-top:4px;">
+            <label style="color:var(--muted)">Desde Ch</label>
+            <input id="scanStart" type="number" value="21" min="21" max="69" style="width:68px">
+            <label style="color:var(--muted)">Hasta Ch</label>
+            <input id="scanEnd" type="number" value="48" min="21" max="69" style="width:68px">
+          </div>
+          <div style="display:flex; gap:6px; margin-top:6px;">
+            <button style="flex:1; justify-content:center; font-size:11.5px;" onclick="setScanRange(21,48)">España TDT (21–48)</button>
+            <button style="flex:1; justify-content:center; font-size:11.5px;" onclick="setScanRange(21,60)">Europa (21–60)</button>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:8px;">
+          <button id="btnScanStart" class="primary" style="flex:1; justify-content:center;" onclick="startScan()">Iniciar escaneo</button>
+          <button id="btnScanStop" class="danger" onclick="stopScan()">Detener</button>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-head"><span>Progreso</span><span id="scanPctLabel">0%</span></div>
+          <div class="progress-track"><div id="scanBar" class="progress-fill"></div></div>
+          <div id="scanText" class="setting-desc">Listo para escanear canales UHF.</div>
+        </div>
+
+        <div class="tip-card">
+          <h4>Consejo de escaneo</h4>
+          <p>Los canales encontrados (PAT/SDT) se guardan automáticamente en tu lista local y sobreviven al reiniciar WinDvb.</p>
+        </div>
+      </div>
+
+      <!-- TAB 3: RF & ANTENNA ADVISOR -->
+      <div id="tab-advisor" class="tab-pane">
+        <div id="liveAdvice" class="advice-box">
+          Conecta tu pincho DVB-T/T2 con driver WinUSB y pulsa Abrir para ver recomendaciones en tiempo real.
+        </div>
+
+        <div class="tip-card">
+          <h4>Calculadora de Dipolo λ/4 (Sincronizada)</h4>
+          <p>Ajusta cada varilla de tu dipolo a esta medida exacta para la frecuencia actual:</p>
+          <div class="dipole-readout">
+            <div class="dipole-box">
+              <div style="font-size:10.5px; color:var(--muted);">Cada varilla (λ/4)</div>
+              <div id="dipoleQuarter" class="dipole-num">12.8 cm</div>
+            </div>
+            <div class="dipole-box">
+              <div style="font-size:10.5px; color:var(--muted);">Total punta a punta</div>
+              <div id="dipoleTotal" class="dipole-num">25.6 cm</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="tip-card">
+          <h4>1. Polarización Horizontal (España / Europa)</h4>
+          <p>Las torres TDT emiten en polarización horizontal. Coloca el dipolo <b>plano en horizontal</b> (en forma de T) y orienta la parte plana perpendicular hacia el repetidor.</p>
+        </div>
+
+        <div class="tip-card">
+          <h4>2. El «Acantilado Digital» (Digital Cliff)</h4>
+          <p>En DVB-T 64-QAM necesitas ≥15–16 dB de SNR para decodificar vídeo. Por debajo de 14 dB verás 0% imagen; con solo 2 dB más pasa de negro total a HD perfecto.</p>
+        </div>
+
+        <div class="tip-card">
+          <h4>3. Interiores vs Toma de Pared</h4>
+          <p>Las paredes de ladrillo/hormigón atenúan 15–30 dB en UHF. Si el SNR no llega a 16 dB dentro de casa, saca el dipolo a la ventana/balcón o conecta un cable coaxial IEC→SMA directo a la toma de antena de la pared.</p>
+        </div>
+      </div>
+
+      <!-- TAB 4: SETTINGS & HARDWARE -->
+      <div id="tab-settings" class="tab-pane">
+        <div class="setting-row">
+          <div class="setting-head">
+            <span>Ganancia VGA (RTL-SDR Blog V4)</span>
+            <span id="vgaValLabel" style="color:var(--accent);">0x0A (10)</span>
+          </div>
+          <input id="vgaSlider" type="range" min="4" max="15" value="10" oninput="onVgaChange(this.value)">
+          <div class="setting-desc">
+            Control directo del registro <code>0x0C</code> del R828D en modo código VGA (requerido en Blog V4). Por defecto <b>0x0A</b>; sube a 0x0C–0x0E para señales débiles o baja a 0x06–0x08 si tienes toma de pared muy fuerte.
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-head">
+            <span>Filtro Notch Broadcast (reg 0x17)</span>
+            <input id="notchToggle" type="checkbox" checked onchange="onNotchChange(this.checked)" style="width:16px; height:16px; accent-color:var(--accent);">
+          </div>
+          <div class="setting-desc">
+            Activa el filtro notch interno del RTL-SDR Blog V4 en banda UHF para rechazar interferencias FM/AM fuertes (+0.4 dB SNR típico).
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-head">
+            <span>Seguridad Hardware Bias-T</span>
+            <span style="color:var(--ok); font-size:11.5px;">GPIO0 = 0V OFF</span>
+          </div>
+          <div class="setting-desc">
+            WinDvb mantiene bloqueado el Bias-T de 4.5V en estado apagado para proteger antenas en cortocircuito DC y tomas de pared comunitarias.
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-head">Stream HTTP Local (VLC / Kodi / MPV)</div>
+          <code id="streamUrlCode" class="mono">http://127.0.0.1:8765/stream.ts</code>
+          <button onclick="copyStreamUrl()" style="justify-content:center; margin-top:4px;">Copiar URL del Stream</button>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-head">Diagnóstico del Driver</div>
+          <code id="debugInfoCode" class="mono">Dispositivo cerrado</code>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+let isOpen = false;
+let isRecording = false;
+let allChannels = [];
+let chFilter = 'all';
+let snrHistory = new Array(60).fill(0);
+let mpegtsPlayer = null;
+let autoStartedPlayer = false;
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._toastT);
+  window._toastT = setTimeout(() => el.classList.remove('show'), 2800);
+}
+
+async function api(url) {
+  const res = await fetch(url);
+  const data = await res.json();
+  if (data && data.ok === false && data.error) throw new Error(data.error);
+  return data;
+}
+
+function switchTab(id, btn) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('tab-' + id).classList.add('active');
+}
+
+async function refreshDevices() {
+  try {
+    const devs = await api('/api/devices');
+    const sel = document.getElementById('deviceSelect');
+    sel.innerHTML = '';
+    if (!devs || devs.length === 0) {
+      sel.innerHTML = '<option value="0">Ningún receptor WinUSB detectado (usa Zadig)</option>';
+    } else {
+      devs.forEach((d, idx) => {
+        const opt = document.createElement('option');
+        opt.value = idx;
+        opt.textContent = d.DisplayName || d.displayName || ('Dispositivo #' + idx);
+        sel.appendChild(opt);
+      });
+    }
+  } catch (e) {
+    toast('Error listando USB: ' + e.message);
+  }
+}
+
+async function toggleOpen() {
+  try {
+    if (!isOpen) {
+      const idx = document.getElementById('deviceSelect').value || 0;
+      await api('/api/open?index=' + idx);
+      toast('Receptor abierto correctamente');
+      await tuneCurrent();
+    } else {
+      stopVideoPlayer();
+      await api('/api/close');
+      toast('Receptor cerrado (Standby seguro)');
+    }
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function tuneCurrent() {
+  const freq = document.getElementById('freqInput').value;
+  const bw = document.getElementById('bwSelect').value;
+  const sys = document.getElementById('sysSelect').value;
+  try {
+    autoStartedPlayer = false;
+    await api(`/api/tune?freq=${freq}&bw=${bw}&sys=${sys}`);
+    toast(`Sintonizado ${freq} MHz (${sys})`);
+  } catch (e) {
+    toast('Error al sintonizar: ' + e.message);
+  }
+}
+
+function quickTune(mhz) {
+  document.getElementById('freqInput').value = mhz;
+  tuneCurrent();
+}
+
+function startVideoPlayer() {
+  const video = document.getElementById('tvPlayer');
+  stopVideoPlayer();
+  const streamUrl = window.location.origin + '/stream.ts?t=' + Date.now();
+  if (window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
+    mpegtsPlayer = mpegts.createPlayer({
+      type: 'mpegts',
+      isLive: true,
+      url: streamUrl
+    }, {
+      enableWorker: true,
+      liveBufferLatencyChasing: true,
+      liveBufferLatencyMaxLatency: 2.5,
+      liveBufferLatencyMinRemain: 0.5
+    });
+    mpegtsPlayer.attachMediaElement(video);
+    mpegtsPlayer.load();
+    mpegtsPlayer.play().catch(() => {});
+    document.getElementById('playerOverlay').classList.add('hidden');
+  } else {
+    toast('Usa el botón VLC (.m3u) para reproducir este stream');
+  }
+}
+
+function stopVideoPlayer() {
+  if (mpegtsPlayer) {
+    try { mpegtsPlayer.pause(); mpegtsPlayer.unload(); mpegtsPlayer.detachMediaElement(); mpegtsPlayer.destroy(); } catch {}
+    mpegtsPlayer = null;
+  }
+  document.getElementById('playerOverlay').classList.remove('hidden');
+}
+
+function toggleMute() {
+  const v = document.getElementById('tvPlayer');
+  v.muted = !v.muted;
+  document.getElementById('btnMute').textContent = v.muted ? '🔇' : '🔊';
+}
+function setVolume(val) {
+  document.getElementById('tvPlayer').volume = parseFloat(val);
+}
+function toggleFullscreen() {
+  const el = document.querySelector('.video-stage');
+  if (!document.fullscreenElement) el.requestFullscreen?.();
+  else document.exitFullscreen?.();
+}
+function togglePip() {
+  const v = document.getElementById('tvPlayer');
+  if (document.pictureInPictureElement) document.exitPictureInPicture?.();
+  else v.requestPictureInPicture?.().catch(() => toast('PiP disponible cuando hay vídeo reproduciendo'));
+}
+function downloadM3u() {
+  window.location.href = '/playlist.m3u';
+}
+
+async function toggleRecord() {
+  try {
+    if (!isRecording) {
+      const r = await api('/api/record/start');
+      toast('Grabando en ' + r.file);
+    } else {
+      await api('/api/record/stop');
+      toast('Grabación .TS guardada');
+    }
+  } catch (e) { toast(e.message); }
+}
+
+async function openRecordings() {
+  try { await api('/api/open-recordings'); } catch {}
+}
+
+function setScanRange(a, b) {
+  document.getElementById('scanStart').value = a;
+  document.getElementById('scanEnd').value = b;
+}
+async function startScan() {
+  const a = document.getElementById('scanStart').value;
+  const b = document.getElementById('scanEnd').value;
+  const sys = document.getElementById('sysSelect').value;
+  try {
+    await api(`/api/scan/start?start=${a}&end=${b}&sys=${sys}`);
+    toast(`Escaneando Ch ${a}–${b}...`);
+  } catch (e) { toast(e.message); }
+}
+async function stopScan() {
+  try { await api('/api/scan/stop'); toast('Escaneo detenido'); } catch {}
+}
+
+async function onVgaChange(val) {
+  const hex = '0x' + parseInt(val, 10).toString(16).toUpperCase().padStart(2, '0');
+  document.getElementById('vgaValLabel').textContent = `${hex} (${val})`;
+  try { await api('/api/options?vga=' + val); } catch {}
+}
+async function onNotchChange(checked) {
+  try { await api('/api/options?notch=' + checked); } catch {}
+}
+
+function copyStreamUrl() {
+  const u = window.location.origin + '/stream.ts';
+  navigator.clipboard?.writeText(u);
+  toast('URL copiada: ' + u);
+}
+
+function setFilter(f, el) {
+  chFilter = f;
+  document.querySelectorAll('.pill').forEach(p => p.classList.remove('active'));
+  el.classList.add('active');
+  renderChannels();
+}
+
+async function loadChannels() {
+  try {
+    allChannels = await api('/api/channels');
+    renderChannels();
+  } catch {}
+}
+
+function renderChannels() {
+  const q = (document.getElementById('chSearch').value || '').toLowerCase();
+  const list = document.getElementById('chList');
+  const filtered = (allChannels || []).filter(c => {
+    const name = (c.Name || c.name || '').toLowerCase();
+    const prov = (c.Provider || c.provider || '').toLowerCase();
+    const fav = !!(c.Favorite || c.favorite);
+    const radio = !!(c.IsRadio || c.isRadio);
+    if (chFilter === 'fav' && !fav) return false;
+    if (chFilter === 'tv' && radio) return false;
+    if (chFilter === 'radio' && !radio) return false;
+    if (q && !name.includes(q) && !prov.includes(q) && !String(Math.round((c.FrequencyHz || c.frequencyHz || 0)/1e6)).includes(q)) return false;
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    list.innerHTML = '<div class="empty-state">No hay canales en esta vista.<br>Usa el Escáner o sintoniza un múltiplex con señal.</div>';
+    return;
+  }
+
+  list.innerHTML = '';
+  filtered.forEach(c => {
+    const sid = c.ServiceId ?? c.serviceId;
+    const freqHz = c.FrequencyHz ?? c.frequencyHz;
+    const mhz = Math.round(freqHz / 1e6);
+    const fav = !!(c.Favorite ?? c.favorite);
+    const name = c.Name ?? c.name ?? ('Servicio ' + sid);
+    const prov = c.Provider ?? c.provider ?? 'DVB-T';
+
+    const row = document.createElement('div');
+    row.className = 'ch-item';
+    row.innerHTML = `
+      <div style="flex:1" onclick="tuneChannel(${mhz})">
+        <div class="ch-name">${escapeHtml(name)}</div>
+        <div class="ch-meta">${escapeHtml(prov)} · ${mhz} MHz · SID ${sid}</div>
+      </div>
+      <button class="star-btn ${fav ? 'fav' : ''}" onclick="toggleFav(${sid}, ${freqHz}, event)" title="Favorito">★</button>
+    `;
+    list.appendChild(row);
+  });
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+async function tuneChannel(mhz) {
+  document.getElementById('freqInput').value = mhz;
+  await tuneCurrent();
+  setTimeout(startVideoPlayer, 900);
+}
+
+async function toggleFav(sid, freqHz, ev) {
+  ev.stopPropagation();
+  await api(`/api/channels/fav?sid=${sid}&freq=${freqHz}`);
+  await loadChannels();
+}
+
+async function clearChannels() {
+  if (!confirm('¿Borrar toda la lista de canales guardados?')) return;
+  await api('/api/channels/clear');
+  await loadChannels();
+  toast('Lista de canales borrada');
+}
+
+function drawSnrChart() {
+  const c = document.getElementById('snrCanvas');
+  const ctx = c.getContext('2d');
+  const w = c.width, h = c.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // 15 dB lock threshold line (max 30 dB)
+  const y15 = h - (15 / 30) * h;
+  ctx.strokeStyle = 'rgba(16,185,129,0.35)';
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(0, y15); ctx.lineTo(w, y15); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Area + Line
+  ctx.beginPath();
+  for (let i = 0; i < snrHistory.length; i++) {
+    const x = (i / (snrHistory.length - 1)) * w;
+    const val = Math.max(0, Math.min(30, snrHistory[i]));
+    const y = h - (val / 30) * h;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, 'rgba(56,189,248,0.28)');
+  grad.addColorStop(1, 'rgba(56,189,248,0.0)');
+  ctx.fillStyle = grad;
+  ctx.fill();
+}
+
+function setLed(id, on, warn = false) {
+  const el = document.getElementById(id);
+  el.classList.remove('on', 'warn');
+  if (on) el.classList.add('on');
+  else if (warn) el.classList.add('warn');
+}
+
+async function pollStatus() {
+  try {
+    const s = await api('/api/status');
+    isOpen = !!s.open;
+    isRecording = !!s.recording;
+
+    const btnOpen = document.getElementById('btnOpen');
+    btnOpen.textContent = isOpen ? 'Cerrar' : 'Abrir';
+    btnOpen.className = isOpen ? 'danger' : 'primary';
+
+    document.getElementById('badgeV4').style.display = s.isBlogV4 ? 'inline-block' : 'none';
+    document.getElementById('debugInfoCode').textContent = isOpen ? (s.debugInfo || s.deviceName) : 'Dispositivo cerrado';
+    document.getElementById('streamUrlCode').textContent = window.location.origin + '/stream.ts';
+
+    setLed('ledPll', s.pllLocked);
+    setLed('ledSig', s.hasSignal);
+    setLed('ledCar', s.hasCarrier);
+    setLed('ledVit', s.hasViterbi, s.fsmStage === 10);
+    setLed('ledLock', s.hasLock);
+
+    document.getElementById('mSnr').textContent = (s.snrDb ?? 0).toFixed(1) + ' dB';
+    document.getElementById('mRf').textContent = (s.rfStrengthPct ?? 0) + '%';
+    document.getElementById('mBer').textContent = isOpen ? s.ber : '—';
+    document.getElementById('mRate').textContent = (s.bitrateMbps ?? 0).toFixed(2) + ' Mbps';
+    document.getElementById('mAgc').textContent = isOpen ? `${s.dagc}/${s.ifAgc}` : '—';
+
+    document.getElementById('tpsInfo').textContent = s.hasCarrier
+      ? `Modulación TPS: ${s.constellation} · ${s.fftMode} · GI ${s.guardInterval} · FEC ${s.codeRate}`
+      : 'Modulación TPS: esperando portadora OFDM...';
+    document.getElementById('tsPkts').textContent = `${s.validTsPackets || 0} pkts TS`;
+
+    // Advisor & Dipole
+    document.getElementById('liveAdvice').textContent = s.advice || '';
+    const qcm = s.quarterWaveCm || 12.8;
+    document.getElementById('dipoleQuarter').textContent = qcm.toFixed(1) + ' cm';
+    document.getElementById('dipoleTotal').textContent = (qcm * 2).toFixed(1) + ' cm';
+
+    // Recorder button
+    const btnRec = document.getElementById('btnRec');
+    if (isRecording) {
+      btnRec.className = 'rec-active';
+      btnRec.textContent = `■ ${s.recordingSec}s (${s.recordingMb} MB)`;
+    } else {
+      btnRec.className = '';
+      btnRec.textContent = '● Grabar .TS';
+    }
+
+    // Scanner progress
+    document.getElementById('scanPctLabel').textContent = (s.scanPct || 0) + '%';
+    document.getElementById('scanBar').style.width = (s.scanPct || 0) + '%';
+    if (s.scanText) document.getElementById('scanText').textContent = s.scanText;
+
+    // Overlay hint when open
+    if (!mpegtsPlayer) {
+      document.getElementById('overlayTitle').textContent = s.hasLock
+        ? `Señal bloqueada (${s.snrDb.toFixed(1)} dB · ${s.bitrateMbps.toFixed(1)} Mbps)`
+        : (isOpen ? `Buscando señal en ${Math.round(s.freqHz/1e6)} MHz...` : 'Sin señal de TV activa');
+      document.getElementById('overlaySub').textContent = s.advice || '';
+    }
+
+    // Auto-start embedded player once we have steady valid TS bitrate
+    if (s.hasLock && s.bitrateMbps > 0.5 && !mpegtsPlayer && !autoStartedPlayer) {
+      autoStartedPlayer = true;
+      startVideoPlayer();
+    }
+
+    // SNR chart update
+    snrHistory.push(s.snrDb || 0);
+    if (snrHistory.length > 60) snrHistory.shift();
+    drawSnrChart();
+
+    // Refresh saved channels if new services appeared
+    if (s.liveServices && s.liveServices.length > 0) loadChannels();
+  } catch {}
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  refreshDevices();
+  loadChannels();
+  drawSnrChart();
+  setInterval(pollStatus, 1000);
+});
+</script>
+</body>
+</html>
