@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -17,12 +18,14 @@ public partial class SetupWindow : Window
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     private readonly bool _uninstallMode;
+    private readonly bool _es;
     private readonly string _installDir;
     private bool _finished;
 
     public SetupWindow(bool uninstallMode)
     {
         _uninstallMode = uninstallMode;
+        _es = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("es", StringComparison.OrdinalIgnoreCase);
         _installDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "WinDvb");
@@ -30,15 +33,45 @@ public partial class SetupWindow : Window
         InitializeComponent();
         SourceInitialized += (_, _) => EnableDarkTitleBar();
         InstallPathText.Text = _installDir;
+        ApplyLocalization();
+    }
 
-        if (_uninstallMode)
+    private void ApplyLocalization()
+    {
+        if (_es)
         {
-            Title = "Desinstalar WinDvb";
-            TitleText.Text = "Desinstalar WinDvb";
-            SubtitleText.Text = "Se eliminarán la aplicación, los accesos directos y la entrada del registro.";
+            SideBlurb.Text = "Reproductor nativo de Televisión Digital y drivers WinUSB para Windows.";
+            FolderLabel.Text = "Carpeta de instalación";
+            ChkDesktop.Content = "Crear acceso directo en el Escritorio";
+            ChkStartMenu.Content = "Crear acceso directo en el Menú Inicio";
+            ChkLaunch.Content = "Abrir WinDvb al finalizar";
+            BtnCancel.Content = "Cerrar";
+            if (_uninstallMode)
+            {
+                Title = "Desinstalar WinDvb";
+                TitleText.Text = "Desinstalar WinDvb";
+                SubtitleText.Text = "Se eliminará la aplicación y sus accesos directos.";
+                OptionsPanel.Visibility = Visibility.Collapsed;
+                BtnAction.Content = "Desinstalar";
+                StatusText.Text = "Tus grabaciones .TS en Vídeos\\WinDvb se conservarán.";
+            }
+            else
+            {
+                Title = "Instalador de WinDvb 2.1.0";
+                TitleText.Text = "Instalar WinDvb 2.1.0";
+                SubtitleText.Text = "Reproductor nativo DVB-T / DVB-T2 / DVB-C sobre WinUSB.";
+                BtnAction.Content = "Instalar";
+                StatusText.Text = "Listo para instalar. No requiere permisos de administrador.";
+            }
+        }
+        else if (_uninstallMode)
+        {
+            Title = "Uninstall WinDvb";
+            TitleText.Text = "Uninstall WinDvb";
+            SubtitleText.Text = "Removes the application, shortcuts, and registry entry.";
             OptionsPanel.Visibility = Visibility.Collapsed;
-            BtnAction.Content = "Desinstalar";
-            StatusText.Text = "Tus grabaciones .TS en Vídeos\\WinDvb no se borrarán.";
+            BtnAction.Content = "Uninstall";
+            StatusText.Text = "Your .TS recordings in Videos\\WinDvb will be kept.";
         }
     }
 
@@ -53,10 +86,8 @@ public partial class SetupWindow : Window
         catch { }
     }
 
-    private void OnOpenZadig(object sender, RoutedEventArgs e)
-    {
+    private void OnOpenZadig(object sender, RoutedEventArgs e) =>
         Process.Start(new ProcessStartInfo("https://zadig.akeo.ie/") { UseShellExecute = true });
-    }
 
     private void OnClose(object sender, RoutedEventArgs e) => Close();
 
@@ -70,13 +101,11 @@ public partial class SetupWindow : Window
 
         try
         {
-            if (_uninstallMode)
-                await RunUninstallAsync();
-            else
-                await RunInstallAsync();
+            if (_uninstallMode) await RunUninstallAsync();
+            else await RunInstallAsync();
 
             _finished = true;
-            BtnAction.Content = "Finalizar";
+            BtnAction.Content = _es ? "Finalizar" : "Finish";
             BtnAction.IsEnabled = true;
             BtnCancel.IsEnabled = true;
         }
@@ -97,21 +126,21 @@ public partial class SetupWindow : Window
 
         await Task.Run(() =>
         {
-            Dispatcher.Invoke(() => { ProgressBar.Value = 15; StatusText.Text = "Cerrando instancias previas de WinDvb..."; });
+            Dispatcher.Invoke(() => { ProgressBar.Value = 15; StatusText.Text = _es ? "Cerrando instancias previas..." : "Closing running instances..."; });
             foreach (var p in Process.GetProcessesByName("WinDvb"))
             {
                 try { p.Kill(); p.WaitForExit(1500); } catch { }
             }
 
-            Dispatcher.Invoke(() => { ProgressBar.Value = 35; StatusText.Text = "Extrayendo archivos nativos en " + _installDir + "..."; });
+            Dispatcher.Invoke(() => { ProgressBar.Value = 40; StatusText.Text = _es ? "Instalando archivos nativos..." : "Extracting native binaries..."; });
             Directory.CreateDirectory(_installDir);
 
             using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("WinDvb.Installer.payload.zip")
-                ?? throw new InvalidOperationException("No se encontró payload.zip embebido en el instalador.");
+                ?? throw new InvalidOperationException("Embedded payload.zip not found.");
             using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
             zip.ExtractToDirectory(_installDir, overwriteFiles: true);
 
-            Dispatcher.Invoke(() => { ProgressBar.Value = 70; StatusText.Text = "Creando accesos directos y registro de desinstalación..."; });
+            Dispatcher.Invoke(() => { ProgressBar.Value = 75; StatusText.Text = _es ? "Creando accesos directos..." : "Creating shortcuts and uninstaller..."; });
             string exePath = Path.Combine(_installDir, "WinDvb.exe");
             string uninstallerPath = Path.Combine(_installDir, "Uninstall-WinDvb.exe");
             string? selfPath = Environment.ProcessPath;
@@ -124,19 +153,19 @@ public partial class SetupWindow : Window
             if (desktop)
             {
                 string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "WinDvb.lnk");
-                CreateShortcut(lnk, exePath, _installDir, "WinDvb — Reproductor TV Digital (WinUSB)");
+                CreateShortcut(lnk, exePath, _installDir, "WinDvb Digital TV Player");
             }
             if (startMenu)
             {
                 string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "WinDvb");
                 Directory.CreateDirectory(dir);
-                CreateShortcut(Path.Combine(dir, "WinDvb.lnk"), exePath, _installDir, "WinDvb — Reproductor TV Digital (WinUSB)");
-                CreateShortcut(Path.Combine(dir, "Desinstalar WinDvb.lnk"), uninstallerPath, _installDir, "Desinstalar WinDvb", "--uninstall");
+                CreateShortcut(Path.Combine(dir, "WinDvb.lnk"), exePath, _installDir, "WinDvb Digital TV Player");
+                CreateShortcut(Path.Combine(dir, "Uninstall WinDvb.lnk"), uninstallerPath, _installDir, "Uninstall WinDvb", "--uninstall");
             }
 
             using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\WinDvb");
-            key.SetValue("DisplayName", "WinDvb — Reproductor TV Digital (WinUSB)");
-            key.SetValue("DisplayVersion", "2.0.0");
+            key.SetValue("DisplayName", "WinDvb — Digital TV Player (WinUSB)");
+            key.SetValue("DisplayVersion", "2.1.0");
             key.SetValue("Publisher", "virutas7");
             key.SetValue("InstallLocation", _installDir);
             key.SetValue("DisplayIcon", exePath);
@@ -145,12 +174,10 @@ public partial class SetupWindow : Window
             key.SetValue("NoModify", 1, RegistryValueKind.DWord);
             key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
 
-            Dispatcher.Invoke(() => { ProgressBar.Value = 100; StatusText.Text = "¡WinDvb 2.0.0 instalado correctamente!"; });
+            Dispatcher.Invoke(() => { ProgressBar.Value = 100; StatusText.Text = _es ? "¡WinDvb 2.1.0 instalado correctamente!" : "WinDvb 2.1.0 installed successfully!"; });
 
             if (launch && File.Exists(exePath))
-            {
                 Process.Start(new ProcessStartInfo(exePath) { WorkingDirectory = _installDir, UseShellExecute = true });
-            }
         });
     }
 
@@ -158,7 +185,7 @@ public partial class SetupWindow : Window
     {
         await Task.Run(() =>
         {
-            Dispatcher.Invoke(() => { ProgressBar.Value = 30; StatusText.Text = "Eliminando accesos directos y registro..."; });
+            Dispatcher.Invoke(() => { ProgressBar.Value = 35; StatusText.Text = _es ? "Eliminando accesos directos..." : "Removing shortcuts and registry..."; });
             foreach (var p in Process.GetProcessesByName("WinDvb"))
             {
                 try { p.Kill(); p.WaitForExit(1500); } catch { }
@@ -168,7 +195,7 @@ public partial class SetupWindow : Window
             try { Directory.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "WinDvb"), true); } catch { }
             try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\WinDvb", false); } catch { }
 
-            Dispatcher.Invoke(() => { ProgressBar.Value = 80; StatusText.Text = "Eliminando archivos de aplicación..."; });
+            Dispatcher.Invoke(() => { ProgressBar.Value = 80; StatusText.Text = _es ? "Eliminando archivos..." : "Removing application files..."; });
             if (Directory.Exists(_installDir))
             {
                 foreach (var file in Directory.GetFiles(_installDir, "*", SearchOption.AllDirectories))
@@ -177,7 +204,7 @@ public partial class SetupWindow : Window
                 }
             }
 
-            Dispatcher.Invoke(() => { ProgressBar.Value = 100; StatusText.Text = "WinDvb ha sido desinstalado."; });
+            Dispatcher.Invoke(() => { ProgressBar.Value = 100; StatusText.Text = _es ? "WinDvb ha sido desinstalado." : "WinDvb has been uninstalled."; });
         });
     }
 

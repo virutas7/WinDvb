@@ -1,701 +1,751 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>WinDvb — Reproductor TV Digital (WinUSB)</title>
+<title>WinDvb</title>
 <script src="https://cdn.jsdelivr.net/npm/mpegts.js@1.7.3/dist/mpegts.min.js"></script>
 <style>
   :root {
-    --bg: #0b0f17;
-    --panel: #111827;
-    --panel-2: #161f32;
-    --border: #1f2a40;
-    --text: #f1f5f9;
+    --bg: #080c14;
+    --rail: #0c121e;
+    --panel: #101827;
+    --panel-2: #162033;
+    --border: rgba(148,163,184,0.13);
+    --text: #f8fafc;
     --muted: #94a3b8;
     --accent: #38bdf8;
-    --accent-2: #0ea5e9;
+    --accent-2: #2563eb;
     --ok: #10b981;
     --warn: #f59e0b;
     --danger: #ef4444;
-    --radius: 12px;
+    --r: 12px;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     height: 100%;
     background: var(--bg);
     color: var(--text);
-    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-    font-size: 13px;
+    font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-size: 13.5px;
     overflow: hidden;
     user-select: none;
   }
 
-  /* Layout */
-  .app {
+  .shell {
     display: grid;
+    grid-template-columns: 74px 1fr;
     grid-template-rows: 54px 1fr;
     height: 100vh;
   }
 
-  /* Top Bar */
+  /* TOP BAR */
   header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 16px;
-    background: var(--panel);
+    grid-column: 1 / -1;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 18px;
+    background: var(--rail);
     border-bottom: 1px solid var(--border);
-    gap: 12px;
+    gap: 14px;
   }
   .brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-weight: 700;
-    font-size: 15px;
-    letter-spacing: -0.2px;
-    white-space: nowrap;
+    display: flex; align-items: center; gap: 10px;
+    font-weight: 700; font-size: 16px; letter-spacing: -0.3px;
   }
-  .brand-dot {
-    width: 10px; height: 10px; border-radius: 50%;
-    background: linear-gradient(135deg, #38bdf8, #10b981);
-    box-shadow: 0 0 10px rgba(56,189,248,0.7);
+  .brand-mark {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: linear-gradient(135deg, #0ea5e9, #1e3a8a);
+    display: grid; place-items: center;
+    box-shadow: 0 4px 14px rgba(14,165,233,0.35);
+    font-size: 13px; color: #fff;
   }
-  .ver-pill {
-    font-size: 10px; font-weight: 600;
-    padding: 2px 7px; border-radius: 99px;
-    background: rgba(56,189,248,0.14); color: var(--accent);
-    border: 1px solid rgba(56,189,248,0.3);
+  .device-pill {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 4px 6px 4px 10px;
+    flex: 1; max-width: 540px;
   }
-  .device-bar {
-    display: flex; align-items: center; gap: 8px; flex: 1; max-width: 640px;
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: #475569; flex-shrink: 0;
   }
+  .status-dot.live { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
   select, input[type="number"], input[type="text"] {
-    background: var(--panel-2);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 6px 10px;
-    font-size: 12.5px;
-    outline: none;
-    transition: border-color 0.15s;
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 10px; font-size: 13px; outline: none;
   }
   select:focus, input:focus { border-color: var(--accent); }
-  #deviceSelect { flex: 1; min-width: 180px; }
+  #deviceSelect {
+    flex: 1; background: transparent; border: none; padding: 4px 4px;
+  }
+  #deviceSelect option { background: #0f172a; color: #f8fafc; }
+
+  .top-actions { display: flex; align-items: center; gap: 8px; }
+  .lang-switch {
+    display: flex; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; overflow: hidden;
+  }
+  .lang-btn {
+    border: none; border-radius: 0; padding: 5px 9px; font-size: 11.5px;
+    background: transparent; color: var(--muted); cursor: pointer; font-weight: 600;
+  }
+  .lang-btn.active { background: rgba(56,189,248,0.18); color: var(--accent); }
 
   button {
-    background: var(--panel-2);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 6px 12px;
-    font-size: 12.5px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.15s;
-    display: inline-flex; align-items: center; gap: 6px;
-    white-space: nowrap;
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 13px; font-size: 12.5px; font-weight: 500;
+    cursor: pointer; transition: all 0.14s;
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
   }
-  button:hover { background: #1e293b; border-color: #334155; }
+  button:hover { background: #1e2b45; border-color: rgba(148,163,184,0.28); }
   button.primary {
     background: linear-gradient(135deg, #0284c7, #2563eb);
     border-color: transparent; color: #fff; font-weight: 600;
   }
   button.primary:hover { filter: brightness(1.1); }
   button.danger {
-    background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.4); color: #fca5a5;
+    background: rgba(239,68,68,0.14); border-color: rgba(239,68,68,0.35); color: #fca5a5;
   }
-  button.danger:hover { background: rgba(239,68,68,0.28); }
-  button.rec-active {
+  button.danger:hover { background: rgba(239,68,68,0.26); }
+  button.rec-on {
     background: #dc2626; border-color: #ef4444; color: #fff;
-    animation: pulse 1.4s infinite;
+    animation: recPulse 1.4s infinite;
   }
-  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.72; } }
+  @keyframes recPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.72; } }
 
-  .badges { display: flex; align-items: center; gap: 8px; }
-  .badge {
-    font-size: 11px; font-weight: 600; padding: 4px 9px; border-radius: 99px;
-    background: rgba(16,185,129,0.12); color: #34d399;
-    border: 1px solid rgba(16,185,129,0.28);
-    white-space: nowrap;
+  /* LEFT NAVIGATION RAIL */
+  nav.rail {
+    background: var(--rail);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; align-items: center;
+    padding: 12px 6px; gap: 6px;
   }
-  .badge.v4 {
-    background: rgba(56,189,248,0.14); color: #7dd3fc;
-    border-color: rgba(56,189,248,0.35);
-    display: none;
+  .nav-item {
+    width: 60px; padding: 10px 4px;
+    border-radius: 10px; border: 1px solid transparent;
+    background: transparent; color: var(--muted);
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    font-size: 10.5px; font-weight: 500; cursor: pointer;
+    transition: all 0.15s;
+  }
+  .nav-item svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+  .nav-item:hover { background: rgba(255,255,255,0.04); color: var(--text); }
+  .nav-item.active {
+    background: rgba(56,189,248,0.13);
+    border-color: rgba(56,189,248,0.3);
+    color: var(--accent); font-weight: 600;
   }
 
-  /* Main Workspace */
-  .workspace {
+  /* VIEWS CONTAINER */
+  main { overflow: hidden; position: relative; background: var(--bg); }
+  .view { display: none; height: 100%; width: 100%; overflow-y: auto; }
+  .view.active { display: block; }
+
+  /* VIEW 1: LIVE TV (TV-FIRST LAYOUT) */
+  #view-live.active {
     display: grid;
-    grid-template-columns: 1fr 370px;
-    height: 100%;
+    grid-template-columns: 1fr 330px;
     overflow: hidden;
   }
-
-  /* Left Column */
-  .main-col {
-    display: flex;
-    flex-direction: column;
-    padding: 12px 14px;
-    gap: 10px;
-    overflow-y: auto;
-  }
-
-  /* Video Player */
-  .player-wrap {
-    position: relative;
-    background: #04070d;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    overflow: hidden;
-    flex: 1;
-    min-height: 290px;
-    display: flex;
-    flex-direction: column;
-  }
-  .video-stage {
-    position: relative;
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: radial-gradient(circle at center, #0f172a 0%, #04070d 75%);
-  }
-  video {
-    width: 100%; height: 100%;
-    max-height: 100%;
-    object-fit: contain;
-    background: #000;
-  }
-  .player-overlay {
-    position: absolute; inset: 0;
+  .tv-stage {
     display: flex; flex-direction: column;
-    align-items: center; justify-content: center;
-    gap: 10px;
-    background: rgba(6, 10, 18, 0.78);
-    backdrop-filter: blur(4px);
-    text-align: center;
-    padding: 20px;
+    background: #03060c; position: relative; overflow: hidden;
+  }
+  .video-box {
+    flex: 1; position: relative; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 45%, #0f172a 0%, #03060c 72%);
+  }
+  video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+
+  .tv-overlay {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; padding: 28px; text-align: center;
+    background: rgba(5,9,17,0.78); backdrop-filter: blur(6px);
     transition: opacity 0.2s;
   }
-  .player-overlay.hidden { opacity: 0; pointer-events: none; }
-  .overlay-title { font-size: 17px; font-weight: 600; color: #f8fafc; }
-  .overlay-sub { font-size: 12.5px; color: var(--muted); max-width: 440px; line-height: 1.5; }
-  .player-controls {
+  .tv-overlay.hidden { opacity: 0; pointer-events: none; }
+  .tv-overlay h2 { font-size: 20px; font-weight: 600; color: #f8fafc; }
+  .tv-overlay p { font-size: 13.5px; color: var(--muted); max-width: 440px; line-height: 1.55; }
+
+  .osd-bar {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 8px 12px;
-    background: #0d1320;
+    padding: 10px 16px; gap: 12px; flex-wrap: wrap;
+    background: linear-gradient(180deg, #0d1422, #090e18);
     border-top: 1px solid var(--border);
-    gap: 8px;
-    flex-wrap: wrap;
   }
-  .ctrl-group { display: flex; align-items: center; gap: 6px; }
-  .vol-slider { width: 80px; accent-color: var(--accent); }
+  .osd-left, .osd-right { display: flex; align-items: center; gap: 8px; }
+  .osd-meta {
+    display: flex; flex-direction: column; margin-left: 6px;
+  }
+  .osd-title { font-weight: 600; font-size: 13.5px; color: #f8fafc; }
+  .osd-sub { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .vol-range { width: 78px; accent-color: var(--accent); }
 
-  /* Tuner Bar */
-  .card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 11px 13px;
-  }
-  .tuner-row {
-    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  }
-  .tuner-row label { font-size: 11.5px; color: var(--muted); }
-  .presets-row {
-    display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap;
-  }
-  .chip {
-    font-size: 11px; padding: 3px 8px; border-radius: 6px;
-    background: var(--panel-2); color: var(--muted);
-    border: 1px solid var(--border); cursor: pointer;
-  }
-  .chip:hover { color: var(--text); border-color: var(--accent); }
-
-  /* Telemetry Panel */
-  .telemetry-grid {
-    display: grid;
-    grid-template-columns: 1fr 240px;
-    gap: 12px;
-    align-items: center;
-  }
-  .leds {
-    display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 9px;
-  }
-  .led {
-    display: inline-flex; align-items: center; gap: 5px;
-    font-size: 11px; font-weight: 600;
-    padding: 3px 8px; border-radius: 6px;
-    background: var(--panel-2); color: var(--muted);
-    border: 1px solid var(--border);
-  }
-  .led::before {
-    content: ""; width: 7px; height: 7px; border-radius: 50%;
-    background: #334155;
-  }
-  .led.on { color: #a7f3d0; border-color: rgba(16,185,129,0.4); background: rgba(16,185,129,0.1); }
-  .led.on::before { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
-  .led.warn { color: #fde68a; border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.1); }
-  .led.warn::before { background: var(--warn); }
-
-  .metrics {
-    display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;
-  }
-  .metric {
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 7px 9px;
-  }
-  .metric-k { font-size: 10.5px; color: var(--muted); }
-  .metric-v { font-size: 15px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
-  .tps-line {
-    margin-top: 8px; font-size: 11.5px; color: var(--muted);
-    display: flex; justify-content: space-between; align-items: center;
-  }
-  .snr-canvas-wrap {
-    background: #070b12;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 6px;
-    height: 104px;
-    display: flex; flex-direction: column;
-  }
-  .snr-canvas-title { font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 3px; }
-  #snrCanvas { width: 100%; height: 80px; display: block; }
-
-  /* Right Sidebar */
-  .sidebar {
+  /* Right Channel Guide Drawer */
+  .ch-drawer {
     background: var(--panel);
     border-left: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
+    display: flex; flex-direction: column;
+    padding: 12px; gap: 10px; overflow: hidden;
   }
-  .tabs {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    border-bottom: 1px solid var(--border);
-    background: #0d1320;
+  .drawer-head {
+    display: flex; align-items: center; justify-content: space-between;
   }
-  .tab-btn {
-    border: none; border-radius: 0; background: transparent;
-    padding: 11px 6px; justify-content: center;
-    font-size: 12px; color: var(--muted);
-    border-bottom: 2px solid transparent;
-  }
-  .tab-btn:hover { background: rgba(255,255,255,0.03); color: var(--text); }
-  .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
-
-  .tab-pane {
-    display: none;
-    flex: 1;
-    flex-direction: column;
-    padding: 12px;
-    overflow-y: auto;
-    gap: 10px;
-  }
-  .tab-pane.active { display: flex; }
-
-  /* Channels list */
-  .filter-pills { display: flex; gap: 5px; }
+  .drawer-head h3 { font-size: 14px; font-weight: 600; }
+  .pills { display: flex; gap: 5px; }
   .pill {
     flex: 1; text-align: center; padding: 5px 6px; font-size: 11.5px;
     border-radius: 7px; background: var(--panel-2); color: var(--muted);
     border: 1px solid var(--border); cursor: pointer;
   }
-  .pill.active { background: rgba(56,189,248,0.16); color: var(--accent); border-color: rgba(56,189,248,0.4); font-weight: 600; }
+  .pill.active { background: rgba(56,189,248,0.16); color: var(--accent); border-color: rgba(56,189,248,0.38); font-weight: 600; }
 
-  .ch-list {
-    flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
-  }
-  .ch-item {
+  .ch-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .ch-card {
     display: flex; align-items: center; justify-content: space-between;
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    padding: 8px 10px;
-    cursor: pointer;
-    transition: border-color 0.15s, background 0.15s;
+    padding: 9px 11px; border-radius: 10px;
+    background: var(--panel-2); border: 1px solid var(--border);
+    cursor: pointer; transition: all 0.14s;
   }
-  .ch-item:hover { border-color: var(--accent); background: #1a263c; }
-  .ch-name { font-weight: 600; font-size: 13px; color: var(--text); }
-  .ch-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
-  .star-btn {
-    background: transparent; border: none; font-size: 16px; padding: 2px 6px; color: #475569;
-  }
-  .star-btn.fav { color: #fbbf24; }
-  .empty-state {
-    text-align: center; color: var(--muted); padding: 28px 14px; line-height: 1.5;
-    border: 1px dashed var(--border); border-radius: 10px;
-  }
+  .ch-card:hover { border-color: var(--accent); background: #1a2740; }
+  .ch-name { font-weight: 600; font-size: 13px; }
+  .ch-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .star { background: transparent; border: none; font-size: 16px; color: #475569; padding: 2px 6px; }
+  .star.fav { color: #fbbf24; }
 
-  /* Progress bar */
-  .progress-track {
-    width: 100%; height: 9px; border-radius: 99px;
+  .quick-tune-box {
+    background: var(--rail); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .qt-row { display: flex; gap: 6px; align-items: center; }
+
+  /* GENERIC PAGE VIEWS (Scan / Recordings / Signal / Settings) */
+  .page { max-width: 980px; margin: 0 auto; padding: 24px 26px; display: flex; flex-direction: column; gap: 18px; }
+  .page-header h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; }
+  .page-header p { color: var(--muted); font-size: 13.5px; margin-top: 4px; }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--r); padding: 18px;
+  }
+  .card h3 { font-size: 14.5px; font-weight: 600; margin-bottom: 10px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+
+  .region-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 10px; }
+  .region-card {
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px; cursor: pointer;
+    transition: all 0.14s; text-align: left; display: flex; flex-direction: column; gap: 3px;
+  }
+  .region-card:hover { border-color: rgba(56,189,248,0.5); }
+  .region-card.selected {
+    background: rgba(56,189,248,0.14); border-color: var(--accent);
+  }
+  .region-title { font-weight: 600; font-size: 13px; color: var(--text); }
+  .region-sub { font-size: 11px; color: var(--muted); }
+
+  .bar-track {
+    width: 100%; height: 10px; border-radius: 99px;
     background: var(--panel-2); overflow: hidden; border: 1px solid var(--border);
   }
-  .progress-fill {
+  .bar-fill {
     height: 100%; width: 0%;
     background: linear-gradient(90deg, #0ea5e9, #10b981);
     transition: width 0.25s;
   }
 
-  /* Advisor Cards */
-  .advice-box {
-    background: rgba(56,189,248,0.09);
-    border: 1px solid rgba(56,189,248,0.3);
-    border-radius: 10px;
-    padding: 11px 12px;
-    line-height: 1.5;
-    color: #e0f2fe;
-  }
-  .tip-card {
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 10px 12px;
-    line-height: 1.5;
-  }
-  .tip-card h4 { font-size: 12.5px; color: var(--accent); margin-bottom: 4px; }
-  .tip-card p { font-size: 12px; color: var(--muted); }
-  .dipole-readout {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px;
-  }
-  .dipole-box {
-    background: #0b1220; border: 1px solid var(--border); border-radius: 8px; padding: 8px; text-align: center;
-  }
-  .dipole-num { font-size: 18px; font-weight: 700; color: #34d399; }
-
-  /* Settings */
-  .setting-row {
+  /* Recordings Table */
+  .rec-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 11px 14px; border-radius: 10px;
     background: var(--panel-2); border: 1px solid var(--border);
-    border-radius: 10px; padding: 11px 12px;
-    display: flex; flex-direction: column; gap: 6px;
+    margin-bottom: 8px;
   }
-  .setting-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
-  .setting-desc { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
-  input[type="range"] { width: 100%; accent-color: var(--accent); }
-  code.mono {
-    font-family: Consolas, monospace; font-size: 11.5px;
-    background: #090e18; padding: 6px 8px; border-radius: 6px;
-    border: 1px solid var(--border); color: #93c5fd; word-break: break-all;
-    user-select: text;
+  .empty {
+    text-align: center; color: var(--muted); padding: 34px 16px;
+    border: 1px dashed var(--border); border-radius: 10px; line-height: 1.6;
   }
 
-  /* Toast */
+  /* Signal Meters & Diagnostics */
+  .leds { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 12px; }
+  .led {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11.5px; font-weight: 600; padding: 4px 10px; border-radius: 7px;
+    background: var(--panel-2); color: var(--muted); border: 1px solid var(--border);
+  }
+  .led::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #475569; }
+  .led.on { color: #a7f3d0; border-color: rgba(16,185,129,0.4); background: rgba(16,185,129,0.12); }
+  .led.on::before { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .metric-tile {
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 11px 13px;
+  }
+  .metric-k { font-size: 11px; color: var(--muted); }
+  .metric-v { font-size: 19px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  #snrCanvas { width: 100%; height: 110px; display: block; background: #070b12; border-radius: 8px; border: 1px solid var(--border); }
+
+  code.mono {
+    display: block; font-family: Consolas, monospace; font-size: 12px;
+    background: #070b12; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--border); color: #93c5fd; word-break: break-all; user-select: text;
+  }
+
   .toast {
-    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
     background: #1e293b; color: #f8fafc; border: 1px solid #334155;
-    padding: 8px 16px; border-radius: 99px; font-size: 12.5px;
-    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    padding: 9px 18px; border-radius: 99px; font-size: 13px;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.45);
     opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 99;
   }
   .toast.show { opacity: 1; }
 </style>
 </head>
 <body>
-<div class="app">
-  <!-- TOP HEADER -->
+<div class="shell">
+  <!-- HEADER -->
   <header>
     <div class="brand">
-      <span class="brand-dot"></span>
+      <div class="brand-mark">▶</div>
       WinDvb
-      <span class="ver-pill">v2.0 Nativo</span>
     </div>
 
-    <div class="device-bar">
-      <select id="deviceSelect"><option value="0">Buscando receptores WinUSB...</option></select>
-      <button onclick="refreshDevices()" title="Buscar dispositivos USB">↻</button>
-      <button id="btnOpen" class="primary" onclick="toggleOpen()">Abrir</button>
+    <div class="device-pill">
+      <span id="topDot" class="status-dot"></span>
+      <select id="deviceSelect"></select>
+      <button onclick="refreshDevices()" title="Refresh USB">↻</button>
+      <button id="btnConnect" class="primary" onclick="toggleOpen()" data-i18n="connect">Connect</button>
     </div>
 
-    <div class="badges">
-      <span id="badgeV4" class="badge v4">RTL-SDR Blog V4</span>
-      <span id="badgeBias" class="badge">Bias-T OFF (0V)</span>
-      <button onclick="window.open('https://zadig.akeo.ie/','_blank')" title="Instalar driver WinUSB">Zadig</button>
+    <div class="top-actions">
+      <div class="lang-switch">
+        <button id="langEn" class="lang-btn" onclick="setLang('en')">EN</button>
+        <button id="langEs" class="lang-btn" onclick="setLang('es')">ES</button>
+      </div>
+      <button onclick="window.open('https://zadig.akeo.ie/','_blank')">Zadig</button>
     </div>
   </header>
 
-  <!-- WORKSPACE -->
-  <div class="workspace">
-    <!-- LEFT: PLAYER + TUNER + TELEMETRY -->
-    <div class="main-col">
-      <div class="player-wrap">
-        <div class="video-stage">
+  <!-- LEFT NAVIGATION RAIL -->
+  <nav class="rail">
+    <button class="nav-item active" onclick="switchView('live', this)">
+      <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
+      <span data-i18n="navLive">Live TV</span>
+    </button>
+    <button class="nav-item" onclick="switchView('scan', this)">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+      <span data-i18n="navScan">Scan</span>
+    </button>
+    <button class="nav-item" onclick="switchView('recordings', this)">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+      <span data-i18n="navRec">DVR</span>
+    </button>
+    <button class="nav-item" onclick="switchView('signal', this)">
+      <svg viewBox="0 0 24 24"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5M19.1 4.9c3.9 3.9 3.9 10.3 0 14.2M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
+      <span data-i18n="navSignal">Signal</span>
+    </button>
+    <button class="nav-item" style="margin-top:auto;" onclick="switchView('settings', this)">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span data-i18n="navSettings">Settings</span>
+    </button>
+  </nav>
+
+  <!-- MAIN VIEWS -->
+  <main>
+    <!-- 1. LIVE TV VIEW -->
+    <section id="view-live" class="view active">
+      <div class="tv-stage">
+        <div class="video-box">
           <video id="tvPlayer" playsinline></video>
-          <div id="playerOverlay" class="player-overlay">
-            <div id="overlayTitle" class="overlay-title">Sin señal de TV activa</div>
-            <div id="overlaySub" class="overlay-sub">
-              Conecta tu pincho DVB-T/T2 (RTL-SDR Blog V4, RTL2832U, Astrometa, MyGica o AF9035) con driver WinUSB, pulsa <b>Abrir</b> y sintoniza un canal.
-            </div>
-            <div style="display:flex; gap:8px; margin-top:6px;">
-              <button class="primary" onclick="startVideoPlayer()">▶ Iniciar reproductor</button>
-              <button onclick="downloadM3u()">Abrir en VLC (.m3u)</button>
+          <div id="tvOverlay" class="tv-overlay">
+            <h2 id="ovTitle" data-i18n="readyTitle">Ready to watch Digital TV</h2>
+            <p id="ovSub" data-i18n="readySub">Connect a WinUSB DVB-T/T2/C tuner, run a regional Channel Scan, or select a channel from the guide.</p>
+            <div style="display:flex; gap:10px; margin-top:6px;">
+              <button class="primary" onclick="startPlayer()" data-i18n="watchNow">▶ Watch Stream</button>
+              <button onclick="switchView('scan', document.querySelectorAll('.nav-item')[1])" data-i18n="scanChannels">Scan Channels</button>
             </div>
           </div>
         </div>
-        <div class="player-controls">
-          <div class="ctrl-group">
-            <button class="primary" onclick="startVideoPlayer()">▶ Ver</button>
-            <button onclick="stopVideoPlayer()">■ Parar</button>
+        <div class="osd-bar">
+          <div class="osd-left">
+            <button class="primary" onclick="startPlayer()">▶</button>
+            <button onclick="stopPlayer()">■</button>
             <button id="btnMute" onclick="toggleMute()">🔊</button>
-            <input id="volSlider" class="vol-slider" type="range" min="0" max="1" step="0.05" value="0.9" oninput="setVolume(this.value)">
-          </div>
-          <div class="ctrl-group">
-            <button id="btnRec" onclick="toggleRecord()">● Grabar .TS</button>
-            <button onclick="openRecordings()" title="Abrir carpeta de grabaciones">📁</button>
-            <button onclick="downloadM3u()" title="Descargar lista M3U para VLC">VLC</button>
-            <button onclick="togglePip()" title="Picture-in-Picture">PiP</button>
-            <button onclick="toggleFullscreen()" title="Pantalla completa">⛶</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- TUNER BAR -->
-      <div class="card">
-        <div class="tuner-row">
-          <label>Frecuencia (MHz)</label>
-          <input id="freqInput" type="number" value="586" min="48" max="862" step="1" style="width:92px">
-          <label>Ancho</label>
-          <select id="bwSelect">
-            <option value="8" selected>8 MHz (Europa/ES)</option>
-            <option value="7">7 MHz (VHF/AU)</option>
-            <option value="6">6 MHz</option>
-          </select>
-          <label>Estándar</label>
-          <select id="sysSelect">
-            <option value="DVBT" selected>DVB-T</option>
-            <option value="DVBT2">DVB-T2</option>
-            <option value="DVBC">DVB-C</option>
-          </select>
-          <button class="primary" onclick="tuneCurrent()">Sintonizar</button>
-        </div>
-        <div class="presets-row">
-          <span style="font-size:11px; color:var(--muted);">Rápido UHF:</span>
-          <span class="chip" onclick="quickTune(482)">Ch 22 · 482 MHz</span>
-          <span class="chip" onclick="quickTune(506)">Ch 25 · 506 MHz</span>
-          <span class="chip" onclick="quickTune(514)">Ch 26 · 514 MHz</span>
-          <span class="chip" onclick="quickTune(562)">Ch 32 · 562 MHz</span>
-          <span class="chip" onclick="quickTune(586)">Ch 35 · 586 MHz</span>
-          <span class="chip" onclick="quickTune(642)">Ch 42 · 642 MHz</span>
-          <span class="chip" onclick="quickTune(666)">Ch 45 · 666 MHz</span>
-        </div>
-      </div>
-
-      <!-- TELEMETRY + SNR GRAPH -->
-      <div class="card">
-        <div class="telemetry-grid">
-          <div>
-            <div class="leds">
-              <span id="ledPll" class="led">PLL</span>
-              <span id="ledSig" class="led">Signal</span>
-              <span id="ledCar" class="led">Carrier</span>
-              <span id="ledVit" class="led">Viterbi</span>
-              <span id="ledLock" class="led">Sync / Lock</span>
-            </div>
-            <div class="metrics">
-              <div class="metric"><div class="metric-k">SNR</div><div id="mSnr" class="metric-v">0.0 dB</div></div>
-              <div class="metric"><div class="metric-k">Señal RF</div><div id="mRf" class="metric-v">0%</div></div>
-              <div class="metric"><div class="metric-k">BER</div><div id="mBer" class="metric-v">—</div></div>
-              <div class="metric"><div class="metric-k">Bitrate</div><div id="mRate" class="metric-v">0.0 Mbps</div></div>
-              <div class="metric"><div class="metric-k">DAGC / IF</div><div id="mAgc" class="metric-v">—</div></div>
-            </div>
-            <div class="tps-line">
-              <span id="tpsInfo">Modulación TPS: esperando señal...</span>
-              <span id="tsPkts">0 pkts TS</span>
+            <input class="vol-range" type="range" min="0" max="1" step="0.05" value="0.9" oninput="setVolume(this.value)">
+            <div class="osd-meta">
+              <span id="osdChannel" class="osd-title">WinDvb Live</span>
+              <span id="osdStats" class="osd-sub">Standby</span>
             </div>
           </div>
-          <div class="snr-canvas-wrap">
-            <div class="snr-canvas-title"><span>SNR (60s)</span><span style="color:#10b981;">Umbral 15 dB</span></div>
-            <canvas id="snrCanvas" width="228" height="80"></canvas>
+          <div class="osd-right">
+            <button id="btnRec" onclick="toggleRecord()" data-i18n="record">● Record</button>
+            <button onclick="downloadM3u()" title="Open in VLC / Kodi">VLC (.m3u)</button>
+            <button onclick="togglePip()">PiP</button>
+            <button onclick="toggleFullscreen()">⛶</button>
           </div>
         </div>
       </div>
-    </div>
 
-    <!-- RIGHT SIDEBAR -->
-    <aside class="sidebar">
-      <div class="tabs">
-        <button class="tab-btn active" onclick="switchTab('channels', this)">Canales</button>
-        <button class="tab-btn" onclick="switchTab('scanner', this)">Escáner</button>
-        <button class="tab-btn" onclick="switchTab('advisor', this)">Antena RF</button>
-        <button class="tab-btn" onclick="switchTab('settings', this)">Ajustes</button>
-      </div>
-
-      <!-- TAB 1: CHANNELS -->
-      <div id="tab-channels" class="tab-pane active">
-        <input id="chSearch" type="text" placeholder="Buscar canal o frecuencia..." oninput="renderChannels()">
-        <div class="filter-pills">
-          <div class="pill active" onclick="setFilter('all', this)">Todos</div>
-          <div class="pill" onclick="setFilter('fav', this)">★ Favs</div>
+      <!-- CHANNEL GUIDE DRAWER -->
+      <aside class="ch-drawer">
+        <div class="drawer-head">
+          <h3 data-i18n="channelGuide">Channel Guide</h3>
+          <button style="padding:4px 8px; font-size:11.5px;" onclick="downloadM3u()">M3U</button>
+        </div>
+        <input id="chSearch" type="text" data-i18n-ph="searchPh" placeholder="Search channels..." oninput="renderChannels()">
+        <div class="pills">
+          <div class="pill active" onclick="setFilter('all', this)" data-i18n="fAll">All</div>
+          <div class="pill" onclick="setFilter('fav', this)" data-i18n="fFav">★ Favs</div>
           <div class="pill" onclick="setFilter('tv', this)">TV</div>
           <div class="pill" onclick="setFilter('radio', this)">Radio</div>
         </div>
-        <div id="chList" class="ch-list">
-          <div class="empty-state">
-            Aún no hay canales guardados.<br><br>
-            Sintoniza un múltiplex o ve a la pestaña <b>Escáner</b> para detectar automáticamente todos los canales de tu zona.
+        <div id="chList" class="ch-list"></div>
+
+        <div class="quick-tune-box">
+          <div style="font-size:11px; color:var(--muted); font-weight:600;" data-i18n="manualTune">DIRECT TUNE</div>
+          <div class="qt-row">
+            <input id="freqInput" type="number" value="538" min="48" max="862" style="width:78px">
+            <span style="font-size:11.5px; color:var(--muted)">MHz</span>
+            <select id="bwSelect" style="padding:5px 6px;">
+              <option value="8" selected>8M</option>
+              <option value="7">7M</option>
+              <option value="6">6M</option>
+            </select>
+            <select id="sysSelect" style="padding:5px 6px;">
+              <option value="DVBT" selected>T</option>
+              <option value="DVBT2">T2</option>
+              <option value="DVBC">C</option>
+            </select>
+            <button class="primary" style="padding:6px 10px;" onclick="tuneManual()" data-i18n="tune">Tune</button>
           </div>
         </div>
-        <div style="display:flex; gap:8px;">
-          <button style="flex:1; justify-content:center;" onclick="downloadM3u()">Exportar .M3U</button>
-          <button class="danger" onclick="clearChannels()">Limpiar</button>
+      </aside>
+    </section>
+
+    <!-- 2. CHANNEL SCAN VIEW -->
+    <section id="view-scan" class="view">
+      <div class="page">
+        <div class="page-header">
+          <h1 data-i18n="scanTitle">Channel Scan</h1>
+          <p data-i18n="scanDesc">Select your country or broadcast standard to automatically discover and save all available TV & Radio channels.</p>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="selectRegion">Broadcast Region</h3>
+          <div class="region-grid" id="regionGrid">
+            <button class="region-card selected" data-region="eu" onclick="pickRegion(this)">
+              <span class="region-title">Europe (Full UHF)</span>
+              <span class="region-sub">Ch 21–60 · 8 MHz · DVB-T</span>
+            </button>
+            <button class="region-card" data-region="uk" onclick="pickRegion(this)">
+              <span class="region-title">United Kingdom</span>
+              <span class="region-sub">Freeview · Ch 21–48 · 8 MHz</span>
+            </button>
+            <button class="region-card" data-region="de" onclick="pickRegion(this)">
+              <span class="region-title">Germany / DACH</span>
+              <span class="region-sub">DVB-T2 · Ch 21–48 · 8 MHz</span>
+            </button>
+            <button class="region-card" data-region="fr" onclick="pickRegion(this)">
+              <span class="region-title">France (TNT)</span>
+              <span class="region-sub">Ch 21–48 · 8 MHz · DVB-T</span>
+            </button>
+            <button class="region-card" data-region="es" onclick="pickRegion(this)">
+              <span class="region-title">Spain (TDT)</span>
+              <span class="region-sub">Ch 21–48 · 8 MHz · DVB-T</span>
+            </button>
+            <button class="region-card" data-region="it" onclick="pickRegion(this)">
+              <span class="region-title">Italy (DTT)</span>
+              <span class="region-sub">Ch 21–48 · 8 MHz · DVB-T</span>
+            </button>
+            <button class="region-card" data-region="au" onclick="pickRegion(this)">
+              <span class="region-title">Australia</span>
+              <span class="region-sub">VHF 6–12 + UHF 28–51 · 7 MHz</span>
+            </button>
+            <button class="region-card" data-region="tw" onclick="pickRegion(this)">
+              <span class="region-title">Taiwan / 6 MHz</span>
+              <span class="region-sub">Ch 24–50 · 6 MHz · DVB-T</span>
+            </button>
+            <button class="region-card" data-region="dvbc" onclick="pickRegion(this)">
+              <span class="region-title">Europe Cable (DVB-C)</span>
+              <span class="region-sub">114–858 MHz · 8 MHz</span>
+            </button>
+          </div>
+          <div style="display:flex; gap:10px; margin-top:16px; align-items:center;">
+            <button class="primary" onclick="startScan()" data-i18n="startScan">Start Regional Scan</button>
+            <button class="danger" onclick="stopScan()" data-i18n="stopScan">Stop</button>
+            <button style="margin-left:auto;" class="danger" onclick="clearChannels()" data-i18n="clearList">Clear Saved Channels</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+            <span id="scanText" style="font-weight:600;" data-i18n="scanIdle">Ready to scan</span>
+            <span id="scanPct" style="color:var(--accent); font-weight:700;">0%</span>
+          </div>
+          <div class="bar-track"><div id="scanBar" class="bar-fill"></div></div>
         </div>
       </div>
+    </section>
 
-      <!-- TAB 2: SCANNER -->
-      <div id="tab-scanner" class="tab-pane">
-        <div class="setting-row">
-          <div class="setting-head">Rango de canales UHF (8 MHz)</div>
-          <div style="display:flex; gap:8px; align-items:center; margin-top:4px;">
-            <label style="color:var(--muted)">Desde Ch</label>
-            <input id="scanStart" type="number" value="21" min="21" max="69" style="width:68px">
-            <label style="color:var(--muted)">Hasta Ch</label>
-            <input id="scanEnd" type="number" value="48" min="21" max="69" style="width:68px">
+    <!-- 3. RECORDINGS (DVR) VIEW -->
+    <section id="view-recordings" class="view">
+      <div class="page">
+        <div class="page-header" style="display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <h1 data-i18n="recTitle">Recordings (DVR)</h1>
+            <p data-i18n="recDesc">Lossless MPEG-TS recordings saved in your Windows Videos\WinDvb folder.</p>
           </div>
-          <div style="display:flex; gap:6px; margin-top:6px;">
-            <button style="flex:1; justify-content:center; font-size:11.5px;" onclick="setScanRange(21,48)">España TDT (21–48)</button>
-            <button style="flex:1; justify-content:center; font-size:11.5px;" onclick="setScanRange(21,60)">Europa (21–60)</button>
+          <div style="display:flex; gap:8px;">
+            <button onclick="loadRecordings()">↻</button>
+            <button class="primary" onclick="openRecordingsFolder()" data-i18n="openFolder">Open Folder</button>
           </div>
         </div>
-
-        <div style="display:flex; gap:8px;">
-          <button id="btnScanStart" class="primary" style="flex:1; justify-content:center;" onclick="startScan()">Iniciar escaneo</button>
-          <button id="btnScanStop" class="danger" onclick="stopScan()">Detener</button>
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-head"><span>Progreso</span><span id="scanPctLabel">0%</span></div>
-          <div class="progress-track"><div id="scanBar" class="progress-fill"></div></div>
-          <div id="scanText" class="setting-desc">Listo para escanear canales UHF.</div>
-        </div>
-
-        <div class="tip-card">
-          <h4>Consejo de escaneo</h4>
-          <p>Los canales encontrados (PAT/SDT) se guardan automáticamente en tu lista local y sobreviven al reiniciar WinDvb.</p>
-        </div>
+        <div id="recList"></div>
       </div>
+    </section>
 
-      <!-- TAB 3: RF & ANTENNA ADVISOR -->
-      <div id="tab-advisor" class="tab-pane">
-        <div id="liveAdvice" class="advice-box">
-          Conecta tu pincho DVB-T/T2 con driver WinUSB y pulsa Abrir para ver recomendaciones en tiempo real.
+    <!-- 4. SIGNAL & ANTENNA VIEW -->
+    <section id="view-signal" class="view">
+      <div class="page">
+        <div class="page-header">
+          <h1 data-i18n="sigTitle">Signal & Antenna</h1>
+          <p data-i18n="sigDesc">Real-time reception quality, demodulator telemetry, and antenna positioning tools.</p>
         </div>
 
-        <div class="tip-card">
-          <h4>Calculadora de Dipolo λ/4 (Sincronizada)</h4>
-          <p>Ajusta cada varilla de tu dipolo a esta medida exacta para la frecuencia actual:</p>
-          <div class="dipole-readout">
-            <div class="dipole-box">
-              <div style="font-size:10.5px; color:var(--muted);">Cada varilla (λ/4)</div>
-              <div id="dipoleQuarter" class="dipole-num">12.8 cm</div>
+        <div class="grid-2">
+          <div class="card">
+            <h3 data-i18n="receptionStatus">Reception Status</h3>
+            <div id="adviceBanner" style="color:#bae6fd; line-height:1.55; margin-bottom:14px;"></div>
+            <div style="display:flex; flex-direction:column; gap:10px;">
+              <div>
+                <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;">
+                  <span data-i18n="sigStrength">Signal Strength</span><span id="barRfLbl">0%</span>
+                </div>
+                <div class="bar-track"><div id="barRf" class="bar-fill"></div></div>
+              </div>
+              <div>
+                <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;">
+                  <span data-i18n="sigQuality">Signal Quality (SNR)</span><span id="barSnrLbl">0.0 dB</span>
+                </div>
+                <div class="bar-track"><div id="barSnr" class="bar-fill"></div></div>
+              </div>
             </div>
-            <div class="dipole-box">
-              <div style="font-size:10.5px; color:var(--muted);">Total punta a punta</div>
-              <div id="dipoleTotal" class="dipole-num">25.6 cm</div>
+          </div>
+
+          <div class="card">
+            <h3 data-i18n="antennaCalc">Dipole / Whip Calculator (λ/4)</h3>
+            <p style="color:var(--muted); font-size:12.5px; margin-bottom:12px;" data-i18n="antennaHint">
+              Optimal quarter-wave element length for the currently tuned frequency:
+            </p>
+            <div class="grid-2" style="gap:10px;">
+              <div class="metric-tile">
+                <div class="metric-k" data-i18n="eachElement">Each Element (λ/4)</div>
+                <div id="dipoleQ" class="metric-v" style="color:var(--ok);">13.9 cm</div>
+              </div>
+              <div class="metric-tile">
+                <div class="metric-k" data-i18n="totalSpan">Full Dipole Span</div>
+                <div id="dipoleFull" class="metric-v">27.8 cm</div>
+              </div>
             </div>
           </div>
         </div>
 
-        <div class="tip-card">
-          <h4>1. Polarización Horizontal (España / Europa)</h4>
-          <p>Las torres TDT emiten en polarización horizontal. Coloca el dipolo <b>plano en horizontal</b> (en forma de T) y orienta la parte plana perpendicular hacia el repetidor.</p>
-        </div>
-
-        <div class="tip-card">
-          <h4>2. El «Acantilado Digital» (Digital Cliff)</h4>
-          <p>En DVB-T 64-QAM necesitas ≥15–16 dB de SNR para decodificar vídeo. Por debajo de 14 dB verás 0% imagen; con solo 2 dB más pasa de negro total a HD perfecto.</p>
-        </div>
-
-        <div class="tip-card">
-          <h4>3. Interiores vs Toma de Pared</h4>
-          <p>Las paredes de ladrillo/hormigón atenúan 15–30 dB en UHF. Si el SNR no llega a 16 dB dentro de casa, saca el dipolo a la ventana/balcón o conecta un cable coaxial IEC→SMA directo a la toma de antena de la pared.</p>
+        <div class="card">
+          <h3 data-i18n="proDiag">Demodulator Telemetry</h3>
+          <div class="leds">
+            <span id="ledPll" class="led">PLL</span>
+            <span id="ledSig" class="led">Signal</span>
+            <span id="ledCar" class="led">Carrier</span>
+            <span id="ledVit" class="led">Viterbi</span>
+            <span id="ledLock" class="led">Sync Lock</span>
+          </div>
+          <div class="grid-3" style="margin-bottom:14px;">
+            <div class="metric-tile"><div class="metric-k">SNR</div><div id="mSnr" class="metric-v">0.0 dB</div></div>
+            <div class="metric-tile"><div class="metric-k">BER</div><div id="mBer" class="metric-v">—</div></div>
+            <div class="metric-tile"><div class="metric-k">Bitrate</div><div id="mRate" class="metric-v">0.0 Mbps</div></div>
+            <div class="metric-tile"><div class="metric-k">DAGC / IFAGC</div><div id="mAgc" class="metric-v">—</div></div>
+            <div class="metric-tile"><div class="metric-k">TPS Mode</div><div id="mTps" class="metric-v" style="font-size:14px;">—</div></div>
+            <div class="metric-tile"><div class="metric-k">Valid TS Packets</div><div id="mPkts" class="metric-v">0</div></div>
+          </div>
+          <canvas id="snrCanvas" width="880" height="110"></canvas>
         </div>
       </div>
+    </section>
 
-      <!-- TAB 4: SETTINGS & HARDWARE -->
-      <div id="tab-settings" class="tab-pane">
-        <div class="setting-row">
-          <div class="setting-head">
-            <span>Ganancia VGA (RTL-SDR Blog V4)</span>
-            <span id="vgaValLabel" style="color:var(--accent);">0x0A (10)</span>
+    <!-- 5. SETTINGS VIEW -->
+    <section id="view-settings" class="view">
+      <div class="page">
+        <div class="page-header">
+          <h1 data-i18n="setTitle">Settings & Hardware</h1>
+          <p data-i18n="setDesc">Manage streaming URLs, WinUSB driver setup, and hardware-specific tuner options.</p>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3 data-i18n="streamCard">Local Network Stream (VLC / Kodi / MPV)</h3>
+            <p style="color:var(--muted); font-size:12.5px; margin-bottom:10px;" data-i18n="streamDesc">
+              Open this URL in any external media player to watch the live MPEG-TS transport stream:
+            </p>
+            <code id="streamUrl" class="mono">http://127.0.0.1:8765/stream.ts</code>
+            <div style="display:flex; gap:8px; margin-top:10px;">
+              <button class="primary" onclick="copyStreamUrl()" data-i18n="copyUrl">Copy URL</button>
+              <button onclick="downloadM3u()" data-i18n="exportM3u">Export M3U Playlist</button>
+            </div>
           </div>
-          <input id="vgaSlider" type="range" min="4" max="15" value="10" oninput="onVgaChange(this.value)">
-          <div class="setting-desc">
-            Control directo del registro <code>0x0C</code> del R828D en modo código VGA (requerido en Blog V4). Por defecto <b>0x0A</b>; sube a 0x0C–0x0E para señales débiles o baja a 0x06–0x08 si tienes toma de pared muy fuerte.
+
+          <div class="card">
+            <h3 data-i18n="hwStatus">Driver & Safety Status</h3>
+            <p style="color:var(--muted); font-size:12.5px; margin-bottom:10px;" data-i18n="biasNote">
+              Hardware Bias-T protection is active (0V OFF) to safeguard passive antennas and wall sockets.
+            </p>
+            <code id="debugInfo" class="mono">No active device</code>
           </div>
         </div>
 
-        <div class="setting-row">
-          <div class="setting-head">
-            <span>Filtro Notch Broadcast (reg 0x17)</span>
-            <input id="notchToggle" type="checkbox" checked onchange="onNotchChange(this.checked)" style="width:16px; height:16px; accent-color:var(--accent);">
+        <!-- Contextual Hardware Card (only highlighted for R828D / Blog V4) -->
+        <div id="v4Card" class="card" style="display:none;">
+          <h3>RTL-SDR Blog V4 — R828D Hardware Tuning</h3>
+          <div class="grid-2" style="margin-top:10px;">
+            <div>
+              <div style="display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:6px;">
+                <span data-i18n="vgaGain">R828D VGA Gain (reg 0x0C)</span>
+                <strong id="vgaLbl" style="color:var(--accent);">0x0A</strong>
+              </div>
+              <input type="range" min="4" max="15" value="10" style="width:100%; accent-color:var(--accent);" oninput="onVga(this.value)">
+            </div>
+            <div style="display:flex; align-items:center; justify-content:space-between; background:var(--panel-2); padding:12px; border-radius:10px;">
+              <div>
+                <div style="font-weight:600; font-size:13px;" data-i18n="notchLbl">UHF Broadcast Notch Filter</div>
+                <div style="font-size:11.5px; color:var(--muted);">reg 0x17 FM/AM rejection</div>
+              </div>
+              <input type="checkbox" checked style="width:18px; height:18px; accent-color:var(--accent);" onchange="onNotch(this.checked)">
+            </div>
           </div>
-          <div class="setting-desc">
-            Activa el filtro notch interno del RTL-SDR Blog V4 en banda UHF para rechazar interferencias FM/AM fuertes (+0.4 dB SNR típico).
-          </div>
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-head">
-            <span>Seguridad Hardware Bias-T</span>
-            <span style="color:var(--ok); font-size:11.5px;">GPIO0 = 0V OFF</span>
-          </div>
-          <div class="setting-desc">
-            WinDvb mantiene bloqueado el Bias-T de 4.5V en estado apagado para proteger antenas en cortocircuito DC y tomas de pared comunitarias.
-          </div>
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-head">Stream HTTP Local (VLC / Kodi / MPV)</div>
-          <code id="streamUrlCode" class="mono">http://127.0.0.1:8765/stream.ts</code>
-          <button onclick="copyStreamUrl()" style="justify-content:center; margin-top:4px;">Copiar URL del Stream</button>
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-head">Diagnóstico del Driver</div>
-          <code id="debugInfoCode" class="mono">Dispositivo cerrado</code>
         </div>
       </div>
-    </aside>
-  </div>
+    </section>
+  </main>
 </div>
 
 <div id="toast" class="toast"></div>
 
 <script>
-let isOpen = false;
-let isRecording = false;
-let allChannels = [];
-let chFilter = 'all';
-let snrHistory = new Array(60).fill(0);
-let mpegtsPlayer = null;
-let autoStartedPlayer = false;
+const I18N = {
+  en: {
+    connect: 'Connect', disconnect: 'Disconnect',
+    navLive: 'Live TV', navScan: 'Scan', navRec: 'DVR', navSignal: 'Signal', navSettings: 'Settings',
+    readyTitle: 'Ready to watch Digital TV',
+    readySub: 'Connect any WinUSB DVB-T/T2/C tuner, run a regional Channel Scan, or pick a saved channel from the guide.',
+    watchNow: '▶ Watch Stream', scanChannels: 'Scan Channels',
+    record: '● Record', channelGuide: 'Channel Guide', searchPh: 'Search channels...',
+    fAll: 'All', fFav: '★ Favs', manualTune: 'DIRECT TUNE', tune: 'Tune',
+    scanTitle: 'Channel Scan', scanDesc: 'Select your country or broadcast standard to automatically discover and save all available TV & Radio channels.',
+    selectRegion: 'Broadcast Region', startScan: 'Start Regional Scan', stopScan: 'Stop',
+    clearList: 'Clear Saved Channels', scanIdle: 'Ready to scan',
+    recTitle: 'Recordings (DVR)', recDesc: 'Lossless MPEG-TS recordings saved in your Windows Videos\\WinDvb folder.',
+    openFolder: 'Open Folder',
+    sigTitle: 'Signal & Antenna', sigDesc: 'Real-time reception quality, demodulator telemetry, and antenna positioning tools.',
+    receptionStatus: 'Reception Status', sigStrength: 'Signal Strength', sigQuality: 'Signal Quality (SNR)',
+    antennaCalc: 'Dipole / Whip Calculator (λ/4)', antennaHint: 'Optimal quarter-wave element length for the currently tuned frequency:',
+    eachElement: 'Each Element (λ/4)', totalSpan: 'Full Dipole Span', proDiag: 'Demodulator Telemetry',
+    setTitle: 'Settings & Hardware', setDesc: 'Manage streaming URLs, WinUSB driver setup, and hardware-specific tuner options.',
+    streamCard: 'Local Network Stream (VLC / Kodi / MPV)', streamDesc: 'Open this URL in any external media player to watch the live MPEG-TS transport stream:',
+    copyUrl: 'Copy URL', exportM3u: 'Export M3U Playlist',
+    hwStatus: 'Driver & Safety Status', biasNote: 'Hardware Bias-T protection is active (0V OFF) to safeguard passive antennas and wall sockets.',
+    vgaGain: 'R828D VGA Gain (reg 0x0C)', notchLbl: 'UHF Broadcast Notch Filter',
+    noDevices: 'No WinUSB DVB tuner detected (install with Zadig)',
+    emptyCh: 'No channels saved yet.<br>Open <b>Scan</b> to search for channels in your region.',
+    emptyRec: 'No recordings yet.<br>Press <b>● Record</b> in Live TV to capture lossless .TS video.',
+    play: 'Play', del: 'Delete',
+    adv_no_device: 'Connect your USB DVB-T/T2/C tuner with the WinUSB driver (Zadig) and click Connect.',
+    adv_excellent: (s) => `Strong signal (${s.snrDb.toFixed(1)} dB, BER ${s.ber}). Ready for smooth Live TV & DVR recording.`,
+    adv_marginal: (s) => `Signal near digital threshold (${s.snrDb.toFixed(1)} dB). Adjust antenna orientation (~${s.quarterWaveCm} cm per element) or move closer to a window / wall socket.`,
+    adv_no_rf: (s) => `No usable RF signal at ${Math.round(s.freqHz/1e6)} MHz. Check antenna connection and regional frequency.`,
+    adv_searching: (s) => `Searching for OFDM carrier at ${Math.round(s.freqHz/1e6)} MHz...`
+  },
+  es: {
+    connect: 'Conectar', disconnect: 'Desconectar',
+    navLive: 'TV Directo', navScan: 'Escáner', navRec: 'Grabac.', navSignal: 'Señal', navSettings: 'Ajustes',
+    readyTitle: 'Listo para ver Televisión Digital',
+    readySub: 'Conecta cualquier sintonizador USB DVB-T/T2/C con driver WinUSB, ejecuta un escaneo regional o elige un canal guardado.',
+    watchNow: '▶ Ver directo', scanChannels: 'Buscar canales',
+    record: '● Grabar', channelGuide: 'Guía de canales', searchPh: 'Buscar canales...',
+    fAll: 'Todos', fFav: '★ Favs', manualTune: 'SINTONÍA DIRECTA', tune: 'Ir',
+    scanTitle: 'Escaneo de canales', scanDesc: 'Elige tu país o estándar de emisión para buscar y guardar automáticamente todos los canales de TV y Radio.',
+    selectRegion: 'Región / Estándar', startScan: 'Iniciar escaneo', stopScan: 'Detener',
+    clearList: 'Borrar lista', scanIdle: 'Listo para escanear',
+    recTitle: 'Grabaciones (DVR)', recDesc: 'Grabaciones MPEG-TS sin pérdida guardadas en tu carpeta Vídeos\\WinDvb.',
+    openFolder: 'Abrir carpeta',
+    sigTitle: 'Señal y Antena', sigDesc: 'Calidad de recepción en tiempo real, telemetría del demodulador y guía de antena.',
+    receptionStatus: 'Estado de recepción', sigStrength: 'Fuerza de señal', sigQuality: 'Calidad (SNR)',
+    antennaCalc: 'Calculadora de antena (λ/4)', antennaHint: 'Longitud óptima de cuarto de onda para la frecuencia actual:',
+    eachElement: 'Cada varilla (λ/4)', totalSpan: 'Dipolo completo', proDiag: 'Telemetría del demodulador',
+    setTitle: 'Ajustes y Hardware', setDesc: 'Gestiona el streaming local, el driver WinUSB y las opciones del sintonizador.',
+    streamCard: 'Stream en red local (VLC / Kodi / MPV)', streamDesc: 'Abre esta URL en cualquier reproductor externo para ver el flujo MPEG-TS en directo:',
+    copyUrl: 'Copiar URL', exportM3u: 'Exportar lista M3U',
+    hwStatus: 'Estado del driver y seguridad', biasNote: 'La protección Bias-T (0V OFF) está activa para proteger antenas pasivas y tomas de pared.',
+    vgaGain: 'Ganancia VGA R828D (reg 0x0C)', notchLbl: 'Filtro Notch UHF Broadcast',
+    noDevices: 'Ningún receptor WinUSB detectado (instala con Zadig)',
+    emptyCh: 'Aún no hay canales guardados.<br>Abre <b>Escáner</b> para buscar canales en tu región.',
+    emptyRec: 'Aún no hay grabaciones.<br>Pulsa <b>● Grabar</b> en TV Directo para capturar vídeo .TS.',
+    play: 'Reproducir', del: 'Borrar',
+    adv_no_device: 'Conecta tu receptor USB DVB-T/T2/C con driver WinUSB (Zadig) y pulsa Conectar.',
+    adv_excellent: (s) => `Señal excelente (${s.snrDb.toFixed(1)} dB, BER ${s.ber}). Listo para TV fluida y grabación DVR.`,
+    adv_marginal: (s) => `Señal al borde del umbral (${s.snrDb.toFixed(1)} dB). Ajusta la orientación de la antena (~${s.quarterWaveCm} cm por varilla) o acércala a una ventana / toma de pared.`,
+    adv_no_rf: (s) => `Sin señal RF útil en ${Math.round(s.freqHz/1e6)} MHz. Revisa la conexión de antena y la frecuencia regional.`,
+    adv_searching: (s) => `Buscando portadora OFDM en ${Math.round(s.freqHz/1e6)} MHz...`
+  }
+};
+
+let lang = localStorage.getItem('windvb_lang') || ((navigator.language || '').toLowerCase().startsWith('es') ? 'es' : 'en');
+let selectedRegion = 'eu';
+let isOpen = false, isRecording = false, autoPlayed = false;
+let chFilter = 'all', allChannels = [], mpegtsPlayer = null;
+let snrHist = new Array(60).fill(0);
+
+function t(key) { return (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key; }
+
+function setLang(l) {
+  lang = l;
+  localStorage.setItem('windvb_lang', l);
+  document.getElementById('langEn').classList.toggle('active', l === 'en');
+  document.getElementById('langEs').classList.toggle('active', l === 'es');
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const k = el.getAttribute('data-i18n');
+    if (I18N[l][k]) el.textContent = I18N[l][k];
+  });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => {
+    const k = el.getAttribute('data-i18n-ph');
+    if (I18N[l][k]) el.placeholder = I18N[l][k];
+  });
+  renderChannels();
+  refreshDevices();
+}
 
 function toast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.classList.add('show');
-  clearTimeout(window._toastT);
-  window._toastT = setTimeout(() => el.classList.remove('show'), 2800);
+  clearTimeout(window._tt);
+  window._tt = setTimeout(() => el.classList.remove('show'), 2600);
 }
 
 async function api(url) {
-  const res = await fetch(url);
-  const data = await res.json();
-  if (data && data.ok === false && data.error) throw new Error(data.error);
-  return data;
+  const r = await fetch(url);
+  const d = await r.json();
+  if (d && d.ok === false && d.error) throw new Error(d.error);
+  return d;
 }
 
-function switchTab(id, btn) {
-  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
-  btn.classList.add('active');
-  document.getElementById('tab-' + id).classList.add('active');
+function switchView(id, btn) {
+  document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  document.getElementById('view-' + id).classList.add('active');
+  if (id === 'recordings') loadRecordings();
 }
 
 async function refreshDevices() {
@@ -703,86 +753,65 @@ async function refreshDevices() {
     const devs = await api('/api/devices');
     const sel = document.getElementById('deviceSelect');
     sel.innerHTML = '';
-    if (!devs || devs.length === 0) {
-      sel.innerHTML = '<option value="0">Ningún receptor WinUSB detectado (usa Zadig)</option>';
+    if (!devs || !devs.length) {
+      sel.innerHTML = `<option value="0">${t('noDevices')}</option>`;
     } else {
-      devs.forEach((d, idx) => {
-        const opt = document.createElement('option');
-        opt.value = idx;
-        opt.textContent = d.DisplayName || d.displayName || ('Dispositivo #' + idx);
-        sel.appendChild(opt);
+      devs.forEach((d, i) => {
+        const o = document.createElement('option');
+        o.value = i;
+        o.textContent = d.DisplayName || d.displayName || ('USB Tuner #' + i);
+        sel.appendChild(o);
       });
     }
-  } catch (e) {
-    toast('Error listando USB: ' + e.message);
-  }
+  } catch {}
 }
 
 async function toggleOpen() {
   try {
     if (!isOpen) {
-      const idx = document.getElementById('deviceSelect').value || 0;
-      await api('/api/open?index=' + idx);
-      toast('Receptor abierto correctamente');
-      await tuneCurrent();
+      await api('/api/open?index=' + (document.getElementById('deviceSelect').value || 0));
+      toast(lang === 'es' ? 'Sintonizador conectado' : 'Tuner connected');
+      await tuneManual();
     } else {
-      stopVideoPlayer();
+      stopPlayer();
       await api('/api/close');
-      toast('Receptor cerrado (Standby seguro)');
+      toast(lang === 'es' ? 'Sintonizador desconectado' : 'Tuner disconnected');
     }
-  } catch (e) {
-    toast(e.message);
-  }
+  } catch (e) { toast(e.message); }
 }
 
-async function tuneCurrent() {
-  const freq = document.getElementById('freqInput').value;
+async function tuneManual() {
+  const f = document.getElementById('freqInput').value;
   const bw = document.getElementById('bwSelect').value;
   const sys = document.getElementById('sysSelect').value;
   try {
-    autoStartedPlayer = false;
-    await api(`/api/tune?freq=${freq}&bw=${bw}&sys=${sys}`);
-    toast(`Sintonizado ${freq} MHz (${sys})`);
-  } catch (e) {
-    toast('Error al sintonizar: ' + e.message);
-  }
+    autoPlayed = false;
+    await api(`/api/tune?freq=${f}&bw=${bw}&sys=${sys}`);
+    document.getElementById('osdChannel').textContent = `${f} MHz · ${sys}`;
+  } catch (e) { toast(e.message); }
 }
 
-function quickTune(mhz) {
-  document.getElementById('freqInput').value = mhz;
-  tuneCurrent();
-}
-
-function startVideoPlayer() {
+function startPlayer() {
   const video = document.getElementById('tvPlayer');
-  stopVideoPlayer();
-  const streamUrl = window.location.origin + '/stream.ts?t=' + Date.now();
+  stopPlayer();
+  const url = window.location.origin + '/stream.ts?t=' + Date.now();
   if (window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
-    mpegtsPlayer = mpegts.createPlayer({
-      type: 'mpegts',
-      isLive: true,
-      url: streamUrl
-    }, {
-      enableWorker: true,
-      liveBufferLatencyChasing: true,
-      liveBufferLatencyMaxLatency: 2.5,
-      liveBufferLatencyMinRemain: 0.5
+    mpegtsPlayer = mpegts.createPlayer({ type: 'mpegts', isLive: true, url }, {
+      enableWorker: true, liveBufferLatencyChasing: true, liveBufferLatencyMaxLatency: 2.5
     });
     mpegtsPlayer.attachMediaElement(video);
     mpegtsPlayer.load();
     mpegtsPlayer.play().catch(() => {});
-    document.getElementById('playerOverlay').classList.add('hidden');
-  } else {
-    toast('Usa el botón VLC (.m3u) para reproducir este stream');
+    document.getElementById('tvOverlay').classList.add('hidden');
   }
 }
 
-function stopVideoPlayer() {
+function stopPlayer() {
   if (mpegtsPlayer) {
     try { mpegtsPlayer.pause(); mpegtsPlayer.unload(); mpegtsPlayer.detachMediaElement(); mpegtsPlayer.destroy(); } catch {}
     mpegtsPlayer = null;
   }
-  document.getElementById('playerOverlay').classList.remove('hidden');
+  document.getElementById('tvOverlay').classList.remove('hidden');
 }
 
 function toggleMute() {
@@ -790,70 +819,63 @@ function toggleMute() {
   v.muted = !v.muted;
   document.getElementById('btnMute').textContent = v.muted ? '🔇' : '🔊';
 }
-function setVolume(val) {
-  document.getElementById('tvPlayer').volume = parseFloat(val);
-}
+function setVolume(x) { document.getElementById('tvPlayer').volume = parseFloat(x); }
 function toggleFullscreen() {
-  const el = document.querySelector('.video-stage');
-  if (!document.fullscreenElement) el.requestFullscreen?.();
-  else document.exitFullscreen?.();
+  const el = document.querySelector('.video-box');
+  if (!document.fullscreenElement) el.requestFullscreen?.(); else document.exitFullscreen?.();
 }
 function togglePip() {
   const v = document.getElementById('tvPlayer');
   if (document.pictureInPictureElement) document.exitPictureInPicture?.();
-  else v.requestPictureInPicture?.().catch(() => toast('PiP disponible cuando hay vídeo reproduciendo'));
+  else v.requestPictureInPicture?.().catch(() => {});
 }
-function downloadM3u() {
-  window.location.href = '/playlist.m3u';
-}
+function downloadM3u() { window.location.href = '/playlist.m3u'; }
 
 async function toggleRecord() {
   try {
-    if (!isRecording) {
-      const r = await api('/api/record/start');
-      toast('Grabando en ' + r.file);
-    } else {
-      await api('/api/record/stop');
-      toast('Grabación .TS guardada');
-    }
+    if (!isRecording) { await api('/api/record/start'); toast(lang === 'es' ? 'Grabación iniciada' : 'Recording started'); }
+    else { await api('/api/record/stop'); toast(lang === 'es' ? 'Grabación guardada' : 'Recording saved'); }
   } catch (e) { toast(e.message); }
 }
 
-async function openRecordings() {
-  try { await api('/api/open-recordings'); } catch {}
-}
-
-function setScanRange(a, b) {
-  document.getElementById('scanStart').value = a;
-  document.getElementById('scanEnd').value = b;
+function pickRegion(btn) {
+  document.querySelectorAll('.region-card').forEach(c => c.classList.remove('selected'));
+  btn.classList.add('selected');
+  selectedRegion = btn.getAttribute('data-region');
 }
 async function startScan() {
-  const a = document.getElementById('scanStart').value;
-  const b = document.getElementById('scanEnd').value;
-  const sys = document.getElementById('sysSelect').value;
   try {
-    await api(`/api/scan/start?start=${a}&end=${b}&sys=${sys}`);
-    toast(`Escaneando Ch ${a}–${b}...`);
+    await api('/api/scan/start?region=' + selectedRegion);
+    toast(lang === 'es' ? 'Escaneo iniciado...' : 'Scan started...');
   } catch (e) { toast(e.message); }
 }
-async function stopScan() {
-  try { await api('/api/scan/stop'); toast('Escaneo detenido'); } catch {}
-}
+async function stopScan() { try { await api('/api/scan/stop'); } catch {} }
 
-async function onVgaChange(val) {
-  const hex = '0x' + parseInt(val, 10).toString(16).toUpperCase().padStart(2, '0');
-  document.getElementById('vgaValLabel').textContent = `${hex} (${val})`;
-  try { await api('/api/options?vga=' + val); } catch {}
+async function loadRecordings() {
+  const box = document.getElementById('recList');
+  try {
+    const items = await api('/api/recordings');
+    if (!items || !items.length) { box.innerHTML = `<div class="empty">${t('emptyRec')}</div>`; return; }
+    box.innerHTML = '';
+    items.forEach(it => {
+      const div = document.createElement('div');
+      div.className = 'rec-item';
+      div.innerHTML = `
+        <div>
+          <div style="font-weight:600;">${esc(it.file)}</div>
+          <div style="font-size:11.5px; color:var(--muted);">${it.date} · ${it.sizeMb} MB</div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="primary" onclick="openRec('${encodeURIComponent(it.file)}')">${t('play')}</button>
+          <button class="danger" onclick="delRec('${encodeURIComponent(it.file)}')">${t('del')}</button>
+        </div>`;
+      box.appendChild(div);
+    });
+  } catch {}
 }
-async function onNotchChange(checked) {
-  try { await api('/api/options?notch=' + checked); } catch {}
-}
-
-function copyStreamUrl() {
-  const u = window.location.origin + '/stream.ts';
-  navigator.clipboard?.writeText(u);
-  toast('URL copiada: ' + u);
-}
+async function openRec(f) { await api('/api/recordings/open?file=' + f); }
+async function delRec(f) { await api('/api/recordings/delete?file=' + f); loadRecordings(); }
+async function openRecordingsFolder() { await api('/api/open-recordings'); }
 
 function setFilter(f, el) {
   chFilter = f;
@@ -861,200 +883,151 @@ function setFilter(f, el) {
   el.classList.add('active');
   renderChannels();
 }
-
 async function loadChannels() {
-  try {
-    allChannels = await api('/api/channels');
-    renderChannels();
-  } catch {}
+  try { allChannels = await api('/api/channels'); renderChannels(); } catch {}
 }
-
 function renderChannels() {
   const q = (document.getElementById('chSearch').value || '').toLowerCase();
   const list = document.getElementById('chList');
-  const filtered = (allChannels || []).filter(c => {
-    const name = (c.Name || c.name || '').toLowerCase();
-    const prov = (c.Provider || c.provider || '').toLowerCase();
-    const fav = !!(c.Favorite || c.favorite);
-    const radio = !!(c.IsRadio || c.isRadio);
+  const rows = (allChannels || []).filter(c => {
+    const n = (c.Name || c.name || '').toLowerCase();
+    const p = (c.Provider || c.provider || '').toLowerCase();
+    const fav = !!(c.Favorite ?? c.favorite);
+    const rad = !!(c.IsRadio ?? c.isRadio);
     if (chFilter === 'fav' && !fav) return false;
-    if (chFilter === 'tv' && radio) return false;
-    if (chFilter === 'radio' && !radio) return false;
-    if (q && !name.includes(q) && !prov.includes(q) && !String(Math.round((c.FrequencyHz || c.frequencyHz || 0)/1e6)).includes(q)) return false;
+    if (chFilter === 'tv' && rad) return false;
+    if (chFilter === 'radio' && !rad) return false;
+    if (q && !n.includes(q) && !p.includes(q)) return false;
     return true;
   });
-
-  if (filtered.length === 0) {
-    list.innerHTML = '<div class="empty-state">No hay canales en esta vista.<br>Usa el Escáner o sintoniza un múltiplex con señal.</div>';
-    return;
-  }
-
+  if (!rows.length) { list.innerHTML = `<div class="empty">${t('emptyCh')}</div>`; return; }
   list.innerHTML = '';
-  filtered.forEach(c => {
+  rows.forEach(c => {
     const sid = c.ServiceId ?? c.serviceId;
     const freqHz = c.FrequencyHz ?? c.frequencyHz;
     const mhz = Math.round(freqHz / 1e6);
     const fav = !!(c.Favorite ?? c.favorite);
-    const name = c.Name ?? c.name ?? ('Servicio ' + sid);
-    const prov = c.Provider ?? c.provider ?? 'DVB-T';
-
-    const row = document.createElement('div');
-    row.className = 'ch-item';
-    row.innerHTML = `
-      <div style="flex:1" onclick="tuneChannel(${mhz})">
-        <div class="ch-name">${escapeHtml(name)}</div>
-        <div class="ch-meta">${escapeHtml(prov)} · ${mhz} MHz · SID ${sid}</div>
+    const name = c.Name ?? c.name ?? ('Service ' + sid);
+    const prov = c.Provider ?? c.provider ?? 'DVB';
+    const el = document.createElement('div');
+    el.className = 'ch-card';
+    el.innerHTML = `
+      <div style="flex:1" onclick="tuneChannel(${mhz}, '${esc(name)}')">
+        <div class="ch-name">${esc(name)}</div>
+        <div class="ch-sub">${esc(prov)} · ${mhz} MHz</div>
       </div>
-      <button class="star-btn ${fav ? 'fav' : ''}" onclick="toggleFav(${sid}, ${freqHz}, event)" title="Favorito">★</button>
-    `;
-    list.appendChild(row);
+      <button class="star ${fav ? 'fav' : ''}" onclick="toggleFav(${sid}, ${freqHz}, event)">★</button>`;
+    list.appendChild(el);
   });
 }
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-}
-
-async function tuneChannel(mhz) {
+async function tuneChannel(mhz, name) {
   document.getElementById('freqInput').value = mhz;
-  await tuneCurrent();
-  setTimeout(startVideoPlayer, 900);
+  document.getElementById('osdChannel').textContent = name;
+  await tuneManual();
+  setTimeout(startPlayer, 800);
 }
+async function toggleFav(sid, freqHz, e) { e.stopPropagation(); await api(`/api/channels/fav?sid=${sid}&freq=${freqHz}`); loadChannels(); }
+async function clearChannels() { await api('/api/channels/clear'); loadChannels(); toast(lang === 'es' ? 'Lista borrada' : 'Channel list cleared'); }
 
-async function toggleFav(sid, freqHz, ev) {
-  ev.stopPropagation();
-  await api(`/api/channels/fav?sid=${sid}&freq=${freqHz}`);
-  await loadChannels();
+async function onVga(v) {
+  document.getElementById('vgaLbl').textContent = '0x' + parseInt(v,10).toString(16).toUpperCase().padStart(2,'0');
+  try { await api('/api/options?vga=' + v); } catch {}
 }
+async function onNotch(c) { try { await api('/api/options?notch=' + c); } catch {} }
+function copyStreamUrl() { navigator.clipboard?.writeText(window.location.origin + '/stream.ts'); toast('URL copied'); }
+function esc(s) { return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
 
-async function clearChannels() {
-  if (!confirm('¿Borrar toda la lista de canales guardados?')) return;
-  await api('/api/channels/clear');
-  await loadChannels();
-  toast('Lista de canales borrada');
-}
-
-function drawSnrChart() {
+function drawSnr() {
   const c = document.getElementById('snrCanvas');
   const ctx = c.getContext('2d');
   const w = c.width, h = c.height;
   ctx.clearRect(0, 0, w, h);
-
-  // 15 dB lock threshold line (max 30 dB)
   const y15 = h - (15 / 30) * h;
   ctx.strokeStyle = 'rgba(16,185,129,0.35)';
-  ctx.setLineDash([4, 4]);
+  ctx.setLineDash([5,5]);
   ctx.beginPath(); ctx.moveTo(0, y15); ctx.lineTo(w, y15); ctx.stroke();
   ctx.setLineDash([]);
-
-  // Area + Line
   ctx.beginPath();
-  for (let i = 0; i < snrHistory.length; i++) {
-    const x = (i / (snrHistory.length - 1)) * w;
-    const val = Math.max(0, Math.min(30, snrHistory[i]));
-    const y = h - (val / 30) * h;
+  for (let i = 0; i < snrHist.length; i++) {
+    const x = (i / (snrHist.length - 1)) * w;
+    const y = h - (Math.max(0, Math.min(30, snrHist[i])) / 30) * h;
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
-  ctx.strokeStyle = '#38bdf8';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.stroke();
   ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, 'rgba(56,189,248,0.28)');
-  grad.addColorStop(1, 'rgba(56,189,248,0.0)');
-  ctx.fillStyle = grad;
-  ctx.fill();
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, 'rgba(56,189,248,0.28)'); g.addColorStop(1, 'rgba(56,189,248,0)');
+  ctx.fillStyle = g; ctx.fill();
 }
 
-function setLed(id, on, warn = false) {
-  const el = document.getElementById(id);
-  el.classList.remove('on', 'warn');
-  if (on) el.classList.add('on');
-  else if (warn) el.classList.add('warn');
-}
+function setLed(id, on) { document.getElementById(id).classList.toggle('on', !!on); }
 
-async function pollStatus() {
+async function poll() {
   try {
     const s = await api('/api/status');
-    isOpen = !!s.open;
-    isRecording = !!s.recording;
+    isOpen = !!s.open; isRecording = !!s.recording;
 
-    const btnOpen = document.getElementById('btnOpen');
-    btnOpen.textContent = isOpen ? 'Cerrar' : 'Abrir';
-    btnOpen.className = isOpen ? 'danger' : 'primary';
+    document.getElementById('topDot').classList.toggle('live', isOpen);
+    const btn = document.getElementById('btnConnect');
+    btn.textContent = isOpen ? t('disconnect') : t('connect');
+    btn.className = isOpen ? 'danger' : 'primary';
 
-    document.getElementById('badgeV4').style.display = s.isBlogV4 ? 'inline-block' : 'none';
-    document.getElementById('debugInfoCode').textContent = isOpen ? (s.debugInfo || s.deviceName) : 'Dispositivo cerrado';
-    document.getElementById('streamUrlCode').textContent = window.location.origin + '/stream.ts';
+    document.getElementById('streamUrl').textContent = window.location.origin + '/stream.ts';
+    document.getElementById('debugInfo').textContent = isOpen ? (s.debugInfo || s.deviceName) : (lang === 'es' ? 'Sin dispositivo activo' : 'No active device');
+    document.getElementById('v4Card').style.display = s.isBlogV4 ? 'block' : 'none';
 
-    setLed('ledPll', s.pllLocked);
-    setLed('ledSig', s.hasSignal);
-    setLed('ledCar', s.hasCarrier);
-    setLed('ledVit', s.hasViterbi, s.fsmStage === 10);
-    setLed('ledLock', s.hasLock);
+    const advFn = I18N[lang]['adv_' + s.adviceCode] || I18N.en.adv_no_device;
+    const advStr = typeof advFn === 'function' ? advFn(s) : advFn;
+    document.getElementById('adviceBanner').textContent = advStr;
 
-    document.getElementById('mSnr').textContent = (s.snrDb ?? 0).toFixed(1) + ' dB';
-    document.getElementById('mRf').textContent = (s.rfStrengthPct ?? 0) + '%';
+    document.getElementById('osdStats').textContent = isOpen
+      ? `${Math.round(s.freqHz/1e6)} MHz · SNR ${s.snrDb.toFixed(1)} dB · ${s.bitrateMbps.toFixed(1)} Mbps`
+      : 'Standby';
+
+    const recBtn = document.getElementById('btnRec');
+    if (isRecording) { recBtn.className = 'rec-on'; recBtn.textContent = `■ ${s.recordingSec}s (${s.recordingMb} MB)`; }
+    else { recBtn.className = ''; recBtn.textContent = t('record'); }
+
+    // Signal view
+    document.getElementById('barRfLbl').textContent = s.rfStrengthPct + '%';
+    document.getElementById('barRf').style.width = s.rfStrengthPct + '%';
+    document.getElementById('barSnrLbl').textContent = s.snrDb.toFixed(1) + ' dB';
+    document.getElementById('barSnr').style.width = Math.min(100, Math.round((s.snrDb / 30) * 100)) + '%';
+
+    document.getElementById('dipoleQ').textContent = s.quarterWaveCm.toFixed(1) + ' cm';
+    document.getElementById('dipoleFull').textContent = (s.quarterWaveCm * 2).toFixed(1) + ' cm';
+
+    setLed('ledPll', s.pllLocked); setLed('ledSig', s.hasSignal);
+    setLed('ledCar', s.hasCarrier); setLed('ledVit', s.hasViterbi); setLed('ledLock', s.hasLock);
+    document.getElementById('mSnr').textContent = s.snrDb.toFixed(1) + ' dB';
     document.getElementById('mBer').textContent = isOpen ? s.ber : '—';
-    document.getElementById('mRate').textContent = (s.bitrateMbps ?? 0).toFixed(2) + ' Mbps';
-    document.getElementById('mAgc').textContent = isOpen ? `${s.dagc}/${s.ifAgc}` : '—';
+    document.getElementById('mRate').textContent = s.bitrateMbps.toFixed(2) + ' Mbps';
+    document.getElementById('mAgc').textContent = isOpen ? `${s.dagc} / ${s.ifAgc}` : '—';
+    document.getElementById('mTps').textContent = s.hasCarrier ? `${s.constellation} ${s.fftMode} ${s.codeRate}` : '—';
+    document.getElementById('mPkts').textContent = s.validTsPackets || 0;
 
-    document.getElementById('tpsInfo').textContent = s.hasCarrier
-      ? `Modulación TPS: ${s.constellation} · ${s.fftMode} · GI ${s.guardInterval} · FEC ${s.codeRate}`
-      : 'Modulación TPS: esperando portadora OFDM...';
-    document.getElementById('tsPkts').textContent = `${s.validTsPackets || 0} pkts TS`;
-
-    // Advisor & Dipole
-    document.getElementById('liveAdvice').textContent = s.advice || '';
-    const qcm = s.quarterWaveCm || 12.8;
-    document.getElementById('dipoleQuarter').textContent = qcm.toFixed(1) + ' cm';
-    document.getElementById('dipoleTotal').textContent = (qcm * 2).toFixed(1) + ' cm';
-
-    // Recorder button
-    const btnRec = document.getElementById('btnRec');
-    if (isRecording) {
-      btnRec.className = 'rec-active';
-      btnRec.textContent = `■ ${s.recordingSec}s (${s.recordingMb} MB)`;
-    } else {
-      btnRec.className = '';
-      btnRec.textContent = '● Grabar .TS';
-    }
-
-    // Scanner progress
-    document.getElementById('scanPctLabel').textContent = (s.scanPct || 0) + '%';
+    // Scan
+    document.getElementById('scanPct').textContent = (s.scanPct || 0) + '%';
     document.getElementById('scanBar').style.width = (s.scanPct || 0) + '%';
     if (s.scanText) document.getElementById('scanText').textContent = s.scanText;
 
-    // Overlay hint when open
-    if (!mpegtsPlayer) {
-      document.getElementById('overlayTitle').textContent = s.hasLock
-        ? `Señal bloqueada (${s.snrDb.toFixed(1)} dB · ${s.bitrateMbps.toFixed(1)} Mbps)`
-        : (isOpen ? `Buscando señal en ${Math.round(s.freqHz/1e6)} MHz...` : 'Sin señal de TV activa');
-      document.getElementById('overlaySub').textContent = s.advice || '';
+    if (s.hasLock && s.bitrateMbps > 0.5 && !mpegtsPlayer && !autoPlayed) {
+      autoPlayed = true;
+      startPlayer();
     }
 
-    // Auto-start embedded player once we have steady valid TS bitrate
-    if (s.hasLock && s.bitrateMbps > 0.5 && !mpegtsPlayer && !autoStartedPlayer) {
-      autoStartedPlayer = true;
-      startVideoPlayer();
-    }
-
-    // SNR chart update
-    snrHistory.push(s.snrDb || 0);
-    if (snrHistory.length > 60) snrHistory.shift();
-    drawSnrChart();
-
-    // Refresh saved channels if new services appeared
-    if (s.liveServices && s.liveServices.length > 0) loadChannels();
+    snrHist.push(s.snrDb || 0);
+    if (snrHist.length > 60) snrHist.shift();
+    drawSnr();
+    if (s.liveServices && s.liveServices.length) loadChannels();
   } catch {}
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  refreshDevices();
+  setLang(lang);
   loadChannels();
-  drawSnrChart();
-  setInterval(pollStatus, 1000);
+  drawSnr();
+  setInterval(poll, 1000);
 });
 </script>
 </body>

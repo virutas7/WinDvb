@@ -9,7 +9,8 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>WinDvb</AssemblyName>
     <RootNamespace>WinDvb.App</RootNamespace>
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
+    <ApplicationIcon>windvb.ico</ApplicationIcon>
     <Product>WinDvb</Product>
     <Company>virutas7</Company>
     <Description>Native Windows DVB-T/T2/C TV Player and WinUSB Driver Suite</Description>

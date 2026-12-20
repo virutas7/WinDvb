@@ -27,7 +27,7 @@ public sealed class WinDvbEngine : IDisposable
     private HttpListener? _http;
     private Thread? _httpThread;
 
-    private long _currentFreqHz = 586_000_000L;
+    private long _currentFreqHz = 538_000_000L;
     private int _currentBwHz = 8_000_000;
     private DeliverySystem _currentSys = DeliverySystem.DVBT;
     private int _blogV4VgaCode = 0x0A;
@@ -37,6 +37,7 @@ public sealed class WinDvbEngine : IDisposable
     private volatile bool _scanning;
     private volatile int _scanPct;
     private volatile string _scanText = "";
+    private volatile int _scanFound;
     private DvbTelemetry _lastTel = new();
 
     private FileStream? _recordFs;
@@ -169,10 +170,12 @@ public sealed class WinDvbEngine : IDisposable
             }
             else if (path == "/api/scan/start")
             {
+                string region = ctx.Request.QueryString["region"] ?? "custom";
                 int sCh = int.TryParse(ctx.Request.QueryString["start"], out int a) ? a : 21;
                 int eCh = int.TryParse(ctx.Request.QueryString["end"], out int b) ? b : 48;
+                int bwMhz = int.TryParse(ctx.Request.QueryString["bw"], out int bw) ? bw : 8;
                 var sys = Enum.TryParse<DeliverySystem>(ctx.Request.QueryString["sys"], true, out var ds) ? ds : DeliverySystem.DVBT;
-                StartUhfScan(sCh, eCh, 8_000_000, sys);
+                StartRegionScan(region, sCh, eCh, bwMhz, sys);
                 WriteJson(ctx, 200, new { ok = true });
             }
             else if (path == "/api/scan/stop")
@@ -188,6 +191,26 @@ public sealed class WinDvbEngine : IDisposable
             else if (path == "/api/record/stop")
             {
                 StopRecording();
+                WriteJson(ctx, 200, new { ok = true });
+            }
+            else if (path == "/api/recordings")
+            {
+                WriteJson(ctx, 200, ListRecordings());
+            }
+            else if (path == "/api/recordings/open")
+            {
+                string name = Path.GetFileName(ctx.Request.QueryString["file"] ?? "");
+                string full = Path.Combine(GetRecordingsDir(), name);
+                if (!string.IsNullOrEmpty(name) && File.Exists(full))
+                    Process.Start(new ProcessStartInfo(full) { UseShellExecute = true });
+                WriteJson(ctx, 200, new { ok = true });
+            }
+            else if (path == "/api/recordings/delete")
+            {
+                string name = Path.GetFileName(ctx.Request.QueryString["file"] ?? "");
+                string full = Path.Combine(GetRecordingsDir(), name);
+                if (!string.IsNullOrEmpty(name) && File.Exists(full))
+                    File.Delete(full);
                 WriteJson(ctx, 200, new { ok = true });
             }
             else if (path == "/api/open-recordings")
@@ -382,7 +405,45 @@ public sealed class WinDvbEngine : IDisposable
         }
     }
 
-    public void StartUhfScan(int startCh, int endCh, int bwHz, DeliverySystem sys)
+    private static List<(string Label, long FreqHz, int BwHz, DeliverySystem Sys)> BuildScanPlan(
+        string region, int startCh, int endCh, int bwMhz, DeliverySystem sys)
+    {
+        var list = new List<(string, long, int, DeliverySystem)>();
+        switch (region.ToLowerInvariant())
+        {
+            case "au":
+                long[] auVhf = { 177_500_000, 184_500_000, 191_500_000, 198_500_000, 205_500_000, 212_500_000, 219_500_000, 226_500_000 };
+                for (int i = 0; i < auVhf.Length; i++) list.Add(($"VHF {6 + i}", auVhf[i], 7_000_000, DeliverySystem.DVBT));
+                for (int ch = 28; ch <= 51; ch++) list.Add(($"UHF {ch}", 529_500_000L + (ch - 28L) * 7_000_000L, 7_000_000, DeliverySystem.DVBT));
+                break;
+            case "tw":
+                for (int ch = 24; ch <= 50; ch++) list.Add(($"Ch {ch}", 533_000_000L + (ch - 24L) * 6_000_000L, 6_000_000, DeliverySystem.DVBT));
+                break;
+            case "dvbc":
+                for (long mhz = 114; mhz <= 858; mhz += 8) list.Add(($"Cable {mhz} MHz", mhz * 1_000_000L, 8_000_000, DeliverySystem.DVBC));
+                break;
+            case "de":
+                for (int ch = 21; ch <= 48; ch++) list.Add(($"Ch {ch}", (306L + ch * 8L) * 1_000_000L, 8_000_000, DeliverySystem.DVBT2));
+                break;
+            case "uk":
+            case "es":
+            case "fr":
+            case "it":
+                for (int ch = 21; ch <= 48; ch++) list.Add(($"Ch {ch}", (306L + ch * 8L) * 1_000_000L, 8_000_000, sys));
+                break;
+            case "eu":
+                for (int ch = 21; ch <= 60; ch++) list.Add(($"Ch {ch}", (306L + ch * 8L) * 1_000_000L, 8_000_000, sys));
+                break;
+            default:
+                int bwHz = Math.Clamp(bwMhz, 6, 8) * 1_000_000;
+                for (int ch = startCh; ch <= endCh; ch++)
+                    list.Add(($"Ch {ch}", (306L + ch * 8L) * 1_000_000L, bwHz, sys));
+                break;
+        }
+        return list;
+    }
+
+    public void StartRegionScan(string region, int startCh, int endCh, int bwMhz, DeliverySystem sys)
     {
         if (_scanning) return;
         lock (_devLock) { if (_device == null) OpenDevice(0); }
@@ -390,37 +451,43 @@ public sealed class WinDvbEngine : IDisposable
         var ct = _scanCts.Token;
         _scanning = true;
         _scanPct = 0;
+        _scanFound = 0;
 
+        var plan = BuildScanPlan(region, startCh, endCh, bwMhz, sys);
         Task.Run(() =>
         {
             try
             {
-                int total = Math.Max(1, endCh - startCh + 1);
-                for (int ch = startCh; ch <= endCh && !ct.IsCancellationRequested; ch++)
+                int total = Math.Max(1, plan.Count);
+                int beforeCount;
+                lock (_savedChannels) beforeCount = _savedChannels.Count;
+
+                for (int i = 0; i < plan.Count && !ct.IsCancellationRequested; i++)
                 {
-                    long freqHz = (306L + ch * 8L) * 1_000_000L;
-                    _scanPct = ((ch - startCh) * 100) / total;
-                    _scanText = $"Escaneando Ch {ch} ({freqHz / 1_000_000L} MHz)...";
+                    var (label, freqHz, bwHz, dsys) = plan[i];
+                    _scanPct = (i * 100) / total;
+                    _scanText = $"{label} ({freqHz / 1_000_000.0:0.#} MHz)...";
                     try
                     {
-                        Tune(freqHz, bwHz, sys);
+                        Tune(freqHz, bwHz, dsys);
                         bool locked = false;
                         for (int w = 0; w < 10 && !ct.IsCancellationRequested; w++)
                         {
-                            Thread.Sleep(250);
+                            Thread.Sleep(240);
                             if (_lastTel.HasLock) { locked = true; break; }
                         }
                         if (locked)
                         {
-                            _scanText = $"Ch {ch} ({freqHz / 1_000_000L} MHz) LOCK ({_lastTel.SnrDb:F1} dB) — leyendo PAT/SDT...";
-                            Thread.Sleep(3500);
+                            _scanText = $"{label} ({freqHz / 1_000_000.0:0.#} MHz) — LOCK {_lastTel.SnrDb:F1} dB";
+                            Thread.Sleep(3200);
                             MergeLiveServices();
+                            lock (_savedChannels) _scanFound = Math.Max(0, _savedChannels.Count - beforeCount);
                         }
                     }
                     catch { }
                 }
                 _scanPct = 100;
-                _scanText = $"Escaneo completado: {_savedChannels.Count} canales guardados.";
+                lock (_savedChannels) _scanText = $"Done · {_savedChannels.Count} channels";
             }
             finally { _scanning = false; }
         }, ct);
@@ -430,6 +497,22 @@ public sealed class WinDvbEngine : IDisposable
     {
         _scanCts?.Cancel();
         _scanning = false;
+    }
+
+    private static List<object> ListRecordings()
+    {
+        string dir = GetRecordingsDir();
+        if (!Directory.Exists(dir)) return new List<object>();
+        return Directory.GetFiles(dir, "*.ts")
+            .Select(f => new FileInfo(f))
+            .OrderByDescending(fi => fi.LastWriteTimeUtc)
+            .Select(fi => (object)new
+            {
+                file = fi.Name,
+                sizeMb = Math.Round(fi.Length / (1024.0 * 1024.0), 2),
+                date = fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm")
+            })
+            .ToList();
     }
 
     private static string GetRecordingsDir() =>
@@ -464,17 +547,12 @@ public sealed class WinDvbEngine : IDisposable
         double freqMhz = _currentFreqHz / 1_000_000.0;
         double quarterWaveCm = Math.Round((299.792 / freqMhz) * 25.0, 1);
 
-        string advice;
-        if (dev == null)
-            advice = "Conecta tu pincho DVB-T/T2 con driver WinUSB (Zadig) y pulsa Abrir.";
-        else if (tel.HasLock && tel.Ber < 500)
-            advice = $"Señal excelente ({tel.SnrDb:F1} dB, BER {tel.Ber}). Listo para ver TV fluida o grabar .TS.";
-        else if (tel.HasLock || tel.FsmStage == 10)
-            advice = $"Señal al borde del umbral ({tel.SnrDb:F1} dB). Gira el dipolo en horizontal (~{quarterWaveCm} cm por varilla) o acércalo a una ventana / toma de pared para bajar el BER a 0.";
-        else if (tel.DagcVal >= 240)
-            advice = $"Sin señal RF útil en {freqMhz:F0} MHz (DAGC saturado). Comprueba que la antena está conectada y en polarización horizontal (~{quarterWaveCm} cm por varilla).";
-        else
-            advice = $"Buscando portadora OFDM en {freqMhz:F0} MHz... Longitud ideal de dipolo λ/4: {quarterWaveCm} cm por varilla.";
+        string adviceCode;
+        if (dev == null) adviceCode = "no_device";
+        else if (tel.HasLock && tel.Ber < 500) adviceCode = "excellent";
+        else if (tel.HasLock || tel.FsmStage == 10) adviceCode = "marginal";
+        else if (tel.DagcVal >= 240) adviceCode = "no_rf";
+        else adviceCode = "searching";
 
         return new
         {
@@ -513,8 +591,9 @@ public sealed class WinDvbEngine : IDisposable
             scanning = _scanning,
             scanPct = _scanPct,
             scanText = _scanText,
+            scanFound = _scanFound,
             quarterWaveCm,
-            advice,
+            adviceCode,
             liveServices = _ts.GetLiveServices()
         };
     }
