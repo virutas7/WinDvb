@@ -57,8 +57,8 @@ public partial class SetupWindow : Window
             }
             else
             {
-                Title = "Instalador de WinDvb 2.2.0";
-                TitleText.Text = "Instalar WinDvb 2.2.0";
+                Title = "Instalador de WinDvb 2.2.1";
+                TitleText.Text = "Instalar WinDvb 2.2.1";
                 SubtitleText.Text = "Reproductor nativo DVB-T / DVB-T2 / DVB-C sobre WinUSB.";
                 BtnAction.Content = "Instalar";
                 StatusText.Text = "Listo para instalar. No requiere permisos de administrador.";
@@ -165,7 +165,7 @@ public partial class SetupWindow : Window
 
             using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\WinDvb");
             key.SetValue("DisplayName", "WinDvb — Digital TV Player (WinUSB)");
-            key.SetValue("DisplayVersion", "2.2.0");
+            key.SetValue("DisplayVersion", "2.2.1");
             key.SetValue("Publisher", "virutas7");
             key.SetValue("InstallLocation", _installDir);
             key.SetValue("DisplayIcon", exePath);
@@ -174,7 +174,7 @@ public partial class SetupWindow : Window
             key.SetValue("NoModify", 1, RegistryValueKind.DWord);
             key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
 
-            Dispatcher.Invoke(() => { ProgressBar.Value = 100; StatusText.Text = _es ? "¡WinDvb 2.2.0 instalado correctamente!" : "WinDvb 2.2.0 installed successfully!"; });
+            Dispatcher.Invoke(() => { ProgressBar.Value = 100; StatusText.Text = _es ? "¡WinDvb 2.2.1 instalado correctamente!" : "WinDvb 2.2.1 installed successfully!"; });
 
             if (launch && File.Exists(exePath))
                 Process.Start(new ProcessStartInfo(exePath) { WorkingDirectory = _installDir, UseShellExecute = true });

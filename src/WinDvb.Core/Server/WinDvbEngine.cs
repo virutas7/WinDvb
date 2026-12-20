@@ -48,6 +48,7 @@ public sealed class WinDvbEngine : IDisposable
 
     private double _bitrateMbps;
     private volatile bool _scanning;
+    private volatile bool _tuning;
     private volatile int _scanPct;
     private volatile string _scanText = "";
     private volatile int _scanFound;
@@ -323,14 +324,24 @@ public sealed class WinDvbEngine : IDisposable
 
     public void Tune(long freqHz, int bwHz, DeliverySystem sys)
     {
-        lock (_devLock)
+        _tuning = true;
+        try
         {
-            if (_device == null) OpenDevice(0);
-            _device!.Tune(freqHz, bwHz, sys);
-            _currentFreqHz = freqHz;
-            _currentBwHz = bwHz;
-            _currentSys = sys;
-            _ts.Reset(freqHz, bwHz, sys.ToString());
+            lock (_devLock)
+            {
+                if (_device == null) OpenDevice(0);
+                _lastTel = new DvbTelemetry();
+                _bitrateMbps = 0;
+                _device!.Tune(freqHz, bwHz, sys);
+                _currentFreqHz = freqHz;
+                _currentBwHz = bwHz;
+                _currentSys = sys;
+                _ts.Reset(freqHz, bwHz, sys.ToString());
+            }
+        }
+        finally
+        {
+            _tuning = false;
         }
     }
 
@@ -351,6 +362,12 @@ public sealed class WinDvbEngine : IDisposable
                 lock (_devLock) dev = _device;
                 if (dev == null) break;
 
+                if (_tuning)
+                {
+                    Thread.Sleep(40);
+                    continue;
+                }
+
                 // Poll telemetry every ~850 ms
                 if (swTel.ElapsedMilliseconds >= 850)
                 {
@@ -359,14 +376,14 @@ public sealed class WinDvbEngine : IDisposable
                     {
                         lock (_devLock)
                         {
-                            if (_device != null) _lastTel = _device.ReadTelemetry();
+                            if (_device != null && !_tuning) _lastTel = _device.ReadTelemetry();
                         }
                     }
                     catch { }
                 }
 
-                // Read TS bulk pipe only when locked (avoids unnecessary USB timeout churn when unlocked)
-                if (_lastTel.HasLock)
+                // Read TS bulk pipe only when locked and not currently tuning
+                if (_lastTel.HasLock && !_tuning)
                 {
                     int n = dev.ReadTsBulk(buf, buf.Length, out int err);
                     if (n > 0)
@@ -557,20 +574,31 @@ public sealed class WinDvbEngine : IDisposable
                     {
                         Tune(freqHz, bwHz, dsys);
                         bool locked = false;
-                        for (int w = 0; w < 10 && !ct.IsCancellationRequested; w++)
+                        // Give the demodulator time to settle on the new frequency, then poll directly
+                        for (int w = 0; w < 8 && !ct.IsCancellationRequested; w++)
                         {
-                            Thread.Sleep(240);
-                            if (_lastTel.HasLock) { locked = true; break; }
+                            Thread.Sleep(250);
+                            DvbTelemetry t;
+                            lock (_devLock)
+                            {
+                                t = _device != null ? _device.ReadTelemetry() : new DvbTelemetry();
+                                _lastTel = t;
+                            }
+                            if (t.HasLock) { locked = true; break; }
                         }
                         if (locked)
                         {
                             _scanText = $"{label} ({freqHz / 1_000_000.0:0.#} MHz) — LOCK {_lastTel.SnrDb:F1} dB";
-                            Thread.Sleep(3200);
+                            Thread.Sleep(2600);
                             MergeLiveServices();
                             lock (_savedChannels) _scanFound = Math.Max(0, _savedChannels.Count - beforeCount);
                         }
                     }
-                    catch { }
+                    catch (Exception ex)
+                    {
+                        _scanText = $"{label} err: {ex.Message}";
+                        Thread.Sleep(200);
+                    }
                 }
                 _scanPct = 100;
                 lock (_savedChannels) _scanText = $"Done · {_savedChannels.Count} channels";
