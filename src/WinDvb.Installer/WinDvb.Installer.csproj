@@ -7,9 +7,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <AssemblyName>WinDvb-Setup-2.1.0</AssemblyName>
+    <AssemblyName>WinDvb-Setup-2.1.1</AssemblyName>
     <RootNamespace>WinDvb.Installer</RootNamespace>
-    <Version>2.1.0</Version>
+    <Version>2.1.1</Version>
     <ApplicationIcon>windvb.ico</ApplicationIcon>
     <Product>WinDvb Setup</Product>
     <Company>virutas7</Company>
@@ -19,6 +19,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Resource Include="windvb.ico" />
     <EmbeddedResource Include="payload.zip" Condition="Exists('payload.zip')" LogicalName="WinDvb.Installer.payload.zip" />
   </ItemGroup>
 

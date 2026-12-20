@@ -9,12 +9,16 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>WinDvb</AssemblyName>
     <RootNamespace>WinDvb.App</RootNamespace>
-    <Version>2.1.0</Version>
+    <Version>2.1.1</Version>
     <ApplicationIcon>windvb.ico</ApplicationIcon>
     <Product>WinDvb</Product>
     <Company>virutas7</Company>
     <Description>Native Windows DVB-T/T2/C TV Player and WinUSB Driver Suite</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="windvb.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
