@@ -15,9 +15,22 @@ namespace WinDvb.Core.Server;
 /// </summary>
 public sealed class WinDvbEngine : IDisposable
 {
+    private sealed class StreamClient
+    {
+        public required Stream Output { get; init; }
+        public int RequestedSid { get; set; }
+        public bool Spts { get; init; }
+        public bool IncludeAc3 { get; init; }
+        public byte PatCc;
+        public byte PmtCc;
+        public int LastPatSentAt;
+        public int ActiveSid;
+        public bool SentPsi;
+    }
+
     private readonly object _devLock = new();
     private readonly MpegTsEngine _ts = new();
-    private readonly ConcurrentDictionary<Guid, Stream> _streamClients = new();
+    private readonly ConcurrentDictionary<Guid, StreamClient> _streamClients = new();
     private readonly List<SavedChannel> _savedChannels;
 
     private IDvbDevice? _device;
@@ -242,16 +255,26 @@ public sealed class WinDvbEngine : IDisposable
             }
         }
 
+        int reqSid = int.TryParse(ctx.Request.QueryString["sid"], out int sidVal) ? sidVal : 0;
+        bool spts = ctx.Request.QueryString["spts"] == "1";
+        bool includeAc3 = ctx.Request.QueryString["noac3"] != "1";
+
         ctx.Response.ContentType = "video/mp2t";
         ctx.Response.SendChunked = true;
         ctx.Response.Headers.Add("Cache-Control", "no-cache");
         ctx.Response.Headers.Add("Access-Control-Allow-Origin", "*");
 
         var id = Guid.NewGuid();
-        _streamClients[id] = ctx.Response.OutputStream;
+        _streamClients[id] = new StreamClient
+        {
+            Output = ctx.Response.OutputStream,
+            RequestedSid = reqSid,
+            Spts = spts,
+            IncludeAc3 = includeAc3
+        };
         try
         {
-            while (_streamClients.ContainsKey(id)) Thread.Sleep(500);
+            while (_streamClients.ContainsKey(id)) Thread.Sleep(400);
         }
         finally
         {
@@ -285,8 +308,8 @@ public sealed class WinDvbEngine : IDisposable
 
         foreach (var kv in _streamClients)
         {
-            _streamClients.TryRemove(kv.Key, out var s);
-            try { s?.Close(); } catch { }
+            _streamClients.TryRemove(kv.Key, out var c);
+            try { c?.Output.Close(); } catch { }
         }
 
         lock (_devLock)
@@ -348,20 +371,19 @@ public sealed class WinDvbEngine : IDisposable
                     int n = dev.ReadTsBulk(buf, buf.Length, out int err);
                     if (n > 0)
                     {
-                        _ts.Feed(buf, n);
-                        MergeLiveServices();
-                        windowBytes += n;
-
-                        var rec = _recordFs;
-                        if (rec != null)
+                        int alignedLen = _ts.FeedAndAlign(buf, n, out byte[] aligned);
+                        if (alignedLen > 0)
                         {
-                            try { rec.Write(buf, 0, n); _recordBytes += n; } catch { }
-                        }
+                            MergeLiveServices();
+                            windowBytes += alignedLen;
 
-                        foreach (var kv in _streamClients)
-                        {
-                            try { kv.Value.Write(buf, 0, n); }
-                            catch { _streamClients.TryRemove(kv.Key, out _); }
+                            var rec = _recordFs;
+                            if (rec != null)
+                            {
+                                try { rec.Write(aligned, 0, alignedLen); _recordBytes += alignedLen; } catch { }
+                            }
+
+                            ForwardToClients(aligned, alignedLen);
                         }
                     }
                     else if (err == 121)
@@ -384,6 +406,70 @@ public sealed class WinDvbEngine : IDisposable
         })
         { IsBackground = true, Name = "WinDvb-Pump" };
         _pumpThread.Start();
+    }
+
+    private void ForwardToClients(byte[] aligned, int alignedLen)
+    {
+        if (_streamClients.IsEmpty) return;
+        int nowTick = Environment.TickCount;
+
+        foreach (var kv in _streamClients)
+        {
+            var client = kv.Value;
+            try
+            {
+                if (!client.Spts)
+                {
+                    // Raw MPTS passthrough for VLC / Kodi / MPV
+                    client.Output.Write(aligned, 0, alignedLen);
+                    continue;
+                }
+
+                // Single-Program TS (SPTS) filter for Chromium / mpegts.js
+                var prog = _ts.GetProgram(client.RequestedSid);
+                if (prog == null || !prog.HasVideo) continue;
+
+                if (client.ActiveSid != prog.ServiceId)
+                {
+                    client.ActiveSid = prog.ServiceId;
+                    client.SentPsi = false;
+                }
+
+                bool isAc3 = prog.AudioType is 0x06 or 0x81 or 0x87;
+                bool keepAudio = prog.AudioPid > 0 && (client.IncludeAc3 || !isAc3);
+
+                // Emit clean single-program PAT + PMT at start and every ~250 ms
+                if (!client.SentPsi || unchecked(nowTick - client.LastPatSentAt) >= 250)
+                {
+                    byte[] pat = _ts.BuildSingleProgramPat(prog.ServiceId, prog.PmtPid, client.PatCc++);
+                    byte[] pmt = MpegTsEngine.BuildMinimalPmt(prog, client.IncludeAc3, client.PmtCc++);
+                    client.Output.Write(pat, 0, 188);
+                    client.Output.Write(pmt, 0, 188);
+                    client.LastPatSentAt = nowTick;
+                    client.SentPsi = true;
+                }
+
+                // Copy only this program's video, PCR, and allowed audio PIDs
+                byte[]? outBuf = null;
+                int outLen = 0;
+                for (int off = 0; off + 188 <= alignedLen; off += 188)
+                {
+                    int pid = ((aligned[off + 1] & 0x1F) << 8) | aligned[off + 2];
+                    if (pid == prog.VideoPid || pid == prog.PcrPid || (keepAudio && pid == prog.AudioPid))
+                    {
+                        outBuf ??= new byte[alignedLen];
+                        Array.Copy(aligned, off, outBuf, outLen, 188);
+                        outLen += 188;
+                    }
+                }
+                if (outBuf != null && outLen > 0)
+                    client.Output.Write(outBuf, 0, outLen);
+            }
+            catch
+            {
+                _streamClients.TryRemove(kv.Key, out _);
+            }
+        }
     }
 
     private void MergeLiveServices()
@@ -554,6 +640,7 @@ public sealed class WinDvbEngine : IDisposable
         else if (tel.DagcVal >= 240) adviceCode = "no_rf";
         else adviceCode = "searching";
 
+        var defaultProg = _ts.GetProgram(0);
         return new
         {
             open = dev != null,
@@ -584,6 +671,9 @@ public sealed class WinDvbEngine : IDisposable
             codeRate = tel.CodeRate,
             bitrateMbps = Math.Round(_bitrateMbps, 2),
             validTsPackets = _ts.TotalPackets,
+            activeSid = defaultProg?.ServiceId ?? 0,
+            videoPid = defaultProg?.VideoPid ?? 0,
+            audioType = defaultProg?.AudioType ?? 0,
             recording = _recordFs != null,
             recordingFile = _recordFile,
             recordingMb = Math.Round(_recordBytes / (1024.0 * 1024.0), 2),

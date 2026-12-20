@@ -702,6 +702,7 @@ const I18N = {
 
 let lang = localStorage.getItem('windvb_lang') || ((navigator.language || '').toLowerCase().startsWith('es') ? 'es' : 'en');
 let selectedRegion = 'eu';
+let selectedSid = 0, tryNoAc3 = false;
 let isOpen = false, isRecording = false, autoPlayed = false;
 let chFilter = 'all', allChannels = [], mpegtsPlayer = null;
 let snrHist = new Array(60).fill(0);
@@ -791,18 +792,47 @@ async function tuneManual() {
   } catch (e) { toast(e.message); }
 }
 
-function startPlayer() {
+function startPlayer(forceNoAc3 = false) {
   const video = document.getElementById('tvPlayer');
   stopPlayer();
-  const url = window.location.origin + '/stream.ts?t=' + Date.now();
+  tryNoAc3 = forceNoAc3;
+  const sidParam = selectedSid > 0 ? `&sid=${selectedSid}` : '';
+  const ac3Param = forceNoAc3 ? '&noac3=1' : '';
+  const url = `${window.location.origin}/stream.ts?spts=1${sidParam}${ac3Param}&t=${Date.now()}`;
+  document.getElementById('ovTitle').textContent = lang === 'es' ? 'Sincronizando vídeo...' : 'Buffering live video...';
+  document.getElementById('ovSub').textContent = lang === 'es'
+    ? 'Esperando PAT/PMT y fotograma clave H.264...'
+    : 'Waiting for PAT/PMT and H.264 keyframe...';
+  document.getElementById('tvOverlay').classList.remove('hidden');
+
   if (window.mpegts && mpegts.getFeatureList().mseLivePlayback) {
-    mpegtsPlayer = mpegts.createPlayer({ type: 'mpegts', isLive: true, url }, {
-      enableWorker: true, liveBufferLatencyChasing: true, liveBufferLatencyMaxLatency: 2.5
+    mpegtsPlayer = mpegts.createPlayer({ type: 'mpegts', isLive: true, hasAudio: !forceNoAc3, hasVideo: true, url }, {
+      enableWorker: false,
+      liveBufferLatencyChasing: true,
+      liveBufferLatencyMaxLatency: 3.0,
+      liveBufferLatencyMinRemain: 0.4
     });
+    mpegtsPlayer.on(mpegts.Events.ERROR, (errType, errDetail) => {
+      if (!tryNoAc3) {
+        toast(lang === 'es' ? 'Audio incompatible con navegador — reintentando solo vídeo...' : 'Unsupported audio codec — retrying video-only...');
+        setTimeout(() => startPlayer(true), 250);
+      } else {
+        document.getElementById('ovTitle').textContent = lang === 'es' ? 'Codec no soportado en WebView2' : 'Codec not supported in built-in player';
+        document.getElementById('ovSub').textContent = `${errType}: ${errDetail || ''} — ` + (lang === 'es' ? 'Pulsa VLC (.m3u) para decodificar MPEG-2 / E-AC-3.' : 'Click VLC (.m3u) for MPEG-2 / E-AC-3 playback.');
+        document.getElementById('tvOverlay').classList.remove('hidden');
+      }
+    });
+    video.onplaying = () => document.getElementById('tvOverlay').classList.add('hidden');
     mpegtsPlayer.attachMediaElement(video);
     mpegtsPlayer.load();
-    mpegtsPlayer.play().catch(() => {});
-    document.getElementById('tvOverlay').classList.add('hidden');
+    mpegtsPlayer.play().catch(() => {
+      video.muted = true;
+      document.getElementById('btnMute').textContent = '🔇';
+      mpegtsPlayer.play().catch(() => {});
+    });
+  } else {
+    document.getElementById('ovTitle').textContent = 'MSE not available';
+    document.getElementById('ovSub').textContent = 'Use VLC (.m3u) to watch the live stream.';
   }
 }
 
@@ -912,7 +942,7 @@ function renderChannels() {
     const el = document.createElement('div');
     el.className = 'ch-card';
     el.innerHTML = `
-      <div style="flex:1" onclick="tuneChannel(${mhz}, '${esc(name)}')">
+      <div style="flex:1" onclick="tuneChannel(${mhz}, ${sid}, '${esc(name)}')">
         <div class="ch-name">${esc(name)}</div>
         <div class="ch-sub">${esc(prov)} · ${mhz} MHz</div>
       </div>
@@ -920,11 +950,12 @@ function renderChannels() {
     list.appendChild(el);
   });
 }
-async function tuneChannel(mhz, name) {
+async function tuneChannel(mhz, sid, name) {
+  selectedSid = sid || 0;
   document.getElementById('freqInput').value = mhz;
   document.getElementById('osdChannel').textContent = name;
   await tuneManual();
-  setTimeout(startPlayer, 800);
+  setTimeout(() => startPlayer(false), 1200);
 }
 async function toggleFav(sid, freqHz, e) { e.stopPropagation(); await api(`/api/channels/fav?sid=${sid}&freq=${freqHz}`); loadChannels(); }
 async function clearChannels() { await api('/api/channels/clear'); loadChannels(); toast(lang === 'es' ? 'Lista borrada' : 'Channel list cleared'); }
@@ -1011,9 +1042,10 @@ async function poll() {
     document.getElementById('scanBar').style.width = (s.scanPct || 0) + '%';
     if (s.scanText) document.getElementById('scanText').textContent = s.scanText;
 
-    if (s.hasLock && s.bitrateMbps > 0.5 && !mpegtsPlayer && !autoPlayed) {
+    if (s.hasLock && s.videoPid > 0 && !mpegtsPlayer && !autoPlayed) {
+      if (selectedSid === 0 && s.activeSid > 0) selectedSid = s.activeSid;
       autoPlayed = true;
-      startPlayer();
+      startPlayer(false);
     }
 
     snrHist.push(s.snrDb || 0);

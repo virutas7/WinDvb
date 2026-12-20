@@ -22,7 +22,7 @@
 - **Built-in DVR Library** — One-click lossless `.ts` recording to `%USERPROFILE%\Videos\WinDvb` with integrated playback & management.
 - **Real-Time Signal & Antenna Tools** — Consumer signal strength/quality meters, 60-second SNR graph, TPS modulation readout, BER counter, and automatic $\lambda/4$ antenna calculator.
 - **60+ Supported USB Tuners** — Pure user-mode WinUSB drivers with bundled demodulator firmwares, including hardware-verified native support for the **RTL-SDR Blog V4** (with Bias-T `GPIO0` safety interlock at `0V OFF` and live VGA/notch controls).
-- **Native Windows GUI Installer** — `WinDvb-Setup-2.1.1.exe` installs cleanly to `%LOCALAPPDATA%\WinDvb` (no admin required, custom app icon, Start Menu & Desktop shortcuts, and Windows Add/Remove Programs uninstaller).
+- **Native Windows GUI Installer** — `WinDvb-Setup-2.2.0.exe` installs cleanly to `%LOCALAPPDATA%\WinDvb` (no admin required, custom app icon, Start Menu & Desktop shortcuts, and Windows Add/Remove Programs uninstaller).
 
 ---
 
@@ -41,7 +41,7 @@
 ## Quick Start
 
 1. **Bind WinUSB (one-time per tuner):** Run [Zadig](https://zadig.akeo.ie/) → `Options` → `List All Devices` → select your tuner (`Interface 0`) → pick **WinUSB** → **Replace Driver**.
-2. **Install WinDvb:** Download **`WinDvb-Setup-2.1.1.exe`** from the [Latest Release](https://github.com/virutas7/WinDvb/releases/latest) (or extract the portable `WinDvb-2.1.1-win-x64.zip`).
+2. **Install WinDvb:** Download **`WinDvb-Setup-2.2.0.exe`** from the [Latest Release](https://github.com/virutas7/WinDvb/releases/latest) (or extract the portable `WinDvb-2.2.0-win-x64.zip`).
 3. **Scan & Watch:** Open **WinDvb**, click **Connect**, select your region under **Scan**, and watch live TV.
 
 ---
