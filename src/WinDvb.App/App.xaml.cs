@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Threading;
 using WinDvb.App.Localization;
@@ -8,6 +9,7 @@ namespace WinDvb.App;
 
 public partial class App : Application
 {
+    public Stopwatch StartupWatch { get; } = Stopwatch.StartNew();
     public AppSettings Settings { get; private set; } = new();
     public TelemetryService? Telemetry { get; private set; }
 
@@ -22,16 +24,12 @@ public partial class App : Application
         DispatcherUnhandledException += OnUnhandledUiException;
         AppDomain.CurrentDomain.UnhandledException += OnUnhandledDomainException;
 
-        try
+        // Ingest installer completion marker once and record session start off the critical UI path
+        _ = Task.Run(() =>
         {
-            LibVLCSharp.Shared.Core.Initialize();
-        }
-        catch (Exception ex)
-        {
-            Telemetry?.RecordError("libvlc_init", ex);
-        }
-
-        Telemetry?.RecordSessionStart();
+            Telemetry?.CheckAndIngestPendingInstallMeta();
+            Telemetry?.RecordSessionStart();
+        });
 
         bool showOnboarding = !Settings.FirstRunCompleted ||
                               e.Args.Any(a => a.Equals("--onboarding", StringComparison.OrdinalIgnoreCase));
@@ -47,7 +45,8 @@ public partial class App : Application
             }
         }
 
-        var main = new MainWindow(Settings, Telemetry);
+        // Show main window IMMEDIATELY — LibVLC & USB scan initialize asynchronously inside MainWindow
+        var main = new MainWindow(Settings, Telemetry, StartupWatch);
         MainWindow = main;
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         main.Show();

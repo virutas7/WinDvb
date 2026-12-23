@@ -35,8 +35,6 @@ public partial class OnboardingWindow : Window
 
         RbEs.IsChecked = settings.Language == "es";
         RbEn.IsChecked = settings.Language != "es";
-        ChkAutoUpdate.IsChecked = settings.AutoCheckUpdates;
-        ChkTelemetry.IsChecked = settings.TelemetryEnabled;
 
         ApplyTexts();
         ShowStep(0, animate: false);
@@ -56,53 +54,36 @@ public partial class OnboardingWindow : Window
     private void ApplyTexts()
     {
         bool es = _settings.Language == "es";
-        Title = es ? "WinDvb 3.1.0 — Guía inicial" : "WinDvb 3.1.0 — Setup Guide";
-        TxtHeaderSub.Text = es ? "Configuración rápida inicial" : "Quick First-Run Setup";
-        S0Title.Text = es ? "Bienvenido a WinDvb 3.1" : "Welcome to WinDvb 3.1";
+        Title = es ? "WinDvb 3.2.0 — Guía inicial" : "WinDvb 3.2.0 — Setup Guide";
+        TxtHeaderSub.Text = es ? "Guía rápida de bienvenida" : "Quick First-Run Guide";
+        S0Title.Text = es ? "Bienvenido a WinDvb 3.2" : "Welcome to WinDvb 3.2";
         S0Sub.Text = es
-            ? "Reproductor 100% nativo de TV Digital (cero HTTP, cero navegador) con LibVLC integrado (H.264, MPEG-2 y Dolby E-AC-3), Lab RF y drivers WinUSB."
-            : "100% native Digital TV player (zero HTTP, zero browser) with embedded LibVLC (H.264, MPEG-2 & Dolby E-AC-3), RF Lab, and direct WinUSB drivers.";
+            ? "Reproductor de hardware RF y TV Digital para Windows — arranque instantáneo, LibVLC integrado (H.264, MPEG-2 y Dolby E-AC-3), Lab RF y drivers WinUSB."
+            : "Real RF hardware TV player for Windows — instant native startup, embedded LibVLC (H.264, MPEG-2 & Dolby E-AC-3), RF Lab, and direct WinUSB drivers.";
         S1Title.Text = es ? "Sintonizador USB y WinUSB" : "USB Tuner & WinUSB Check";
         S1Sub.Text = es
-            ? "WinDvb se comunica directamente sobre Microsoft WinUSB. Vamos a comprobar si tienes un receptor conectado ahora."
-            : "WinDvb communicates directly over Microsoft WinUSB. Let's check if a compatible USB tuner is connected right now.";
+            ? "WinDvb controla tu receptor USB DVB-T/T2 directamente sobre Microsoft WinUSB. Comprobando puertos ahora..."
+            : "WinDvb drives compatible USB DVB-T/T2 tuners directly over Microsoft WinUSB. Checking your USB ports now...";
         BtnRescanUsb.Content = es ? "Volver a buscar" : "Rescan USB";
-        BtnOpenZadig.Content = es ? "Descargar / Abrir Zadig" : "Download / Open Zadig";
+        BtnOpenZadig.Content = es ? "Abrir / Descargar Zadig" : "Open / Download Zadig";
         S1Hint.Text = es
             ? "En Zadig: Options → List All Devices → Interface 0 → WinUSB → Replace Driver."
             : "In Zadig: Options → List All Devices → Interface 0 → WinUSB → Replace Driver.";
         S2Title.Text = es ? "Elige tu región de emisión" : "Select Your Broadcast Region";
         S2Sub.Text = es
-            ? "Se usará como plan de frecuencias predeterminado al buscar canales."
-            : "Used as the default channel plan when you scan for TV and Radio stations.";
-        S3Title.Text = es ? "Actualizaciones y diagnóstico" : "Updates & Diagnostics";
+            ? "Elige tu país o estándar para que el escáner encuentre canales a la primera."
+            : "Pick your country or cable standard so scanning finds channels on the first try.";
+        S3Title.Text = es ? "¡Todo listo para explorar!" : "All Set — Ready to Explore!";
         S3Sub.Text = es
-            ? "Tú siempre tienes el control. Puedes cambiar estas opciones en Ajustes."
-            : "You are always in control. Change these anytime in Settings.";
-        ChkAutoUpdate.Content = es
-            ? "Buscar nuevas versiones automáticamente (GitHub Releases)"
-            : "Check for WinDvb updates automatically (GitHub Releases)";
-        S3UpdDesc.Text = es
-            ? "Te avisa discretamente cuando salga una actualización, sin interrumpir la reproducción."
-            : "Quietly notifies you when a new version is available — never interrupts playback.";
-        ChkTelemetry.Content = es
-            ? "Enviar métricas RF, estado de decodificación y errores anónimos"
-            : "Share anonymous RF metrics, decode stats & crash diagnostics";
-        S3TelDesc.Text = es
-            ? "Activado por defecto (puedes desmarcarlo aquí o en Ajustes). Guarda cola offline (OS, VID:PID, frecuencia, SNR/BER, frames decodificados y errores sin rutas). Nunca envía IP, usuario, capturas ni vídeo/audio."
-            : "Enabled by default (uncheck anytime here or in Settings). Queues offline JSONL diagnostics (OS, USB VID:PID, frequency, SNR/BER, LibVLC decode counters, and scrubbed error traces). Never sends IP, usernames, screenshots, or video/audio.";
-        S4Title.Text = es ? "¡Todo listo!" : "You're All Set!";
-        S4Sub.Text = es
-            ? "WinDvb está listo con reproducción nativa LibVLC y atajos de teclado."
-            : "WinDvb is ready with native LibVLC playback and full keyboard shortcuts.";
-        Sc1.Text = es ? "Reproducir / Detener TV" : "Play / Stop live TV";
-        Sc2.Text = es ? "Silenciar / Activar audio" : "Mute / Unmute audio";
-        Sc3.Text = es ? "Pantalla completa" : "Toggle Fullscreen";
-        Sc4.Text = es ? "Iniciar / Detener grabación .TS" : "Start / Stop .TS Recording";
-        Sc5.Text = es ? "Canal siguiente / anterior" : "Zap Next / Previous Channel";
-        Sc6.Text = es ? "Cambiar de sección" : "Switch Navigation Views";
+            ? "Aceleración por hardware y actualizaciones automáticas activadas para ir fino."
+            : "Hardware acceleration & automatic updates are enabled for the smoothest experience.";
+        S3RecH.Text = es ? "Primeros pasos recomendados" : "Recommended First Steps";
+        S3Rec1.Text = es ? "•  Lanza Escáner regional para llenar tu guía." : "•  Run Regional Scan to populate your Guide.";
+        S3Rec2.Text = es ? "•  Abre Lab RF y barre el espectro UHF." : "•  Open RF Lab to sweep the UHF spectrum.";
+        S3Rec3.Text = es ? "•  Afina imagen y audio con EQ de 10 bandas." : "•  Tune picture & audio with the 10-band EQ.";
+        S3ScH.Text = es ? "Atajos de teclado" : "Keyboard Shortcuts";
         BtnBack.Content = es ? "Atrás" : "Back";
-        BtnNext.Content = _step == 4
+        BtnNext.Content = _step == 3
             ? (es ? "Iniciar WinDvb" : "Launch WinDvb")
             : (es ? "Siguiente" : "Next");
     }
@@ -132,7 +113,7 @@ public partial class OnboardingWindow : Window
     {
         bool es = _settings.Language == "es";
         TunerLed.Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
-        TunerStatusTitle.Text = es ? "Buscando dispositivos WinUSB..." : "Scanning WinUSB devices...";
+        TunerStatusTitle.Text = es ? "Buscando dispositivos USB..." : "Scanning USB devices...";
         TunerStatusDetail.Text = "";
 
         var physical = await Task.Run(() => DvbDeviceRegistry.DiscoverAllPhysicalTuners());
@@ -154,8 +135,8 @@ public partial class OnboardingWindow : Window
                 ? $"Detectado: {physical[0].Name} — necesita WinUSB"
                 : $"Detected: {physical[0].Name} — needs WinUSB";
             TunerStatusDetail.Text = es
-                ? $"Driver actual: '{physical[0].CurrentDriverService}'. Pulsa Abrir Zadig y reemplaza el driver de Interface 0 por WinUSB."
-                : $"Current driver: '{physical[0].CurrentDriverService}'. Open Zadig and replace Interface 0's driver with WinUSB.";
+                ? $"Driver actual: '{physical[0].CurrentDriverService}'. Pulsa Abrir Zadig y reemplaza Interface 0 por WinUSB."
+                : $"Current driver: '{physical[0].CurrentDriverService}'. Open Zadig and replace Interface 0 with WinUSB.";
         }
         else
         {
@@ -164,8 +145,8 @@ public partial class OnboardingWindow : Window
                 ? "No se detectó ningún receptor DVB USB ahora"
                 : "No DVB USB tuner detected right now";
             TunerStatusDetail.Text = es
-                ? "No pasa nada: puedes continuar y conectar el pincho más tarde (usa Zadig una vez para vincular WinUSB)."
-                : "No problem — you can finish setup now and plug your tuner in later (use Zadig once to bind WinUSB).";
+                ? "No pasa nada: puedes continuar y conectar el pincho cuando quieras."
+                : "No problem — you can continue now and plug your tuner in later.";
         }
     }
 
@@ -174,15 +155,15 @@ public partial class OnboardingWindow : Window
         int dir = target >= _step ? 1 : -1;
         _step = target;
 
-        UIElement[] steps = [Step0, Step1, Step2, Step3, Step4];
-        Ellipse[] dots = [Dot0, Dot1, Dot2, Dot3, Dot4];
+        UIElement[] steps = [Step0, Step1, Step2, Step3];
+        Ellipse[] dots = [Dot0, Dot1, Dot2, Dot3];
 
         for (int i = 0; i < steps.Length; i++)
         {
             steps[i].Visibility = i == _step ? Visibility.Visible : Visibility.Collapsed;
             dots[i].Fill = new SolidColorBrush(i == _step
                 ? Color.FromRgb(0x38, 0xBD, 0xF8)
-                : i < _step ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x29, 0x3B, 0x5C));
+                : i < _step ? Color.FromRgb(0x10, 0xE3, 0xA2) : Color.FromRgb(0x29, 0x48, 0x6A));
         }
 
         BtnBack.Visibility = _step > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -192,16 +173,14 @@ public partial class OnboardingWindow : Window
 
         if (animate)
         {
-            var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))
+            StepContainer.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-            var slide = new DoubleAnimation(dir * 28, 0, TimeSpan.FromMilliseconds(240))
+            });
+            StepSlide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(dir * 28, 0, TimeSpan.FromMilliseconds(240))
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-            StepContainer.BeginAnimation(OpacityProperty, fade);
-            StepSlide.BeginAnimation(TranslateTransform.XProperty, slide);
+            });
         }
     }
 
@@ -212,20 +191,15 @@ public partial class OnboardingWindow : Window
 
     private void OnNext(object sender, RoutedEventArgs e)
     {
-        if (_step < 4)
+        if (_step < 3)
         {
             ShowStep(_step + 1);
             return;
         }
 
         _settings.DefaultRegion = _selectedRegion;
-        _settings.AutoCheckUpdates = ChkAutoUpdate.IsChecked == true;
-        _settings.TelemetryEnabled = ChkTelemetry.IsChecked == true;
         _settings.FirstRunCompleted = true;
         _settings.Save();
-
-        if (_settings.TelemetryEnabled)
-            _telemetry?.RecordSessionStart();
 
         DialogResult = true;
         Close();

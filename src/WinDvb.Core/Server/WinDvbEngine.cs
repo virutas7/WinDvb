@@ -34,7 +34,7 @@ public sealed class SpectrumPoint
 
 public sealed class WinDvbStatusSnapshot
 {
-    public string AppVersion { get; init; } = "3.1.0";
+    public string AppVersion { get; init; } = "3.2.0";
     public bool Open { get; init; }
     public string DeviceName { get; init; } = "";
     public string DebugInfo { get; init; } = "";
@@ -91,7 +91,7 @@ public sealed class WinDvbStatusSnapshot
 /// </summary>
 public sealed class WinDvbEngine : IDisposable
 {
-    public const string CurrentVersion = "3.1.0";
+    public const string CurrentVersion = "3.2.0";
 
     private sealed class StreamClient
     {

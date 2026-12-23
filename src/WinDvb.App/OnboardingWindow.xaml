@@ -1,9 +1,9 @@
 <Window x:Class="WinDvb.App.OnboardingWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="WinDvb 3.1.0 — Setup Guide"
+        Title="WinDvb 3.2.0 — Setup Guide"
         Icon="windvb.ico"
-        Width="720" Height="500"
+        Width="740" Height="500"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource AppBgBrush}">
@@ -14,30 +14,28 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Header & Step Dots -->
-        <Border Grid.Row="0" Background="{StaticResource ChromeBrush}" BorderBrush="#1E2D4A" BorderThickness="0,0,0,1" Padding="24,16">
+        <!-- Glossy Frutiger Aero Header -->
+        <Border Grid.Row="0" Background="{StaticResource ChromeBrush}" BorderBrush="#4C7AA8" BorderThickness="0,0,0,1" Padding="24,15">
             <Grid>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Image Source="windvb.ico" Width="28" Height="28" Margin="0,0,10,0"/>
-                    <StackPanel>
-                        <TextBlock Text="WinDvb 3.1" FontSize="16" FontWeight="Bold"/>
-                        <TextBlock x:Name="TxtHeaderSub" Text="Quick First-Run Setup" FontSize="11.5" Foreground="{StaticResource TextMuted}"/>
+                    <Image Source="windvb.ico" Width="34" Height="34" Margin="0,0,12,0"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="WinDvb 3.2" FontSize="17" FontWeight="Bold"/>
+                        <TextBlock x:Name="TxtHeaderSub" Text="Quick First-Run Guide" FontSize="11.5" Foreground="#BAE6FD"/>
                     </StackPanel>
                 </StackPanel>
 
-                <!-- Step progress dots -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Ellipse x:Name="Dot0" Width="10" Height="10" Fill="#38BDF8" Margin="4,0"/>
-                    <Ellipse x:Name="Dot1" Width="10" Height="10" Fill="#293B5C" Margin="4,0"/>
-                    <Ellipse x:Name="Dot2" Width="10" Height="10" Fill="#293B5C" Margin="4,0"/>
-                    <Ellipse x:Name="Dot3" Width="10" Height="10" Fill="#293B5C" Margin="4,0"/>
-                    <Ellipse x:Name="Dot4" Width="10" Height="10" Fill="#293B5C" Margin="4,0"/>
+                    <Ellipse x:Name="Dot0" Width="11" Height="11" Fill="#38BDF8" Margin="5,0"/>
+                    <Ellipse x:Name="Dot1" Width="11" Height="11" Fill="#29486A" Margin="5,0"/>
+                    <Ellipse x:Name="Dot2" Width="11" Height="11" Fill="#29486A" Margin="5,0"/>
+                    <Ellipse x:Name="Dot3" Width="11" Height="11" Fill="#29486A" Margin="5,0"/>
                 </StackPanel>
             </Grid>
         </Border>
 
-        <!-- Animated Step Stage -->
-        <Grid Grid.Row="1" Margin="32,24" ClipToBounds="True">
+        <!-- Animated Step Stage (4 crisp steps — zero telemetry nag screen!) -->
+        <Grid Grid.Row="1" Margin="34,22" ClipToBounds="True">
             <Grid x:Name="StepContainer" RenderTransformOrigin="0.5,0.5">
                 <Grid.RenderTransform>
                     <TranslateTransform x:Name="StepSlide" X="0"/>
@@ -45,25 +43,34 @@
 
                 <!-- STEP 0: Welcome & Language -->
                 <StackPanel x:Name="Step0" VerticalAlignment="Center">
-                    <TextBlock x:Name="S0Title" Text="Welcome to WinDvb 3.1" FontSize="28" FontWeight="Bold" Margin="0,0,0,8"/>
-                    <TextBlock x:Name="S0Sub" Text="Native Windows Digital TV player with embedded LibVLC (H.264, MPEG-2 &amp; Dolby E-AC-3) and direct WinUSB hardware drivers."
-                               FontSize="14" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,22"/>
+                    <Grid Margin="0,0,0,18">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Image Grid.Column="0" Source="windvb.ico" Width="76" Height="76" Margin="0,0,20,0"/>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Name="S0Title" Text="Welcome to WinDvb 3.2" FontSize="29" FontWeight="Bold"/>
+                            <TextBlock x:Name="S0Sub" Text="Real RF hardware TV player for Windows — instant native startup, embedded LibVLC (H.264, MPEG-2 &amp; Dolby E-AC-3), RF Lab, and direct WinUSB drivers."
+                                       FontSize="13.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,5,0,0" LineHeight="20"/>
+                        </StackPanel>
+                    </Grid>
                     <Border Style="{StaticResource GlassCard}">
                         <StackPanel>
-                            <TextBlock x:Name="S0LangLbl" Text="Choose your language / Elige tu idioma" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,12"/>
+                            <TextBlock Text="Choose your language / Elige tu idioma" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,12"/>
                             <StackPanel Orientation="Horizontal">
-                                <RadioButton x:Name="RbEn" Style="{StaticResource PillRadio}" Content="English" GroupName="WizLang" Width="140" Margin="0,0,10,0" Checked="OnLangRadioChanged"/>
-                                <RadioButton x:Name="RbEs" Style="{StaticResource PillRadio}" Content="Español" GroupName="WizLang" Width="140" Checked="OnLangRadioChanged"/>
+                                <RadioButton x:Name="RbEn" Style="{StaticResource PillRadio}" Content="English" GroupName="WizLang" Width="150" Padding="10,8" Margin="0,0,12,0" Checked="OnLangRadioChanged"/>
+                                <RadioButton x:Name="RbEs" Style="{StaticResource PillRadio}" Content="Español" GroupName="WizLang" Width="150" Padding="10,8" Checked="OnLangRadioChanged"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
                 </StackPanel>
 
-                <!-- STEP 1: USB Tuner & WinUSB Live Check -->
+                <!-- STEP 1: Live USB Tuner & WinUSB Check -->
                 <StackPanel x:Name="Step1" VerticalAlignment="Center" Visibility="Collapsed">
                     <TextBlock x:Name="S1Title" Text="USB Tuner &amp; WinUSB Check" FontSize="24" FontWeight="Bold" Margin="0,0,0,8"/>
-                    <TextBlock x:Name="S1Sub" Text="WinDvb communicates directly over Microsoft WinUSB. Let's check if a compatible USB tuner is connected right now."
-                               FontSize="13.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,18"/>
+                    <TextBlock x:Name="S1Sub" Text="WinDvb drives compatible USB DVB-T/T2 tuners directly over Microsoft WinUSB. Checking your USB ports now..."
+                               FontSize="13.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,16"/>
                     <Border Style="{StaticResource GlassCard}">
                         <StackPanel>
                             <Grid>
@@ -75,9 +82,9 @@
                             </Grid>
                             <TextBlock x:Name="TunerStatusDetail" Text="" Foreground="{StaticResource TextMuted}" FontSize="12.5" TextWrapping="Wrap" Margin="24,8,0,14"/>
                             <StackPanel Orientation="Horizontal">
-                                <Button x:Name="BtnOpenZadig" Style="{StaticResource PrimaryButton}" Content="Download / Open Zadig" Click="OnOpenZadig" Margin="0,0,10,0"/>
+                                <Button x:Name="BtnOpenZadig" Style="{StaticResource PrimaryButton}" Content="Open / Download Zadig" Click="OnOpenZadig" Margin="0,0,12,0"/>
                                 <TextBlock x:Name="S1Hint" Text="In Zadig: Options → List All Devices → Interface 0 → WinUSB → Replace Driver."
-                                           Foreground="{StaticResource TextMuted}" FontSize="11.5" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="360"/>
+                                           Foreground="#BAE6FD" FontSize="11.5" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="350"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -86,68 +93,44 @@
                 <!-- STEP 2: Broadcast Region -->
                 <StackPanel x:Name="Step2" VerticalAlignment="Center" Visibility="Collapsed">
                     <TextBlock x:Name="S2Title" Text="Select Your Broadcast Region" FontSize="24" FontWeight="Bold" Margin="0,0,0,8"/>
-                    <TextBlock x:Name="S2Sub" Text="Used as the default channel plan when you scan for TV and Radio stations."
+                    <TextBlock x:Name="S2Sub" Text="Pick your country or cable standard so scanning finds channels on the first try."
                                FontSize="13.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,18"/>
                     <UniformGrid Columns="3" Rows="3" Margin="-4,0">
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" GroupName="WizReg" Tag="eu" Content="Europe UHF (8 MHz)" IsChecked="True" Checked="OnRegionChanged"/>
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" GroupName="WizReg" Tag="uk" Content="UK Freeview (8 MHz)" Checked="OnRegionChanged"/>
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" GroupName="WizReg" Tag="de" Content="Germany DVB-T2" Checked="OnRegionChanged"/>
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" GroupName="WizReg" Tag="fr" Content="France TNT (8 MHz)" Checked="OnRegionChanged"/>
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" GroupName="WizReg" Tag="es" Content="Spain TDT (8 MHz)" Checked="OnRegionChanged"/>
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" GroupName="WizReg" Tag="it" Content="Italy DTT (8 MHz)" Checked="OnRegionChanged"/>
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" GroupName="WizReg" Tag="au" Content="Australia (7 MHz)" Checked="OnRegionChanged"/>
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" GroupName="WizReg" Tag="tw" Content="Taiwan (6 MHz)" Checked="OnRegionChanged"/>
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" GroupName="WizReg" Tag="dvbc" Content="Europe Cable (DVB-C)" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="eu" Content="Europe UHF (8 MHz)" IsChecked="True" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="uk" Content="UK Freeview (8 MHz)" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="de" Content="Germany DVB-T2" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="fr" Content="France TNT (8 MHz)" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="es" Content="Spain TDT (8 MHz)" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="it" Content="Italy DTT (8 MHz)" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="au" Content="Australia (7 MHz)" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="tw" Content="Taiwan (6 MHz)" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="dvbc" Content="Europe Cable (DVB-C)" Checked="OnRegionChanged"/>
                     </UniformGrid>
                 </StackPanel>
 
-                <!-- STEP 3: Updates & Transparent Opt-In Telemetry -->
+                <!-- STEP 3: Ready + Recommendations & Shortcuts -->
                 <StackPanel x:Name="Step3" VerticalAlignment="Center" Visibility="Collapsed">
-                    <TextBlock x:Name="S3Title" Text="Updates &amp; Diagnostics" FontSize="24" FontWeight="Bold" Margin="0,0,0,8"/>
-                    <TextBlock x:Name="S3Sub" Text="You are always in control. Change these anytime in Settings."
-                               FontSize="13.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,16"/>
-                    <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12">
-                        <StackPanel>
-                            <CheckBox x:Name="ChkAutoUpdate" Content="Check for WinDvb updates automatically (GitHub Releases)" IsChecked="True" FontWeight="SemiBold"/>
-                            <TextBlock x:Name="S3UpdDesc" Text="Quietly notifies you when a new version is available — never interrupts playback."
-                                       Foreground="{StaticResource TextMuted}" FontSize="12" Margin="27,5,0,0" TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource GlassCard}">
-                        <StackPanel>
-                            <CheckBox x:Name="ChkTelemetry" Content="Share anonymous RF metrics, decode stats &amp; crash diagnostics" IsChecked="True" FontWeight="SemiBold"/>
-                            <TextBlock x:Name="S3TelDesc" Text="Enabled by default (uncheck anytime to opt out). Queues offline JSONL diagnostics (OS, USB VID:PID, frequency, SNR/BER, LibVLC decode counters, and scrubbed error traces). Never sends IP, usernames, screenshots, or video/audio."
-                                       Foreground="{StaticResource TextMuted}" FontSize="12" Margin="27,5,0,0" TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-
-                <!-- STEP 4: Ready -->
-                <StackPanel x:Name="Step4" VerticalAlignment="Center" Visibility="Collapsed">
-                    <TextBlock x:Name="S4Title" Text="You're All Set!" FontSize="28" FontWeight="Bold" Margin="0,0,0,8"/>
-                    <TextBlock x:Name="S4Sub" Text="WinDvb is ready with native LibVLC playback and full keyboard shortcuts."
-                               FontSize="14" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,18"/>
+                    <TextBlock x:Name="S3Title" Text="All Set — Ready to Explore!" FontSize="26" FontWeight="Bold" Margin="0,0,0,6"/>
+                    <TextBlock x:Name="S3Sub" Text="Hardware acceleration &amp; automatic updates are enabled for the smoothest experience."
+                               FontSize="13.5" Foreground="#A7F3D0" TextWrapping="Wrap" Margin="0,0,0,16"/>
                     <Border Style="{StaticResource GlassCard}">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="16"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" Margin="0,0,12,0">
-                                <TextBlock Text="Space" FontWeight="Bold" Foreground="#38BDF8"/>
-                                <TextBlock x:Name="Sc1" Text="Play / Stop live TV" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,0,0,8"/>
-                                <TextBlock Text="M" FontWeight="Bold" Foreground="#38BDF8"/>
-                                <TextBlock x:Name="Sc2" Text="Mute / Unmute audio" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,0,0,8"/>
-                                <TextBlock Text="F / F11" FontWeight="Bold" Foreground="#38BDF8"/>
-                                <TextBlock x:Name="Sc3" Text="Toggle Fullscreen" Foreground="{StaticResource TextMuted}" FontSize="12"/>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock x:Name="S3RecH" Text="Recommended First Steps" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,0,0,8"/>
+                                <TextBlock x:Name="S3Rec1" Text="•  Run Regional Scan to populate your Guide." Foreground="#E2E8F0" FontSize="12" Margin="0,0,0,5" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="S3Rec2" Text="•  Open RF Lab to sweep the UHF spectrum." Foreground="#E2E8F0" FontSize="12" Margin="0,0,0,5" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="S3Rec3" Text="•  Tune audio with the 10-band LibVLC EQ." Foreground="#E2E8F0" FontSize="12" TextWrapping="Wrap"/>
                             </StackPanel>
-                            <StackPanel Grid.Column="1">
-                                <TextBlock Text="R" FontWeight="Bold" Foreground="#38BDF8"/>
-                                <TextBlock x:Name="Sc4" Text="Start / Stop .TS Recording" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,0,0,8"/>
-                                <TextBlock Text="PgUp / PgDn" FontWeight="Bold" Foreground="#38BDF8"/>
-                                <TextBlock x:Name="Sc5" Text="Zap Next / Previous Channel" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,0,0,8"/>
-                                <TextBlock Text="Ctrl + 1..5" FontWeight="Bold" Foreground="#38BDF8"/>
-                                <TextBlock x:Name="Sc6" Text="Switch Navigation Views" Foreground="{StaticResource TextMuted}" FontSize="12"/>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock x:Name="S3ScH" Text="Keyboard Shortcuts" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,0,0,8"/>
+                                <TextBlock Text="Space — Play / Stop    M — Mute" Foreground="#E2E8F0" FontSize="12" Margin="0,0,0,4"/>
+                                <TextBlock Text="F / F11 — Fullscreen   S — Snapshot" Foreground="#E2E8F0" FontSize="12" Margin="0,0,0,4"/>
+                                <TextBlock Text="R — Record .TS         PgUp/Dn — Zap" Foreground="#E2E8F0" FontSize="12"/>
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -155,11 +138,11 @@
             </Grid>
         </Grid>
 
-        <!-- Footer Navigation -->
-        <Border Grid.Row="2" Background="{StaticResource ChromeBrush}" BorderBrush="#1E2D4A" BorderThickness="0,1,0,0" Padding="24,14">
+        <!-- Glossy Footer -->
+        <Border Grid.Row="2" Background="{StaticResource ChromeBrush}" BorderBrush="#3E6791" BorderThickness="0,1,0,0" Padding="24,14">
             <Grid>
-                <Button x:Name="BtnBack" Style="{StaticResource DarkButton}" Content="Back" HorizontalAlignment="Left" Click="OnBack" Visibility="Collapsed" Width="105"/>
-                <Button x:Name="BtnNext" Style="{StaticResource PrimaryButton}" Content="Next" HorizontalAlignment="Right" Click="OnNext" Width="140"/>
+                <Button x:Name="BtnBack" Style="{StaticResource DarkButton}" Content="Back" HorizontalAlignment="Left" Click="OnBack" Visibility="Collapsed" Width="110"/>
+                <Button x:Name="BtnNext" Style="{StaticResource PrimaryButton}" Content="Next" HorizontalAlignment="Right" Click="OnNext" Width="150"/>
             </Grid>
         </Border>
     </Grid>

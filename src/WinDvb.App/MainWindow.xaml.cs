@@ -46,6 +46,7 @@ public partial class MainWindow : Window
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
+    private readonly Stopwatch _startupWatch;
     private readonly AppSettings _settings;
     private readonly TelemetryService? _telemetry;
     private readonly UpdateService _updater = new();
@@ -54,6 +55,11 @@ public partial class MainWindow : Window
     private readonly List<double> _snrHistory = Enumerable.Repeat(0.0, 60).ToList();
     private readonly List<Slider> _eqBandSliders = [];
     private readonly List<SpectrumPoint> _spectrumPoints = [];
+
+    private long _uiReadyMs;
+    private long _libVlcReadyMs;
+    private long _usbScanMs;
+    private bool _videoTweaksInitializing = true;
 
     private LibVLC? _libVlc;
     private LibVLCSharp.Shared.MediaPlayer? _mediaPlayer;
@@ -82,8 +88,9 @@ public partial class MainWindow : Window
     private WindowState _prevWinState;
     private WindowStyle _prevWinStyle;
 
-    public MainWindow(AppSettings settings, TelemetryService? telemetry)
+    public MainWindow(AppSettings settings, TelemetryService? telemetry, Stopwatch? startupWatch = null)
     {
+        _startupWatch = startupWatch ?? Stopwatch.StartNew();
         _settings = settings;
         _telemetry = telemetry;
         _scanRegion = settings.DefaultRegion;
@@ -115,21 +122,27 @@ public partial class MainWindow : Window
     {
         try
         {
-            // Pure native zero-HTTP mode by default! Only start LAN HTTP server if user enabled it.
+            _uiReadyMs = _startupWatch.ElapsedMilliseconds;
+
+            // Smooth subtle Aero entrance animation (220 ms)
+            BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(220))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
+
             if (_settings.LanServerEnabled)
             {
                 _engine.StartLanServer(_settings.LanServerPort);
                 TxtStreamUrl.Text = _engine.GetCurrentStreamUrl();
             }
 
-            InitLibVlc();
-            InitEqualizerUi();
             InitSettingsControls();
-            RefreshDevices();
             ReloadChannels(force: true);
             ReloadRecordings();
-
             _uiTimer.Start();
+
+            // Initialize LibVLC + USB discovery ASYNCHRONOUSLY off the UI thread so window is instant!
+            _ = InitializeSubsystemsAsync();
 
             if (_settings.AutoCheckUpdates)
                 _ = CheckUpdatesSilentlyAsync();
@@ -141,63 +154,110 @@ public partial class MainWindow : Window
         }
     }
 
-    private void InitLibVlc()
+    private async Task InitializeSubsystemsAsync()
     {
-        try
+        var usbTask = Task.Run(() =>
         {
+            var sw = Stopwatch.StartNew();
+            var list = _engine.DiscoverDevices();
+            sw.Stop();
+            return (list, sw.ElapsedMilliseconds);
+        });
+
+        var vlcTask = Task.Run(() =>
+        {
+            var sw = Stopwatch.StartNew();
+            LibVLCSharp.Shared.Core.Initialize();
             var opts = new List<string>
             {
                 "--no-video-title-show",
-                "--live-caching=600",
+                $"--live-caching={Math.Clamp(_settings.BufferMs, 300, 2000)}",
                 "--file-caching=600"
             };
             if (!_settings.HardwareDecoding)
                 opts.Add("--avcodec-hw=none");
-
-            _libVlc = new LibVLC(opts.ToArray());
-            _mediaPlayer = new LibVLCSharp.Shared.MediaPlayer(_libVlc)
+            var lib = new LibVLC(opts.ToArray());
+            var presets = new List<string> { "Flat" };
+            using (var eqTmp = new Equalizer())
             {
-                Volume = Math.Clamp(_settings.Volume, 0, 100),
-                EnableKeyInput = false,   // Keep WPF keyboard shortcuts working (Bug C fix)
-                EnableMouseInput = false
-            };
-            SldVolume.Value = Math.Clamp(_settings.Volume, 0, 100);
+                for (uint i = 0; i < eqTmp.PresetCount; i++)
+                {
+                    string? pName = eqTmp.PresetName(i);
+                    if (!string.IsNullOrEmpty(pName))
+                        presets.Add(pName);
+                }
+            }
+            sw.Stop();
+            return (lib, presets, sw.ElapsedMilliseconds);
+        });
 
-            _mediaPlayer.Playing += (_, _) => Dispatcher.BeginInvoke(() =>
-            {
-                _isPlaying = true;
-                StandbyCard.Visibility = Visibility.Collapsed;
-                VlcVideoView.Visibility = Visibility.Visible;
-                PopulateTracks();
-                ApplyAspectRatio();
-                SchedulePlaybackProofTelemetry();
-            });
-            _mediaPlayer.EndReached += (_, _) => Dispatcher.BeginInvoke(() =>
-                ShowStandby(Strings.Instance.StandbyTitle, Strings.Instance.StandbySub));
-            _mediaPlayer.EncounteredError += (_, _) => Dispatcher.BeginInvoke(() =>
-                ShowStandby("Playback error", "Stream ended or could not be decoded. Retune or try External VLC."));
-
-            VlcVideoView.MediaPlayer = _mediaPlayer;
+        try
+        {
+            var (devs, usbMs) = await usbTask;
+            _usbScanMs = usbMs;
+            Dispatcher.Invoke(() => ApplyDiscoveredDevices(devs));
         }
         catch (Exception ex)
         {
-            _telemetry?.RecordError("libvlc_create", ex);
+            _telemetry?.RecordError("usb_scan_async", ex);
+        }
+
+        try
+        {
+            var (lib, presets, vlcMs) = await vlcTask;
+            _libVlcReadyMs = vlcMs;
+            Dispatcher.Invoke(() =>
+            {
+                _libVlc = lib;
+                AttachMediaPlayerOnUiThread();
+                InitEqualizerUi(presets);
+                long totalMs = _startupWatch.ElapsedMilliseconds;
+                TxtStartupPerf.Text = $"UI: {_uiReadyMs} ms  ·  LibVLC: {_libVlcReadyMs} ms  ·  USB: {_usbScanMs} ms  ·  Total: {totalMs} ms";
+                _telemetry?.RecordStartupPerf(_uiReadyMs, _libVlcReadyMs, _usbScanMs, totalMs, _settings.HardwareDecoding);
+                TxtPendingEvents.Text = (_telemetry?.GetPendingCount() ?? 0).ToString();
+            });
+        }
+        catch (Exception ex)
+        {
+            _telemetry?.RecordError("libvlc_async_init", ex);
         }
     }
 
-    private void InitEqualizerUi()
+    private void AttachMediaPlayerOnUiThread()
+    {
+        if (_libVlc == null) return;
+        _mediaPlayer = new LibVLCSharp.Shared.MediaPlayer(_libVlc)
+        {
+            Volume = Math.Clamp(_settings.Volume, 0, 100),
+            EnableKeyInput = false,
+            EnableMouseInput = false
+        };
+        SldVolume.Value = Math.Clamp(_settings.Volume, 0, 100);
+
+        _mediaPlayer.Playing += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            _isPlaying = true;
+            StandbyCard.Visibility = Visibility.Collapsed;
+            VlcVideoView.Visibility = Visibility.Visible;
+            PopulateTracks();
+            ApplyAspectRatio();
+            ApplyVideoAdjustments();
+            ApplyAudioDelay();
+            SchedulePlaybackProofTelemetry();
+        });
+        _mediaPlayer.EndReached += (_, _) => Dispatcher.BeginInvoke(() =>
+            ShowStandby(Strings.Instance.StandbyTitle, Strings.Instance.StandbySub));
+        _mediaPlayer.EncounteredError += (_, _) => Dispatcher.BeginInvoke(() =>
+            ShowStandby("Playback error", "Stream ended or could not be decoded. Retune or try External VLC."));
+
+        VlcVideoView.MediaPlayer = _mediaPlayer;
+    }
+
+    private void InitEqualizerUi(List<string> presetNames)
     {
         _eqInitializing = true;
         CmbEqPreset.Items.Clear();
-        CmbEqPreset.Items.Add("Flat");
-        try
-        {
-            uint count = _activeEq?.PresetCount ?? new Equalizer().PresetCount;
-            using var eqTmp = new Equalizer();
-            for (uint i = 0; i < count; i++)
-                CmbEqPreset.Items.Add(eqTmp.PresetName(i));
-        }
-        catch { }
+        foreach (var p in presetNames) CmbEqPreset.Items.Add(p);
 
         string[] freqs = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
         EqBandsGrid.Children.Clear();
@@ -280,10 +340,22 @@ public partial class MainWindow : Window
         ChkTelemetry.IsChecked = _settings.TelemetryEnabled;
         ChkLanServer.IsChecked = _settings.LanServerEnabled;
         TxtPostRecScript.Text = _settings.PostRecordScriptPath;
+        SldBufferMs.Value = Math.Clamp(_settings.BufferMs, 300, 2000);
+        TxtBufferMs.Text = $"{_settings.BufferMs} ms";
+        TxtHwBadge.Text = _settings.HardwareDecoding ? "HW ON" : "SW";
         SldVga.Value = Math.Clamp(_settings.BlogV4VgaCode, 4, 15);
         TxtVgaHex.Text = $"0x{_settings.BlogV4VgaCode:X2}";
         ChkNotch.IsChecked = _settings.BlogV4NotchEnabled;
         TxtPendingEvents.Text = (_telemetry?.GetPendingCount() ?? 0).ToString();
+
+        _videoTweaksInitializing = true;
+        SldBright.Value = Math.Clamp(_settings.Brightness, 0.5f, 1.5f);
+        SldContrast.Value = Math.Clamp(_settings.Contrast, 0.5f, 1.5f);
+        SldSat.Value = Math.Clamp(_settings.Saturation, 0.0f, 2.0f);
+        SldGamma.Value = Math.Clamp(_settings.Gamma, 0.5f, 2.0f);
+        SldAudioDelay.Value = Math.Clamp(_settings.AudioDelayMs, -500, 500);
+        TxtAudioDelay.Text = $"{_settings.AudioDelayMs} ms";
+        _videoTweaksInitializing = false;
 
         foreach (var child in RegionGrid.Children)
         {
@@ -306,9 +378,9 @@ public partial class MainWindow : Window
         if (cb.Items.Count > 0) cb.SelectedIndex = 0;
     }
 
-    private void RefreshDevices()
+    private void ApplyDiscoveredDevices(List<WinUsbDeviceInfo> devs)
     {
-        _devices = _engine.DiscoverDevices();
+        _devices = devs;
         CmbDevices.Items.Clear();
         if (_devices.Count == 0)
         {
@@ -320,6 +392,8 @@ public partial class MainWindow : Window
             CmbDevices.Items.Add(d.DisplayName);
         CmbDevices.SelectedIndex = 0;
     }
+
+    private void RefreshDevices() => ApplyDiscoveredDevices(_engine.DiscoverDevices());
 
     private void OnRefreshDevices(object sender, RoutedEventArgs e) => RefreshDevices();
 
@@ -430,11 +504,74 @@ public partial class MainWindow : Window
 
     private void ApplyDeinterlaceOption(Media media)
     {
+        // Per-media HW decoding & live buffer (Bug #3 fix: instant apply without restart!)
+        media.AddOption(_settings.HardwareDecoding ? ":avcodec-hw=any" : ":avcodec-hw=none");
+        media.AddOption($":live-caching={Math.Clamp(_settings.BufferMs, 300, 2000)}");
         if (_settings.DeinterlaceMode != "off")
         {
             media.AddOption(":deinterlace=1");
             media.AddOption(_settings.DeinterlaceMode == "yadif2x" ? ":deinterlace-mode=yadif2x" : ":deinterlace-mode=blend");
         }
+    }
+
+    private void ApplyVideoAdjustments()
+    {
+        if (_mediaPlayer == null || !_isPlaying) return;
+        try
+        {
+            bool modified = Math.Abs(_settings.Brightness - 1f) > 0.01f ||
+                            Math.Abs(_settings.Contrast - 1f) > 0.01f ||
+                            Math.Abs(_settings.Saturation - 1f) > 0.01f ||
+                            Math.Abs(_settings.Gamma - 1f) > 0.01f;
+            _mediaPlayer.SetAdjustInt(VideoAdjustOption.Enable, modified ? 1 : 0);
+            if (modified)
+            {
+                _mediaPlayer.SetAdjustFloat(VideoAdjustOption.Brightness, _settings.Brightness);
+                _mediaPlayer.SetAdjustFloat(VideoAdjustOption.Contrast, _settings.Contrast);
+                _mediaPlayer.SetAdjustFloat(VideoAdjustOption.Saturation, _settings.Saturation);
+                _mediaPlayer.SetAdjustFloat(VideoAdjustOption.Gamma, _settings.Gamma);
+            }
+        }
+        catch { }
+    }
+
+    private void ApplyAudioDelay()
+    {
+        if (_mediaPlayer == null || !_isPlaying) return;
+        try { _mediaPlayer.SetAudioDelay(_settings.AudioDelayMs * 1000L); } catch { }
+    }
+
+    private void OnVideoAdjustChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_videoTweaksInitializing || !IsLoaded) return;
+        _settings.Brightness = (float)SldBright.Value;
+        _settings.Contrast = (float)SldContrast.Value;
+        _settings.Saturation = (float)SldSat.Value;
+        _settings.Gamma = (float)SldGamma.Value;
+        _settings.Save();
+        ApplyVideoAdjustments();
+    }
+
+    private void OnAudioDelayChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_videoTweaksInitializing || !IsLoaded) return;
+        int ms = (int)Math.Round(SldAudioDelay.Value);
+        _settings.AudioDelayMs = ms;
+        TxtAudioDelay.Text = $"{ms} ms";
+        _settings.Save();
+        ApplyAudioDelay();
+    }
+
+    private void OnResetVideoTweaks(object sender, RoutedEventArgs e)
+    {
+        _videoTweaksInitializing = true;
+        SldBright.Value = 1.0; SldContrast.Value = 1.0; SldSat.Value = 1.0; SldGamma.Value = 1.0; SldAudioDelay.Value = 0;
+        TxtAudioDelay.Text = "0 ms";
+        _videoTweaksInitializing = false;
+        _settings.Brightness = 1f; _settings.Contrast = 1f; _settings.Saturation = 1f; _settings.Gamma = 1f; _settings.AudioDelayMs = 0;
+        _settings.Save();
+        ApplyVideoAdjustments();
+        ApplyAudioDelay();
     }
 
     private void ReleaseActivePlaybackResources()
@@ -1033,14 +1170,14 @@ public partial class MainWindow : Window
     // Settings, Language, Updates, Telemetry
     private void OnTopLangChanged(object sender, RoutedEventArgs e)
     {
-        if (!IsLoaded) return;
+        if (_settingsInitializing || !IsLoaded) return;
         string lang = RbLangEs.IsChecked == true ? "es" : "en";
         _settings.Language = lang;
         _settings.Save();
         Strings.Instance.Language = lang;
         _settingsInitializing = true;
-        SelectComboByTag(CmbSetLang, lang);
-        _settingsInitializing = false;
+        try { SelectComboByTag(CmbSetLang, lang); }
+        finally { _settingsInitializing = false; }
         if (_devices.Count == 0) RefreshDevices();
     }
 
@@ -1051,8 +1188,17 @@ public partial class MainWindow : Window
         {
             _settings.Language = l;
             Strings.Instance.Language = l;
-            RbLangEs.IsChecked = l == "es";
-            RbLangEn.IsChecked = l != "es";
+            bool prev = _settingsInitializing;
+            _settingsInitializing = true;
+            try
+            {
+                RbLangEs.IsChecked = l == "es";
+                RbLangEn.IsChecked = l != "es";
+            }
+            finally
+            {
+                _settingsInitializing = prev;
+            }
         }
         if (CmbSetRegion.SelectedItem is ComboBoxItem ri && ri.Tag is string r)
             _settings.DefaultRegion = r;
@@ -1060,6 +1206,9 @@ public partial class MainWindow : Window
             _settings.DeinterlaceMode = d;
 
         _settings.HardwareDecoding = ChkHwDecode.IsChecked == true;
+        _settings.BufferMs = (int)Math.Clamp(SldBufferMs.Value, 300, 2000);
+        TxtBufferMs.Text = $"{_settings.BufferMs} ms";
+        TxtHwBadge.Text = _settings.HardwareDecoding ? "HW ON" : "SW";
         _settings.AutoCheckUpdates = ChkAutoUpdate.IsChecked == true;
         _settings.TelemetryEnabled = ChkTelemetry.IsChecked == true;
         _settings.Save();
@@ -1177,10 +1326,16 @@ public partial class MainWindow : Window
         CardBlogV4.Visibility = s.IsBlogV4 ? Visibility.Visible : Visibility.Collapsed;
         TxtDebugInfo.Text = s.Open ? s.DebugInfo : "No active device";
 
-        TxtOsdFreq.Text = s.Open ? $"{s.FreqHz / 1_000_000.0:0.#} MHz · {s.DeliverySystem}" : "Standby";
+        TxtOsdFreq.Text = s.Open ? $"{s.FreqHz / 1_000_000.0:0.#} MHz · {s.DeliverySystem}" : "STANDBY";
         TxtOsdSnr.Text = $"{s.SnrDb:F1} dB";
         TxtOsdRate.Text = $"{s.BitrateMbps:F1} Mbps";
+        TxtClock.Text = DateTime.Now.ToString("HH:mm");
         TxtNowPlaying.Text = !string.IsNullOrEmpty(s.NowPlayingTitle) ? $"• {s.NowPlayingTitle}" : "";
+
+        // Live 3-step Quick-Start Checklist jewel indicators
+        QsDot1.Fill = new SolidColorBrush(_devices.Count > 0 ? Color.FromRgb(0x20, 0xE3, 0xA2) : Color.FromRgb(0x47, 0x55, 0x69));
+        QsDot2.Fill = new SolidColorBrush(_allChannels.Count > 0 ? Color.FromRgb(0x20, 0xE3, 0xA2) : Color.FromRgb(0x47, 0x55, 0x69));
+        QsDot3.Fill = new SolidColorBrush(_isPlaying ? Color.FromRgb(0x20, 0xE3, 0xA2) : Color.FromRgb(0x47, 0x55, 0x69));
 
         BtnRecord.Content = s.Recording ? $"■ {s.RecordingSec}s ({s.RecordingMb:F1} MB)" : Strings.Instance.Record;
         BtnRecord.Style = (Style)FindResource(s.Recording ? "DangerButton" : "DarkButton");

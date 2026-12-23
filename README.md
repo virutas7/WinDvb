@@ -1,4 +1,4 @@
-# WinDvb 3.1.0 — Native Digital TV Player & WinUSB Driver Suite for Windows
+# WinDvb 3.2.0 — Frutiger Aero Native Digital TV Player & WinUSB Driver Suite
 
 [![Release](https://img.shields.io/github/v/release/virutas7/WinDvb?style=flat-square&color=38bdf8)](https://github.com/virutas7/WinDvb/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0ea5e9?style=flat-square)](https://virutas7.github.io/WinDvb/)
@@ -11,13 +11,15 @@
 
 ---
 
-## What's New in 3.1.0
+## What's New in 3.2.0
 
-- **100% Native Zero-HTTP Playback** — Feeds aligned 188-byte MPEG-TS packets directly into embedded **LibVLC 3.0.24** in RAM via `StreamMediaInput` (zero local HTTP server or TCP sockets by default; optional LAN HTTP server available in the RF Lab for VLC/Kodi).
+- **Frutiger Aero + Skeuomorphic Hardware UI & New RF Icon** — Glossy sapphire-aqua desktop chrome, recessed VFD/LCD status deck, jewel LED indicators, matching installer & website, and a custom antenna + oscilloscope + SMA icon.
+- **Instant Async Startup & GPU Decoding ON** — Off-UI-thread `LibVLC` initialization and VID/PID pre-filtered USB discovery make startup snappy while DXVA2/D3D11VA hardware decoding is enabled by default.
+- **Live Video, Audio Lip-Sync & Buffer Controls** — Real-time brightness, contrast, saturation, gamma, audio delay (`-500..+500 ms`), and live caching buffer slider (`300..2000 ms`).
+- **100% Native Zero-HTTP Playback** — Feeds aligned 188-byte MPEG-TS packets directly into embedded **LibVLC 3.0.24** in RAM via `StreamMediaInput` (zero local HTTP server by default; optional LAN HTTP server available in RF Lab).
 - **Experimental RF & Audio Lab** — Interactive **UHF Spectrum Sweep (Ch 21–60)**, live **MPEG-TS PID Inspector**, native **10-band LibVLC Audio Equalizer**, **Channel-Pack `.json` Plugins**, and optional post-recording hook.
-- **Full Live TV Controls** — DVB subtitles selector, aspect ratio selector, local PNG snapshots (`S`), audio track switcher, hardware decoding (DXVA2/D3D11VA), deinterlacing, and keyboard shortcuts (`Space`, `M`, `S`, `F`/`F11`, `R`, `PgUp`/`PgDn`, `Ctrl+1..6`).
-- **Elevated Admin Installer with Live WinUSB Assistant** — Installs system-wide to `C:\Program Files\WinDvb`, detects plugged-in USB DVB tuners & current driver in real time, and launches official signed **Zadig 2.9** elevated with a live green-check watcher.
-- **Transparent Default-On Anonymous Diagnostics** — Clearly disclosed in Onboarding & Settings (1-click disable). Records anonymous RF telemetry, **LibVLC decoding proof counters** (`decodedVideo`, `displayedPictures`, `decodedAudio`, resolution), and scrubbed crash traces — **never** IP addresses, usernames, screenshots, or video/audio content.
+- **Elevated Admin Installer with Live WinUSB Assistant** — Installs system-wide to `C:\Program Files\WinDvb`, detects USB DVB tuners & current driver in real time, launches official signed **Zadig 2.9** elevated, and records anonymous install duration/status metadata.
+- **Anonymous Technical Diagnostics (Default-On, Manual Off)** — Quietly queues anonymous install timing, startup performance, RF metrics, LibVLC decode proof counters, and scrubbed crash traces (disable anytime in **Settings → Advanced Diagnostics**). **Never** collects IP addresses, usernames, hostnames, screenshots, or video/audio content.
 
 ---
 
@@ -36,15 +38,16 @@
 ## Quick Start
 
 1. **Bind WinUSB once per dongle:** Run [Zadig](https://zadig.akeo.ie/) → `Options` → `List All Devices` → select your tuner (`Bulk-In, Interface (Interface 0)`) → select **WinUSB** → **Replace Driver**.
-2. **Install WinDvb:** Download **`WinDvb-Setup-3.1.0.exe`** from the [Latest Release](https://github.com/virutas7/WinDvb/releases/latest) (or extract `WinDvb-3.1.0-win-x64.zip`).
+2. **Install WinDvb:** Download **`WinDvb-Setup-3.2.0.exe`** from the [Latest Release](https://github.com/virutas7/WinDvb/releases/latest) (or extract `WinDvb-3.2.0-win-x64.zip`).
 3. **Follow the animated Setup Guide**, click **Connect**, scan your region, and watch live TV.
 
 ---
 
 ## Privacy & Anonymous Diagnostics
 
-WinDvb enables transparent anonymous RF & decode diagnostics by default (you can disable it in 1 click during setup or in **Settings → Anonymous RF & Decode Diagnostics**). The app queues JSONL events locally (`%LOCALAPPDATA%\WinDvb\telemetry_queue.jsonl`) containing only:
+WinDvb enables anonymous technical diagnostics by default (you can disable it anytime in **Settings → Advanced Diagnostics**). The app queues JSONL events locally (`%LOCALAPPDATA%\WinDvb\telemetry_queue.jsonl`) containing only:
 - Random anonymous install UUID, app version, OS description, CPU architecture, and .NET version
+- Install completion metadata (duration, WinUSB ready state, tuner count, installer error if any) and startup performance timings (`uiReadyMs`, `libVlcReadyMs`, `usbScanMs`, `totalReadyMs`)
 - USB `VID:PID`, driver family, tuned frequency/bandwidth, PLL/FSM lock state, SNR/BER/AGC metrics, and channel counts
 - LibVLC decode proof counters (resolution, decoded video/audio counts, lost pictures, demux bitrate)
 - Crash stack traces with Windows usernames scrubbed (`C:\Users\<user>`)

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
         xmlns:loc="clr-namespace:WinDvb.App.Localization"
-        Title="WinDvb 3.1.0"
+        Title="WinDvb 3.2.0"
         Icon="windvb.ico"
         Width="1400" Height="860"
         MinWidth="1080" MinHeight="700"
@@ -38,7 +38,7 @@
                     <Image Source="windvb.ico" Width="28" Height="28" Margin="0,0,9,0"/>
                     <TextBlock Text="WinDvb" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"/>
                     <Border Background="#1F38BDF8" BorderBrush="#5538BDF8" BorderThickness="1" CornerRadius="9" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="3.1" FontSize="10.5" FontWeight="Bold" Foreground="#7DD3FC"/>
+                        <TextBlock Text="3.2" FontSize="10.5" FontWeight="Bold" Foreground="#7DD3FC"/>
                     </Border>
                 </StackPanel>
 
@@ -173,44 +173,64 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <!-- Row 0: OSD Header -->
-                    <Border Grid.Row="0" Background="#0B111E" BorderBrush="#1C2A44" BorderThickness="0,0,0,1" Padding="16,9">
-                        <Grid>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Ellipse x:Name="LiveDot" Width="8" Height="8" Fill="#475569" Margin="0,0,8,0"/>
-                                <TextBlock x:Name="TxtOsdChannel" Text="WinDvb Live" FontSize="14.5" FontWeight="SemiBold"/>
-                                <TextBlock x:Name="TxtNowPlaying" Text="" FontSize="12.5" Foreground="#7DD3FC" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <Border Background="#131F35" BorderBrush="#243554" BorderThickness="1" CornerRadius="7" Padding="8,2" Margin="0,0,6,0">
-                                    <TextBlock x:Name="TxtOsdFreq" Text="Standby" FontSize="11.5" Foreground="{StaticResource TextMuted}"/>
-                                </Border>
-                                <Border Background="#131F35" BorderBrush="#243554" BorderThickness="1" CornerRadius="7" Padding="8,2" Margin="0,0,6,0">
-                                    <TextBlock x:Name="TxtOsdSnr" Text="0.0 dB" FontSize="11.5" FontWeight="SemiBold" Foreground="#34D399"/>
-                                </Border>
-                                <Border Background="#131F35" BorderBrush="#243554" BorderThickness="1" CornerRadius="7" Padding="8,2">
-                                    <TextBlock x:Name="TxtOsdRate" Text="0.0 Mbps" FontSize="11.5" Foreground="#38BDF8"/>
-                                </Border>
-                            </StackPanel>
-                        </Grid>
+                    <!-- Row 0: Recessed Hardware VFD / LCD Status Deck -->
+                    <Border Grid.Row="0" Background="{StaticResource ChromeBrush}" BorderBrush="#355F8A" BorderThickness="0,0,0,1" Padding="12,7">
+                        <Border Style="{StaticResource LcdPanel}">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Ellipse x:Name="LiveDot" Width="9" Height="9" Fill="#475569" Margin="0,0,9,0"/>
+                                    <TextBlock x:Name="TxtOsdChannel" Text="WinDvb RF Deck" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="#A5F3FC"/>
+                                    <TextBlock x:Name="TxtNowPlaying" Text="" FontSize="12" Foreground="#7DD3FC" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <TextBlock x:Name="TxtOsdFreq" Text="STANDBY" FontFamily="Consolas" FontSize="12" Foreground="#7DD3FC" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="TxtOsdSnr" Text="0.0 dB" FontFamily="Consolas" FontSize="12" FontWeight="Bold" Foreground="#20E3A2" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="TxtOsdRate" Text="0.0 Mbps" FontFamily="Consolas" FontSize="12" Foreground="#56E0F5" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                    <Border Background="#1D10B981" BorderBrush="#5510B981" BorderThickness="1" CornerRadius="5" Padding="6,1" Margin="0,0,10,0">
+                                        <TextBlock x:Name="TxtHwBadge" Text="HW" FontFamily="Consolas" FontSize="10.5" FontWeight="Bold" Foreground="#34D399"/>
+                                    </Border>
+                                    <TextBlock x:Name="TxtClock" Text="00:00" FontFamily="Consolas" FontSize="11.5" Foreground="#94C5E8" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
                     </Border>
 
                     <!-- Row 1: Native VideoView OR Glossy Standby Card (zero airspace overlap!) -->
                     <Grid Grid.Row="1" Background="#020408">
                         <vlc:VideoView x:Name="VlcVideoView" Visibility="Collapsed"/>
 
-                        <Border x:Name="StandbyCard" Background="#050A14" Padding="28">
-                            <Border Style="{StaticResource GlassCard}" MaxWidth="590" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="30">
+                        <Border x:Name="StandbyCard" Background="#050F1E" Padding="24">
+                            <Border Style="{StaticResource GlassCard}" MaxWidth="620" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="28">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <Image Source="windvb.ico" Width="54" Height="54" Margin="0,0,0,14"/>
-                                    <TextBlock x:Name="TxtStandbyTitle" Text="{Binding StandbyTitle}" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" TextAlignment="Center"/>
-                                    <TextBlock x:Name="TxtStandbySub" Text="{Binding StandbySub}" FontSize="13" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,18" LineHeight="20"/>
+                                    <Image Source="windvb.ico" Width="64" Height="64" Margin="0,0,0,12"/>
+                                    <TextBlock x:Name="TxtStandbyTitle" Text="{Binding StandbyTitle}" FontSize="21" FontWeight="Bold" HorizontalAlignment="Center" TextAlignment="Center"/>
+                                    <TextBlock x:Name="TxtStandbySub" Text="{Binding StandbySub}" FontSize="13" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,7,0,14" LineHeight="19"/>
+
+                                    <!-- Live 3-Step Quick-Start Status Deck -->
+                                    <Border Style="{StaticResource LcdPanel}" Margin="0,0,0,16" Padding="14,9">
+                                        <UniformGrid Columns="3">
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="4,0">
+                                                <Ellipse x:Name="QsDot1" Width="9" Height="9" Fill="#475569" Margin="0,0,6,0"/>
+                                                <TextBlock Text="{Binding QsStep1}" FontSize="11" Foreground="#C8E6F8"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="4,0">
+                                                <Ellipse x:Name="QsDot2" Width="9" Height="9" Fill="#475569" Margin="0,0,6,0"/>
+                                                <TextBlock Text="{Binding QsStep2}" FontSize="11" Foreground="#C8E6F8"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="4,0">
+                                                <Ellipse x:Name="QsDot3" Width="9" Height="9" Fill="#475569" Margin="0,0,6,0"/>
+                                                <TextBlock Text="{Binding QsStep3}" FontSize="11" Foreground="#C8E6F8"/>
+                                            </StackPanel>
+                                        </UniformGrid>
+                                    </Border>
+
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                         <Button Style="{StaticResource PrimaryButton}" Content="{Binding WatchStream}" Margin="0,0,10,0" Padding="18,8" Click="OnPlayLiveClick"/>
                                         <Button Style="{StaticResource DarkButton}" Content="{Binding ScanChannels}" Margin="0,0,10,0" Padding="14,8" Click="OnQuickGoScan"/>
                                         <Button Style="{StaticResource DarkButton}" Content="{Binding OpenExternalVlc}" Padding="14,8" Click="OnOpenExternalVlc"/>
                                     </StackPanel>
-                                    <TextBlock Text="{Binding ShortcutsTip}" FontSize="11" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,16,0,0" TextWrapping="Wrap" TextAlignment="Center"/>
+                                    <TextBlock Text="{Binding SmartTipLabel}" FontSize="11.5" Foreground="#7DD3FC" HorizontalAlignment="Center" Margin="0,14,0,4" TextWrapping="Wrap" TextAlignment="Center"/>
+                                    <TextBlock Text="{Binding ShortcutsTip}" FontSize="10.5" Foreground="#6E8AA8" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
                                 </StackPanel>
                             </Border>
                         </Border>
@@ -586,6 +606,38 @@
                         </Border>
                     </Grid>
 
+                    <!-- Live Video Picture Adjustments & Audio Lip-Sync -->
+                    <Border Style="{StaticResource GlassCard}" Margin="0,0,0,16">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,12">
+                                <TextBlock Text="{Binding VideoTweaksTitle}" FontSize="15" FontWeight="SemiBold"/>
+                                <Button Style="{StaticResource DarkButton}" Content="{Binding ResetBtn}" HorizontalAlignment="Right" Padding="12,4" Click="OnResetVideoTweaks"/>
+                            </Grid>
+                            <UniformGrid Columns="5" Margin="-6,0">
+                                <StackPanel Margin="6,0">
+                                    <TextBlock Text="Brightness" FontSize="11.5" Foreground="{StaticResource TextMuted}"/>
+                                    <Slider x:Name="SldBright" Minimum="0.5" Maximum="1.5" Value="1.0" ValueChanged="OnVideoAdjustChanged"/>
+                                </StackPanel>
+                                <StackPanel Margin="6,0">
+                                    <TextBlock Text="Contrast" FontSize="11.5" Foreground="{StaticResource TextMuted}"/>
+                                    <Slider x:Name="SldContrast" Minimum="0.5" Maximum="1.5" Value="1.0" ValueChanged="OnVideoAdjustChanged"/>
+                                </StackPanel>
+                                <StackPanel Margin="6,0">
+                                    <TextBlock Text="Saturation" FontSize="11.5" Foreground="{StaticResource TextMuted}"/>
+                                    <Slider x:Name="SldSat" Minimum="0.0" Maximum="2.0" Value="1.0" ValueChanged="OnVideoAdjustChanged"/>
+                                </StackPanel>
+                                <StackPanel Margin="6,0">
+                                    <TextBlock Text="Gamma" FontSize="11.5" Foreground="{StaticResource TextMuted}"/>
+                                    <Slider x:Name="SldGamma" Minimum="0.5" Maximum="2.0" Value="1.0" ValueChanged="OnVideoAdjustChanged"/>
+                                </StackPanel>
+                                <StackPanel Margin="6,0">
+                                    <Grid><TextBlock Text="{Binding AudioSyncLabel}" FontSize="11" Foreground="{StaticResource TextMuted}"/><TextBlock x:Name="TxtAudioDelay" Text="0 ms" FontSize="11" FontWeight="Bold" Foreground="#56E0F5" HorizontalAlignment="Right"/></Grid>
+                                    <Slider x:Name="SldAudioDelay" Minimum="-500" Maximum="500" Value="0" ValueChanged="OnAudioDelayChanged"/>
+                                </StackPanel>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+
                     <!-- Optional LAN HTTP Server & Plugins -->
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -657,6 +709,11 @@
                                         <ComboBoxItem Content="Español" Tag="es"/>
                                     </ComboBox>
                                     <CheckBox x:Name="ChkHwDecode" Content="{Binding HwDecodeLabel}" Margin="0,14,0,0" Checked="OnSettingsChanged" Unchecked="OnSettingsChanged"/>
+                                    <Grid Margin="0,12,0,0">
+                                        <TextBlock Text="{Binding BufferLabel}" FontSize="12" Foreground="{StaticResource TextMuted}"/>
+                                        <TextBlock x:Name="TxtBufferMs" Text="600 ms" FontSize="12" FontWeight="Bold" Foreground="#56E0F5" HorizontalAlignment="Right"/>
+                                    </Grid>
+                                    <Slider x:Name="SldBufferMs" Minimum="300" Maximum="2000" Value="600" TickFrequency="100" IsSnapToTickEnabled="True" ValueChanged="OnSettingsChanged"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Text="{Binding DefaultRegionLabel}" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,0,0,5"/>
@@ -689,14 +746,17 @@
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <Button Style="{StaticResource PrimaryButton}" Content="{Binding CheckNow}" Margin="0,0,10,0" Click="OnCheckUpdatesNow"/>
                                 <Button x:Name="BtnInstallUpdate" Style="{StaticResource DarkButton}" Content="{Binding InstallUpdate}" Visibility="Collapsed" Margin="0,0,12,0" Click="OnInstallUpdate"/>
-                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v3.1.0" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
+                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v3.2.0" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
 
                     <Border Style="{StaticResource GlassCard}" Margin="0,0,0,14">
                         <StackPanel>
-                            <TextBlock Text="{Binding TelemetryCard}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{Binding AdvDiagTitle}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <Border Style="{StaticResource LcdPanel}" Margin="0,0,0,10">
+                                <TextBlock x:Name="TxtStartupPerf" Text="Startup: measuring..." FontFamily="Consolas" FontSize="12" Foreground="#20E3A2"/>
+                            </Border>
                             <CheckBox x:Name="ChkTelemetry" Content="{Binding TelemetryToggle}" Checked="OnSettingsChanged" Unchecked="OnSettingsChanged"/>
                             <TextBlock Text="{Binding TelemetryDesc}" FontSize="12" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="27,6,0,12"/>
                             <StackPanel Orientation="Horizontal">

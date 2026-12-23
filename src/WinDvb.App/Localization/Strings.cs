@@ -157,6 +157,18 @@ public sealed class Strings : INotifyPropertyChanged
     public string OpenPlugins => IsEs ? "Abrir carpeta plugins" : "Open Plugins Folder";
     public string PostRecLabel => IsEs ? "Script opcional al terminar grabación .TS (usa {file}):" : "Optional script run after .TS recording stops (use {file}):";
     public string Browse => IsEs ? "Examinar..." : "Browse...";
+    public string VideoTweaksTitle => IsEs ? "Ajustes de Imagen en Vivo (LibVLC)" : "Live Video Picture Controls (LibVLC)";
+    public string ResetBtn => IsEs ? "Restablecer" : "Reset";
+    public string AudioSyncLabel => IsEs ? "Sincronía Audio (Lip-Sync):" : "Audio Lip-Sync Delay:";
+    public string BufferLabel => IsEs ? "Búfer en vivo (ms)" : "Live buffer (ms)";
+    public string AdvDiagTitle => IsEs ? "Diagnóstico Avanzado y Rendimiento" : "Advanced Diagnostics & Telemetry";
+    public string QuickStartTitle => IsEs ? "Estado de inicio rápido" : "Quick-Start Status";
+    public string QsStep1 => IsEs ? "1. Receptor USB WinUSB" : "1. USB WinUSB Tuner";
+    public string QsStep2 => IsEs ? "2. Escanear canales" : "2. Scan Channels";
+    public string QsStep3 => IsEs ? "3. Reproducir TV" : "3. Watch Live TV";
+    public string SmartTipLabel => IsEs
+        ? "Consejo: Explora RF Lab para barrer el espectro UHF, ajustar el ecualizador de 10 bandas o calibrar color y sincronía."
+        : "Tip: Open RF Lab to sweep the UHF spectrum, tweak the 10-band EQ, or calibrate picture & lip-sync.";
     public string OpenTelemetryLog => IsEs ? "Ver cola local" : "Open Local Queue";
     public string PendingEventsLabel => IsEs ? "Eventos en cola offline:" : "Queued offline events:";
 

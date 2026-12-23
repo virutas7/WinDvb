@@ -28,7 +28,7 @@ public sealed partial class TelemetryService : IDisposable
     [GeneratedRegex(@"[A-Za-z]:\\Users\\[^\\/\r\n""]+", RegexOptions.IgnoreCase)]
     private static partial Regex WinUserPathRegex();
 
-    public TelemetryService(AppSettings settings, string appVersion = "3.1.0")
+    public TelemetryService(AppSettings settings, string appVersion = "3.2.0")
     {
         _settings = settings;
         _appVersion = appVersion;
@@ -126,6 +126,61 @@ public sealed partial class TelemetryService : IDisposable
             channelsFound,
             durationMs
         });
+    }
+
+    public void RecordInstallReport(
+        string installedAtUtc, string installerVersion, long installDurationMs,
+        bool winUsbReady, int tunersDetected, bool success, string? error = null)
+    {
+        Enqueue("install_complete", new
+        {
+            installedAtUtc,
+            installerVersion,
+            installDurationMs,
+            winUsbReady,
+            tunersDetected,
+            success,
+            error = error != null ? Sanitize(error) : null
+        });
+    }
+
+    public void RecordStartupPerf(long uiReadyMs, long libVlcReadyMs, long usbScanMs, long totalReadyMs, bool hwDecoding)
+    {
+        Enqueue("startup_perf", new
+        {
+            uiReadyMs,
+            libVlcReadyMs,
+            usbScanMs,
+            totalReadyMs,
+            hwDecoding
+        });
+    }
+
+    public void CheckAndIngestPendingInstallMeta()
+    {
+        if (!_settings.TelemetryEnabled) return;
+        try
+        {
+            string metaPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "WinDvb", "install_meta.json");
+            if (!File.Exists(metaPath)) return;
+
+            string json = File.ReadAllText(metaPath);
+            using var doc = JsonDocument.Parse(json);
+            var r = doc.RootElement;
+            RecordInstallReport(
+                r.TryGetProperty("installedAtUtc", out var a) ? (a.GetString() ?? "") : DateTimeOffset.UtcNow.ToString("O"),
+                r.TryGetProperty("installerVersion", out var v) ? (v.GetString() ?? "") : "",
+                r.TryGetProperty("installDurationMs", out var d) ? d.GetInt64() : 0,
+                r.TryGetProperty("winUsbReady", out var w) && w.GetBoolean(),
+                r.TryGetProperty("tunersDetected", out var t) ? t.GetInt32() : 0,
+                !r.TryGetProperty("success", out var s) || s.GetBoolean(),
+                r.TryGetProperty("error", out var e) ? e.GetString() : null);
+
+            File.Delete(metaPath);
+        }
+        catch { }
     }
 
     public void RecordPlaybackProof(

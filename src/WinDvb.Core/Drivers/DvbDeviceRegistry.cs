@@ -86,6 +86,19 @@ public static class DvbDeviceRegistry
         var found = new List<WinUsbDeviceInfo>();
         foreach (var path in WinUsbDevice.EnumerateAllWinUsbPaths())
         {
+            // Fast pre-filter by VID/PID in device interface path before opening handle (< 15 ms scan)
+            string upper = path.ToUpperInvariant();
+            KnownUsbId? preMatch = null;
+            foreach (var k in KnownDevices)
+            {
+                if (upper.Contains($"VID_{k.Vid:X4}") && upper.Contains($"PID_{k.Pid:X4}"))
+                {
+                    preMatch = k;
+                    break;
+                }
+            }
+            if (preMatch == null) continue;
+
             using var dev = WinUsbDevice.TryOpen(path);
             if (dev == null) continue;
             var match = Array.Find(KnownDevices, k => k.Vid == dev.VendorId && k.Pid == dev.ProductId);

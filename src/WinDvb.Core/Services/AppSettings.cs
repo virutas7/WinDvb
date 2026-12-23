@@ -23,6 +23,12 @@ public sealed class AppSettings
     public int EqPresetIndex { get; set; }
     public string AspectRatio { get; set; } = "Default";
     public string PostRecordScriptPath { get; set; } = "";
+    public float Brightness { get; set; } = 1.0f;
+    public float Contrast { get; set; } = 1.0f;
+    public float Saturation { get; set; } = 1.0f;
+    public float Gamma { get; set; } = 1.0f;
+    public int AudioDelayMs { get; set; }
+    public int BufferMs { get; set; } = 600;
 
     /// <summary>
     /// Transparent anonymous RF, decoding proof, and crash diagnostics.

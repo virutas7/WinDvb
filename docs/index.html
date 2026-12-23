@@ -3,66 +3,223 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>WinDvb 3.0 — Native WPF Digital TV Player &amp; WinUSB Suite for Windows</title>
-<meta name="description" content="Watch and record live DVB-T/T2/C TV natively on Windows 10/11 with embedded LibVLC (H.264, MPEG-2 & Dolby E-AC-3) and direct WinUSB drivers including RTL-SDR Blog V4.">
+<title>WinDvb 3.2 — Frutiger Aero Native Digital TV Player &amp; WinUSB Suite</title>
+<meta name="description" content="Watch and record live DVB-T/T2/C TV natively on Windows 10/11 with embedded LibVLC, GPU hardware decoding, VFD LCD deck UI, and direct WinUSB drivers including RTL-SDR Blog V4.">
+<link rel="icon" type="image/png" href="icon.png">
 <style>
   :root {
-    --bg: #050912; --surface: #0d1526; --surface-2: #142038;
-    --border: rgba(148,163,184,0.16); --text: #f8fafc; --muted: #94a3b8;
-    --accent: #38bdf8; --ok: #10b981;
+    --sky-1: #0b2a4a;
+    --sky-2: #061426;
+    --glass: rgba(18, 46, 78, 0.72);
+    --glass-border: rgba(138, 214, 255, 0.42);
+    --lcd-bg: linear-gradient(180deg, #02080e 0%, #051822 55%, #072630 100%);
+    --aqua: #56e0f5;
+    --emerald: #20e3a2;
+    --text: #f4f9ff;
+    --muted: #a6c4e0;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { scroll-behavior: smooth; }
   body {
-    background: radial-gradient(900px 520px at 50% -10%, rgba(14,165,233,0.2), transparent 65%),
-                radial-gradient(700px 420px at 85% 25%, rgba(37,99,235,0.14), transparent 60%), var(--bg);
+    min-height: 100vh;
     color: var(--text);
-    font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
-    line-height: 1.6;
+    font-family: 'Segoe UI', Tahoma, 'Trebuchet MS', sans-serif;
+    line-height: 1.55;
+    background:
+      radial-gradient(950px 520px at 18% -8%, rgba(56, 189, 248, 0.40), transparent 62%),
+      radial-gradient(850px 480px at 85% 4%, rgba(32, 227, 162, 0.22), transparent 60%),
+      radial-gradient(700px 460px at 50% 100%, rgba(2, 115, 184, 0.28), transparent 65%),
+      linear-gradient(180deg, #0d3157 0%, #081e36 38%, #061426 100%);
+    overflow-x: hidden;
   }
-  a { color: var(--accent); text-decoration: none; }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
-  nav { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; border-bottom: 1px solid rgba(255,255,255,0.07); }
-  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: #fff; }
-  .logo-dot { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg,#38bdf8,#1d4ed8); display: grid; place-items: center; font-size: 13px; box-shadow: 0 4px 16px rgba(56,189,248,0.4); }
-  .nav-right { display: flex; align-items: center; gap: 20px; }
-  .nav-links { display: flex; gap: 20px; font-size: 14px; }
-  .nav-links a { color: var(--muted); } .nav-links a:hover { color: #fff; }
-  .lang-toggle { display: flex; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-  .lang-toggle button { border: none; background: transparent; color: var(--muted); padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
-  .lang-toggle button.active { background: rgba(56,189,248,0.2); color: var(--accent); }
-  .hero { text-align: center; padding: 68px 0 40px; }
-  .pill { display: inline-flex; padding: 6px 14px; border-radius: 99px; font-size: 12.5px; font-weight: 600; background: rgba(56,189,248,0.12); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.3); margin-bottom: 20px; }
-  h1 { font-size: clamp(36px,5.2vw,58px); font-weight: 800; letter-spacing: -1.4px; line-height: 1.08; max-width: 860px; margin: 0 auto 18px; background: linear-gradient(180deg,#fff 35%,#94a3b8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-  .lead { font-size: 17.5px; color: var(--muted); max-width: 700px; margin: 0 auto 30px; }
-  .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 13px 24px; border-radius: 12px; font-weight: 600; font-size: 15px; transition: transform .15s, filter .15s; }
-  .btn:hover { transform: translateY(-1px); filter: brightness(1.08); }
-  .btn-primary { background: linear-gradient(180deg,#38bdf8,#0284c7 48%,#1d4ed8); color: #fff; box-shadow: 0 12px 32px rgba(37,99,235,0.4); }
-  .btn-secondary { background: var(--surface); color: #e2e8f0; border: 1px solid var(--border); }
-  .meta { margin-top: 16px; font-size: 12.5px; color: var(--muted); }
-  section { padding: 54px 0; }
-  h2 { font-size: 28px; font-weight: 700; text-align: center; margin-bottom: 10px; }
-  .sec-sub { text-align: center; color: var(--muted); max-width: 650px; margin: 0 auto 32px; font-size: 15px; }
-  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(295px,1fr)); gap: 16px; }
-  .card { background: linear-gradient(180deg,#142038,#0c1425); border: 1px solid rgba(59,91,140,0.4); border-radius: 14px; padding: 22px; }
-  .card h3 { font-size: 16px; margin-bottom: 7px; } .card p { font-size: 13.5px; color: var(--muted); }
-  .kicker { font-size: 11px; font-weight: 700; color: var(--accent); margin-bottom: 8px; display: inline-block; letter-spacing: .4px; }
-  table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; font-size: 13.5px; }
-  th, td { padding: 13px 16px; text-align: left; border-bottom: 1px solid var(--border); }
-  th { background: var(--surface-2); color: #cbd5e1; } td { color: var(--muted); } td strong { color: #f8fafc; }
-  footer { border-top: 1px solid var(--border); padding: 34px 0 50px; text-align: center; color: var(--muted); font-size: 13px; margin-top: 24px; }
+  /* Subtle retro grid/scanline sheen */
+  body::before {
+    content: "";
+    position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background-image:
+      linear-gradient(rgba(138, 230, 255, 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(138, 230, 255, 0.03) 1px, transparent 1px);
+    background-size: 36px 36px;
+  }
+  a { color: #7ee8fa; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 22px; position: relative; z-index: 1; }
+
+  /* Glossy Windows 7 / Frutiger Aero Top Chrome Bar */
+  nav {
+    margin-top: 16px;
+    padding: 10px 18px;
+    display: flex; align-items: center; justify-content: space-between;
+    border-radius: 14px;
+    border: 1px solid rgba(138, 220, 255, 0.48);
+    background: linear-gradient(180deg, rgba(58, 108, 156, 0.85) 0%, rgba(22, 52, 84, 0.88) 48%, rgba(11, 29, 50, 0.92) 51%, rgba(8, 23, 40, 0.95) 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 10px 26px rgba(0,0,0,0.45);
+    backdrop-filter: blur(8px);
+  }
+  .logo { display: flex; align-items: center; gap: 11px; font-weight: 700; font-size: 19px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,0.7); }
+  .logo img { width: 34px; height: 34px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.5); }
+  .nav-right { display: flex; align-items: center; gap: 18px; }
+  .nav-links { display: flex; gap: 16px; font-size: 13.5px; font-weight: 600; }
+  .nav-links a { color: #d5e8fa; text-decoration: none; text-shadow: 0 1px 2px rgba(0,0,0,0.6); }
+  .nav-links a:hover { color: #8ae6ff; }
+  .lang-toggle {
+    display: flex; border-radius: 8px; overflow: hidden;
+    border: 1px solid rgba(125, 198, 240, 0.5);
+    background: linear-gradient(180deg, #1b3857, #0c1f33);
+    box-shadow: inset 0 1px 2px rgba(0,0,0,0.5);
+  }
+  .lang-toggle button {
+    border: none; background: transparent; color: #a8c7e3;
+    padding: 5px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+  }
+  .lang-toggle button.active {
+    background: linear-gradient(180deg, #8ae6ff 0%, #25b2ec 48%, #0273b8 51%, #065a99 100%);
+    color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.45);
+  }
+
+  /* Hero Showcase Window */
+  .hero-shell {
+    margin-top: 32px;
+    padding: 44px 30px 38px;
+    border-radius: 18px;
+    border: 1px solid rgba(138, 220, 255, 0.48);
+    background: linear-gradient(180deg, rgba(31, 74, 118, 0.62) 0%, rgba(14, 34, 58, 0.72) 45%, rgba(8, 22, 38, 0.85) 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.42), 0 18px 46px rgba(0,0,0,0.5);
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+  }
+  .hero-shell::after {
+    content: "";
+    position: absolute; top: 0; left: -10%; right: -10%; height: 42%;
+    background: linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.02) 100%);
+    border-radius: 0 0 50% 50%;
+    pointer-events: none;
+  }
+  .hero-icon-wrap {
+    width: 116px; height: 116px; margin: 0 auto 18px; padding: 10px;
+    border-radius: 24px;
+    border: 1px solid rgba(162, 232, 255, 0.65);
+    background: linear-gradient(180deg, #3a75a6 0%, #102a46 100%);
+    box-shadow: inset 0 2px 0 rgba(255,255,255,0.5), 0 12px 28px rgba(0,0,0,0.55);
+    position: relative; z-index: 1;
+  }
+  .hero-icon-wrap img { width: 100%; height: 100%; display: block; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 5px 15px; border-radius: 99px;
+    font-size: 12px; font-weight: 700; color: #b5f4ff;
+    background: linear-gradient(180deg, rgba(56, 189, 248, 0.34), rgba(2, 115, 184, 0.38));
+    border: 1px solid rgba(126, 232, 250, 0.65);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 4px 12px rgba(0,0,0,0.3);
+    margin-bottom: 16px;
+  }
+  .led-dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #d4ffef 0%, #20e3a2 48%, #077d56 100%);
+    box-shadow: 0 0 8px rgba(32, 227, 162, 0.9);
+  }
+  h1 {
+    font-size: clamp(32px, 4.8vw, 52px); font-weight: 800; line-height: 1.08;
+    max-width: 840px; margin: 0 auto 14px;
+    color: #fff; text-shadow: 0 3px 12px rgba(0,0,0,0.55);
+  }
+  .lead {
+    font-size: 16.5px; color: #c7dff5; max-width: 720px; margin: 0 auto 24px;
+  }
+
+  /* Glossy Aqua & Brushed Metal Buttons */
+  .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; position: relative; z-index: 1; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 12px 24px; border-radius: 10px;
+    font-weight: 700; font-size: 14.5px; text-decoration: none !important;
+    transition: transform .14s ease, filter .14s ease;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.55);
+  }
+  .btn:hover { transform: translateY(-2px); filter: brightness(1.08); }
+  .btn-aqua {
+    color: #fff;
+    border: 1px solid #c9f7ff;
+    background: linear-gradient(180deg, #8ae6ff 0%, #25b2ec 47%, #0273b8 50%, #065a99 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.65), 0 8px 22px rgba(2, 132, 199, 0.55);
+  }
+  .btn-metal {
+    color: #eef6ff;
+    border: 1px solid #75a3cc;
+    background: linear-gradient(180deg, #3c6287 0%, #213c5c 47%, #12263d 50%, #0d1d30 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.3), 0 6px 16px rgba(0,0,0,0.35);
+  }
+
+  /* Mock VFD/LCD Instrument Strip */
+  .vfd-strip {
+    margin: 26px auto 0; max-width: 780px;
+    padding: 11px 16px; border-radius: 10px;
+    background: var(--lcd-bg);
+    border: 1.5px solid #2d6a87;
+    box-shadow: inset 0 2px 10px rgba(0,0,0,0.85), 0 1px 0 rgba(255,255,255,0.18);
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+    font-family: 'Consolas', 'Courier New', monospace; font-size: 12.5px; color: #56e0f5;
+  }
+  .vfd-strip span b { color: #20e3a2; }
+  .meta { margin-top: 14px; font-size: 12.5px; color: #9fc0de; }
+
+  section { padding: 48px 0 12px; }
+  h2 { font-size: 27px; font-weight: 700; text-align: center; margin-bottom: 8px; text-shadow: 0 2px 6px rgba(0,0,0,0.45); }
+  .sec-sub { text-align: center; color: var(--muted); max-width: 680px; margin: 0 auto 26px; font-size: 14.5px; }
+
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(295px, 1fr)); gap: 16px; }
+  .card {
+    border-radius: 13px; padding: 20px;
+    border: 1px solid var(--glass-border);
+    background: linear-gradient(180deg, rgba(31, 61, 95, 0.85) 0%, rgba(16, 36, 59, 0.88) 42%, rgba(10, 24, 41, 0.94) 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 10px 24px rgba(0,0,0,0.38);
+  }
+  .card h3 { font-size: 16px; margin-bottom: 6px; color: #f2f9ff; }
+  .card p { font-size: 13.5px; color: #b5cfe6; }
+  .kicker {
+    display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.5px;
+    padding: 2px 9px; border-radius: 99px; margin-bottom: 9px;
+    color: #9bf0ff; border: 1px solid rgba(112, 215, 250, 0.45);
+    background: rgba(2, 115, 184, 0.35);
+  }
+
+  table {
+    width: 100%; border-collapse: separate; border-spacing: 0;
+    border-radius: 13px; overflow: hidden; font-size: 13.5px;
+    border: 1px solid var(--glass-border);
+    background: rgba(10, 25, 43, 0.9);
+    box-shadow: 0 10px 26px rgba(0,0,0,0.4);
+  }
+  th, td { padding: 12px 16px; text-align: left; border-bottom: 1px solid rgba(110, 158, 200, 0.22); }
+  tr:last-child td { border-bottom: none; }
+  th {
+    background: linear-gradient(180deg, #2b4e73 0%, #152f4c 52%, #0d2138 100%);
+    color: #eaf5ff; font-weight: 700; text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+  }
+  td { color: #b7d1e8; }
+  td strong { color: #fff; }
+
+  footer {
+    margin-top: 48px; padding: 26px 0 42px; text-align: center;
+    border-top: 1px solid rgba(125, 185, 235, 0.25);
+    color: #95b5d4; font-size: 13px;
+  }
+  @media (max-width: 720px) {
+    .nav-links { display: none; }
+    .hero-shell { padding: 30px 18px; }
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
   <nav>
-    <div class="logo"><div class="logo-dot">▶</div>WinDvb</div>
+    <div class="logo"><img src="icon.png" alt="WinDvb RF Icon"><span>WinDvb</span></div>
     <div class="nav-right">
       <div class="nav-links">
         <a href="#features" data-i18n="navFeat">Features</a>
         <a href="#hardware" data-i18n="navHw">Hardware</a>
-        <a href="#privacy" data-i18n="navPriv">Privacy</a>
+        <a href="#privacy" data-i18n="navPriv">Diagnostics</a>
         <a href="#install" data-i18n="navInst">Install</a>
         <a href="https://github.com/virutas7/WinDvb">GitHub</a>
       </div>
@@ -73,30 +230,37 @@
     </div>
   </nav>
 
-  <div class="hero">
-    <div class="pill" data-i18n="pill">v3.1.0 · 100% Native WPF + Embedded LibVLC · Open Source WinUSB</div>
-    <h1 data-i18n="h1">Real Native Digital TV on Windows — No Browser Wrapper</h1>
+  <div class="hero-shell">
+    <div class="hero-icon-wrap"><img src="icon.png" alt="WinDvb Antenna Oscilloscope Icon"></div>
+    <div class="pill"><span class="led-dot"></span><span data-i18n="pill">v3.2.0 Frutiger Aero · Native WPF + LibVLC · WinUSB</span></div>
+    <h1 data-i18n="h1">Real Digital TV &amp; RF Hardware Control on Windows</h1>
     <p class="lead" data-i18n="lead">
-      WinDvb 3.0 replaces WebView2 with a glossy native WPF interface and embedded LibVLC playback — decoding H.264, MPEG-2, and Dolby E-AC-3 directly over WinUSB with verified RTL-SDR Blog V4 support.
+      Instant async startup, GPU hardware decoding ON by default, a skeuomorphic VFD/LCD tuner deck, live video/lip-sync controls, and verified RTL-SDR Blog V4 DVB-T support over pure Microsoft WinUSB.
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="https://github.com/virutas7/WinDvb/releases/download/v3.1.0/WinDvb-Setup-3.1.0.exe" data-i18n="dlSetup">⬇ Download Windows Installer (.exe)</a>
-      <a class="btn btn-secondary" href="https://github.com/virutas7/WinDvb/releases/download/v3.1.0/WinDvb-3.1.0-win-x64.zip" data-i18n="dlZip">Portable Build (.zip)</a>
-      <a class="btn btn-secondary" href="https://github.com/virutas7/WinDvb" data-i18n="srcBtn">Source Code</a>
+      <a class="btn btn-aqua" href="https://github.com/virutas7/WinDvb/releases/download/v3.2.0/WinDvb-Setup-3.2.0.exe" data-i18n="dlSetup">⬇ Download Setup (.exe)</a>
+      <a class="btn btn-metal" href="https://github.com/virutas7/WinDvb/releases/download/v3.2.0/WinDvb-3.2.0-win-x64.zip" data-i18n="dlZip">Portable Build (.zip)</a>
+      <a class="btn btn-metal" href="https://github.com/virutas7/WinDvb" data-i18n="srcBtn">Source Code</a>
     </div>
-    <div class="meta">Windows 10 &amp; 11 (x64) · .NET 8 WPF + LibVLC 3.0.24 · Zero Java · Zero Admin · GPL-3.0</div>
+    <div class="vfd-strip">
+      <span>TUNER: <b>RTL-SDR BLOG V4</b></span>
+      <span>MODE: <b>ZERO-HTTP RAM TS</b></span>
+      <span>DECODE: <b>DXVA2 / D3D11VA HW</b></span>
+      <span>BIAS-T: <b>0V OFF SAFE</b></span>
+    </div>
+    <div class="meta">Windows 10 &amp; 11 (x64) · .NET 8 WPF + LibVLC 3.0.24 · Auto-Updates · GPL-3.0</div>
   </div>
 
   <section id="features">
-    <h2 data-i18n="featTitle">What's New in WinDvb 3.1.0</h2>
-    <p class="sec-sub" data-i18n="featSub">Completely redesigned from the inside out for speed, codec compatibility, and real RF reliability.</p>
+    <h2 data-i18n="featTitle">What's New in WinDvb 3.2.0</h2>
+    <p class="sec-sub" data-i18n="featSub">Built like a real piece of 2007–2012 RF broadcast gear — snappy, tactile, zero browser wrapper.</p>
     <div class="grid-3">
-      <div class="card"><span class="kicker">EMBEDDED LIBVLC</span><h3 data-i18n="f1t">Full Broadcast Codec Support</h3><p data-i18n="f1p">H.264, MPEG-2, HEVC, MP2, AAC, AC-3, and E-AC-3 Dolby Digital Plus play natively inside WinDvb with audio track selection and DXVA2/D3D11VA acceleration.</p></div>
-      <div class="card"><span class="kicker">NATIVE WPF + SETUP GUIDE</span><h3 data-i18n="f2t">Fluid Desktop UI &amp; Wizard</h3><p data-i18n="f2p">Glossy dark media-center theme with smooth transitions, keyboard shortcuts (Space, M, F, R, PgUp/PgDn), and a 5-step animated onboarding guide.</p></div>
-      <div class="card"><span class="kicker">BLOG V4 &amp; RF FIXES</span><h3 data-i18n="f3t">Rock-Solid Silicon Bring-Up</h3><p data-i18n="f3p">Fixed cold-boot EEPROM detection (28.8 MHz TCXO), R828D PLL locking, non-blocking Channel-backed streaming, EIT Now/Next titles, and Bias-T 0V OFF safety.</p></div>
-      <div class="card"><span class="kicker">WORLDWIDE SCANNER</span><h3 data-i18n="f4t">International Broadcast Plans</h3><p data-i18n="f4p">Europe UHF (Ch 21–60), UK Freeview, Germany DVB-T2, France TNT, Spain TDT, Italy DTT, Australia (7 MHz VHF+UHF), Taiwan (6 MHz), and DVB-C Cable.</p></div>
-      <div class="card"><span class="kicker">DVR LIBRARY</span><h3 data-i18n="f5t">In-App .TS Playback &amp; Record</h3><p data-i18n="f5p">Capture lossless MPEG-TS recordings to Videos\WinDvb and play or manage them right inside the built-in LibVLC player.</p></div>
-      <div class="card"><span class="kicker">AUTO-UPDATER</span><h3 data-i18n="f6t">Background Update Checks</h3><p data-i18n="f6p">Quietly checks GitHub Releases on startup and offers 1-click installer updates without interrupting live playback.</p></div>
+      <div class="card"><span class="kicker">INSTANT STARTUP</span><h3 data-i18n="f1t">Async Engine + HW Decode ON</h3><p data-i18n="f1p">LibVLC, USB VID/PID pre-filtered scanning, and equalizer presets initialize off the UI thread while DXVA2/D3D11VA hardware acceleration is enabled out of the box.</p></div>
+      <div class="card"><span class="kicker">FRUTIGER AERO UI</span><h3 data-i18n="f2t">Glossy Hardware Deck &amp; New Icon</h3><p data-i18n="f2p">Recessed VFD/LCD status deck, aqua glass buttons, jewel LED indicators, animated 4-step guide, live 3-step quick-start checklist, and a real antenna + scope icon.</p></div>
+      <div class="card"><span class="kicker">RF &amp; AV LAB</span><h3 data-i18n="f3t">Picture Tweaks, Lip-Sync &amp; Spectrum</h3><p data-i18n="f3p">Live brightness/contrast/saturation/gamma sliders, audio delay (-500..+500 ms), live buffer slider, UHF sweep (Ch 21–60), PID inspector, and 10-band EQ.</p></div>
+      <div class="card"><span class="kicker">ZERO-HTTP PLAYBACK</span><h3 data-i18n="f4t">Pure RAM MPEG-TS Streaming</h3><p data-i18n="f4p">Feeds aligned 188-byte packets directly into embedded LibVLC 3.0.24 via StreamMediaInput — H.264, MPEG-2, HEVC, AAC, AC-3, and Dolby E-AC-3 work natively.</p></div>
+      <div class="card"><span class="kicker">AUTO-UPDATER</span><h3 data-i18n="f5t">Quiet Background Updates</h3><p data-i18n="f5p">Checks GitHub Releases automatically on startup and lets you install new versions in one click without breaking active tuning or recordings.</p></div>
+      <div class="card"><span class="kicker">ADMIN WINUSB SETUP</span><h3 data-i18n="f6t">Live Zadig Driver Assistant</h3><p data-i18n="f6p">Elevated installer watches Windows Registry every 2 seconds, detects your plugged-in tuner, and launches official signed Zadig 2.9 until the LED turns green.</p></div>
     </div>
   </section>
 
@@ -106,7 +270,7 @@
     <table>
       <thead><tr><th>Device Family</th><th>Chipset / Tuner</th><th>Standards</th><th>Status</th></tr></thead>
       <tbody>
-        <tr><td><strong>RTL-SDR Blog V4</strong></td><td>RTL2832U + R828D (28.8 MHz TCXO, Bias-T 0V OFF)</td><td>DVB-T</td><td style="color:#34d399;">Hardware-verified</td></tr>
+        <tr><td><strong>RTL-SDR Blog V4</strong></td><td>RTL2832U + R828D (28.8 MHz TCXO, Bias-T 0V OFF)</td><td>DVB-T</td><td style="color:#20e3a2; font-weight:700;">Hardware-verified</td></tr>
         <tr><td><strong>RTL2832U / P</strong></td><td>R820T, R820T2, R828D, FC0012/13, E4000</td><td>DVB-T</td><td>Supported</td></tr>
         <tr><td><strong>Astrometa</strong></td><td>RTL2832P + MN88473 / CXD2837ER</td><td>DVB-T / T2 / C</td><td style="color:#fbbf24;">Experimental</td></tr>
         <tr><td><strong>MyGica / Geniatech</strong></td><td>T230, T230C, T230C2, PT362 (Si2168)</td><td>DVB-T / T2 / C</td><td style="color:#fbbf24;">Experimental (WIP)</td></tr>
@@ -116,27 +280,76 @@
   </section>
 
   <section id="privacy">
-    <h2 data-i18n="privTitle">Transparent Anonymous RF &amp; Decode Diagnostics</h2>
-    <p class="sec-sub" data-i18n="privSub">Enabled by default with a clear 1-click toggle in setup and Settings. Only anonymous technical data (OS, USB VID:PID, frequency, SNR/BER, LibVLC decoded frame counters, and scrubbed error traces) is queued offline. Never collects IP addresses, usernames, screenshots, or video/audio content.</p>
+    <h2 data-i18n="privTitle">Anonymous Technical Diagnostics</h2>
+    <p class="sec-sub" data-i18n="privSub">Enabled by default to catch driver bugs, install duration, startup performance, and RF lock issues. Can be disabled anytime in Settings → Advanced Diagnostics. Never collects IP addresses, usernames, hostnames, screenshots, or video/audio content.</p>
   </section>
 
   <section id="install">
     <h2 data-i18n="instTitle">Up and Running in 2 Minutes</h2>
     <div class="grid-3">
-      <div class="card"><span class="kicker">STEP 1</span><h3>Install WinUSB via Zadig</h3><p>Open <a href="https://zadig.akeo.ie/" target="_blank">Zadig</a> → Options → List All Devices → select Interface 0 → choose <b>WinUSB</b> → Replace Driver.</p></div>
-      <div class="card"><span class="kicker">STEP 2</span><h3>Run WinDvb-Setup-3.1.0.exe</h3><p>Animated installer sets up WinDvb and embedded LibVLC in seconds with no admin UAC prompt.</p></div>
-      <div class="card"><span class="kicker">STEP 3</span><h3>Follow the Setup Guide</h3><p>Automatic live WinUSB check, region picker, and instant TV playback inside WinDvb.</p></div>
+      <div class="card"><span class="kicker">STEP 1</span><h3 data-i18n="s1t">Run WinDvb-Setup-3.2.0.exe</h3><p data-i18n="s1p">Admin setup installs WinDvb &amp; LibVLC into Program Files with matching Aero wizard and desktop/start-menu shortcuts.</p></div>
+      <div class="card"><span class="kicker">STEP 2</span><h3 data-i18n="s2t">Bind WinUSB with Built-In Assistant</h3><p data-i18n="s2p">Plug in your dongle; the installer launches official <a href="https://zadig.akeo.ie/" target="_blank">Zadig 2.9</a> and lights up green once Interface 0 is bound to WinUSB.</p></div>
+      <div class="card"><span class="kicker">STEP 3</span><h3 data-i18n="s3t">Scan &amp; Watch Live TV</h3><p data-i18n="s3p">Follow the 3-step LCD checklist, scan your region preset, and tweak picture/audio/buffer live.</p></div>
     </div>
   </section>
 
-  <footer>WinDvb 3.1.0 · Open Source GPL-3.0 by <a href="https://github.com/virutas7">virutas7</a> · Inspired by <a href="https://github.com/signalwareltd/AndroidDvbDriver">AndroidDvbDriver</a>.</footer>
+  <footer>WinDvb 3.2.0 · Open Source GPL-3.0 by <a href="https://github.com/virutas7">virutas7</a> · Inspired by <a href="https://github.com/signalwareltd/AndroidDvbDriver">AndroidDvbDriver</a>.</footer>
 </div>
 <script>
 const TXT = {
-  en: { navFeat:'Features', navHw:'Hardware', navPriv:'Privacy', navInst:'Install', pill:'v3.1.0 · 100% Native WPF + Embedded LibVLC · Open Source WinUSB', h1:'Real Native Digital TV on Windows — No Browser Wrapper', lead:'WinDvb 3.0 replaces WebView2 with a glossy native WPF interface and embedded LibVLC playback — decoding H.264, MPEG-2, and Dolby E-AC-3 directly over WinUSB with verified RTL-SDR Blog V4 support.', dlSetup:'⬇ Download Windows Installer (.exe)', dlZip:'Portable Build (.zip)', srcBtn:'Source Code', featTitle:"What's New in WinDvb 3.1.0", featSub:'Completely redesigned from the inside out for speed, codec compatibility, and real RF reliability.', f1t:'Full Broadcast Codec Support', f1p:'H.264, MPEG-2, HEVC, MP2, AAC, AC-3, and E-AC-3 Dolby Digital Plus play natively inside WinDvb with audio track selection and DXVA2/D3D11VA acceleration.', f2t:'Fluid Desktop UI & Wizard', f2p:'Glossy dark media-center theme with smooth transitions, keyboard shortcuts (Space, M, F, R, PgUp/PgDn), and a 5-step animated onboarding guide.', f3t:'Rock-Solid Silicon Bring-Up', f3p:'Fixed cold-boot EEPROM detection (28.8 MHz TCXO), R828D PLL locking, non-blocking Channel-backed streaming, EIT Now/Next titles, and Bias-T 0V OFF safety.', f4t:'International Broadcast Plans', f4p:'Europe UHF (Ch 21–60), UK Freeview, Germany DVB-T2, France TNT, Spain TDT, Italy DTT, Australia (7 MHz VHF+UHF), Taiwan (6 MHz), and DVB-C Cable.', f5t:'In-App .TS Playback & Record', f5p:'Capture lossless MPEG-TS recordings to Videos\\WinDvb and play or manage them right inside the built-in LibVLC player.', f6t:'Background Update Checks', f6p:'Quietly checks GitHub Releases on startup and offers 1-click installer updates without interrupting live playback.', hwTitle:'Supported USB Hardware', hwSub:'Honest compatibility matrix over pure user-mode Microsoft WinUSB.', privTitle:'Transparent Anonymous RF & Decode Diagnostics', privSub:'Enabled by default with a clear 1-click toggle in setup and Settings. Only anonymous technical data (OS, USB VID:PID, frequency, SNR/BER, LibVLC decoded frame counters, and scrubbed error traces) is queued offline. Never collects IP addresses, usernames, screenshots, or video/audio content.', instTitle:'Up and Running in 2 Minutes' },
-  es: { navFeat:'Funciones', navHw:'Hardware', navPriv:'Privacidad', navInst:'Instalación', pill:'v3.1.0 · 100% WPF Nativo + LibVLC Integrado · WinUSB Open Source', h1:'Televisión Digital nativa real en Windows — sin navegador', lead:'WinDvb 3.0 sustituye WebView2 por una interfaz nativa WPF con LibVLC integrado — decodificando H.264, MPEG-2 y Dolby E-AC-3 directamente sobre WinUSB con soporte verificado para RTL-SDR Blog V4.', dlSetup:'⬇ Descargar Instalador Windows (.exe)', dlZip:'Versión Portable (.zip)', srcBtn:'Código Fuente', featTitle:'Novedades de WinDvb 3.1.0', featSub:'Rediseñado por completo por dentro y por fuera para ofrecer velocidad, códecs reales y estabilidad RF.', f1t:'Soporte completo de códecs TDT', f1p:'H.264, MPEG-2, HEVC, MP2, AAC, AC-3 y Dolby E-AC-3 se reproducen de forma nativa dentro de WinDvb con selector de pista de audio y aceleración por hardware.', f2t:'Interfaz fluida y guía inicial', f2p:'Estética oscura moderna con transiciones suaves, atajos de teclado (Espacio, M, F, R, RePág/AvPág) y asistente animado de 5 pasos.', f3t:'Bring-up de silicio arreglado', f3p:'Corregida la detección EEPROM en frío (TCXO 28,8 MHz), el PLL del R828D, streaming no bloqueante con Channel, títulos EIT y seguridad Bias-T 0V OFF.', f4t:'Escáner internacional', f4p:'Europa UHF (Ch 21–60), Reino Unido, Alemania DVB-T2, Francia TNT, España TDT, Italia DTT, Australia (7 MHz VHF+UHF), Taiwán (6 MHz) y Cable DVB-C.', f5t:'DVR y reproducción interna', f5p:'Graba emisiones .TS sin pérdida en Vídeos\\WinDvb y reprodúcelas directamente dentro de WinDvb.', f6t:'Actualizador automático', f6p:'Comprueba nuevas versiones en GitHub Releases en segundo plano y ofrece actualización en 1 clic.', hwTitle:'Hardware USB compatible', hwSub:'Matriz honesta de compatibilidad sobre Microsoft WinUSB.', privTitle:'Diagnóstico anónimo transparente', privSub:'Activado por defecto con botón visible de 1 clic para desactivarlo en la guía y en Ajustes. Solo envía datos técnicos anónimos (OS, VID:PID, frecuencia, SNR/BER, contadores LibVLC y errores sin rutas). Nunca recoge IP, usuario, capturas ni vídeo/audio.', instTitle:'Listo en 2 minutos' }
+  en: {
+    navFeat:'Features', navHw:'Hardware', navPriv:'Diagnostics', navInst:'Install',
+    pill:'v3.2.0 Frutiger Aero · Native WPF + LibVLC · WinUSB',
+    h1:'Real Digital TV & RF Hardware Control on Windows',
+    lead:'Instant async startup, GPU hardware decoding ON by default, a skeuomorphic VFD/LCD tuner deck, live video/lip-sync controls, and verified RTL-SDR Blog V4 DVB-T support over pure Microsoft WinUSB.',
+    dlSetup:'⬇ Download Setup (.exe)', dlZip:'Portable Build (.zip)', srcBtn:'Source Code',
+    featTitle:"What's New in WinDvb 3.2.0",
+    featSub:'Built like a real piece of 2007–2012 RF broadcast gear — snappy, tactile, zero browser wrapper.',
+    f1t:'Async Engine + HW Decode ON', f1p:'LibVLC, USB VID/PID pre-filtered scanning, and equalizer presets initialize off the UI thread while DXVA2/D3D11VA hardware acceleration is enabled out of the box.',
+    f2t:'Glossy Hardware Deck & New Icon', f2p:'Recessed VFD/LCD status deck, aqua glass buttons, jewel LED indicators, animated 4-step guide, live 3-step quick-start checklist, and a real antenna + scope icon.',
+    f3t:'Picture Tweaks, Lip-Sync & Spectrum', f3p:'Live brightness/contrast/saturation/gamma sliders, audio delay (-500..+500 ms), live buffer slider, UHF sweep (Ch 21–60), PID inspector, and 10-band EQ.',
+    f4t:'Pure RAM MPEG-TS Streaming', f4p:'Feeds aligned 188-byte packets directly into embedded LibVLC 3.0.24 via StreamMediaInput — H.264, MPEG-2, HEVC, AAC, AC-3, and Dolby E-AC-3 work natively.',
+    f5t:'Quiet Background Updates', f5p:'Checks GitHub Releases automatically on startup and lets you install new versions in one click without breaking active tuning or recordings.',
+    f6t:'Live Zadig Driver Assistant', f6p:'Elevated installer watches Windows Registry every 2 seconds, detects your plugged-in tuner, and launches official signed Zadig 2.9 until the LED turns green.',
+    hwTitle:'Supported USB Hardware', hwSub:'Honest compatibility matrix over pure user-mode Microsoft WinUSB.',
+    privTitle:'Anonymous Technical Diagnostics',
+    privSub:'Enabled by default to catch driver bugs, install duration, startup performance, and RF lock issues. Can be disabled anytime in Settings → Advanced Diagnostics. Never collects IP addresses, usernames, hostnames, screenshots, or video/audio content.',
+    instTitle:'Up and Running in 2 Minutes',
+    s1t:'Run WinDvb-Setup-3.2.0.exe', s1p:'Admin setup installs WinDvb & LibVLC into Program Files with matching Aero wizard and desktop/start-menu shortcuts.',
+    s2t:'Bind WinUSB with Built-In Assistant', s2p:'Plug in your dongle; the installer launches official Zadig 2.9 and lights up green once Interface 0 is bound to WinUSB.',
+    s3t:'Scan & Watch Live TV', s3p:'Follow the 3-step LCD checklist, scan your region preset, and tweak picture/audio/buffer live.'
+  },
+  es: {
+    navFeat:'Funciones', navHw:'Hardware', navPriv:'Diagnóstico', navInst:'Instalación',
+    pill:'v3.2.0 Frutiger Aero · WPF Nativo + LibVLC · WinUSB',
+    h1:'Televisión Digital y control RF real en Windows',
+    lead:'Arranque asíncrono instantáneo, aceleración GPU activa por defecto, panel VFD/LCD estilo hardware, ajustes de imagen/audio en vivo y soporte verificado para RTL-SDR Blog V4 sobre WinUSB.',
+    dlSetup:'⬇ Descargar Instalador (.exe)', dlZip:'Versión Portable (.zip)', srcBtn:'Código Fuente',
+    featTitle:'Novedades de WinDvb 3.2.0',
+    featSub:'Diseñado como un cacharro RF clásico de 2007–2012: rápido, táctil, con vida propia y cero navegador camuflado.',
+    f1t:'Arranque rápido + GPU ON', f1p:'LibVLC, el escaneo USB prefiltrado por VID/PID y los presets del ecualizador cargan fuera del hilo UI con DXVA2/D3D11VA activado desde el primer segundo.',
+    f2t:'Panel VFD/LCD y nuevo icono RF', f2p:'Estética Frutiger Aero/skeuomórfica con botones cristal aqua, LEDs joya, guía animada de 4 pasos, checklist en vivo y un icono real de antena + osciloscopio.',
+    f3t:'Imagen, lip-sync y espectro UHF', f3p:'Sliders en vivo de brillo/contraste/saturación/gamma, retardo de audio (-500..+500 ms), búfer configurable, barrido UHF (Ch 21–60), inspector PID y EQ de 10 bandas.',
+    f4t:'Streaming MPEG-TS en RAM', f4p:'Inyecta paquetes de 188 bytes directo en LibVLC 3.0.24 vía StreamMediaInput (cero HTTP). H.264, MPEG-2, HEVC, AAC, AC-3 y Dolby E-AC-3 funcionan nativo.',
+    f5t:'Actualizaciones automáticas', f5p:'Comprueba GitHub Releases en segundo plano al abrir la app y actualiza en 1 clic sin molestar.',
+    f6t:'Asistente Zadig WinUSB en vivo', f6p:'El instalador elevado vigila el registro cada 2 s, detecta tu pincho y abre Zadig 2.9 oficial hasta que el LED se pone en verde.',
+    hwTitle:'Hardware USB compatible', hwSub:'Matriz honesta de compatibilidad sobre Microsoft WinUSB.',
+    privTitle:'Diagnóstico técnico anónimo',
+    privSub:'Activado por defecto para detectar bugs de driver, duración de instalación, tiempos de arranque y métricas RF. Se puede desactivar en Ajustes → Diagnóstico avanzado. Nunca recoge IP, usuario, hostname, capturas ni vídeo/audio.',
+    instTitle:'Listo en 2 minutos',
+    s1t:'Ejecuta WinDvb-Setup-3.2.0.exe', s1p:'El instalador admin deja WinDvb y LibVLC en Archivos de programa con accesos directos y asistente Aero.',
+    s2t:'Vincula WinUSB con el asistente', s2p:'Conecta tu pincho; el instalador lanza Zadig 2.9 oficial y se pone en verde cuando Interface 0 usa WinUSB.',
+    s3t:'Escanea y mira TV en directo', s3p:'Sigue el checklist LCD de 3 pasos, escanea tu región y ajusta imagen, audio y búfer al momento.'
+  }
 };
-function setLang(l){ document.getElementById('bEn').classList.toggle('active',l==='en'); document.getElementById('bEs').classList.toggle('active',l==='es'); document.querySelectorAll('[data-i18n]').forEach(el=>{ const k=el.getAttribute('data-i18n'); if(TXT[l][k]) el.textContent=TXT[l][k]; }); }
+function setLang(l){
+  document.getElementById('bEn').classList.toggle('active',l==='en');
+  document.getElementById('bEs').classList.toggle('active',l==='es');
+  document.querySelectorAll('[data-i18n]').forEach(el=>{
+    const k=el.getAttribute('data-i18n');
+    if(TXT[l][k]) el.textContent=TXT[l][k];
+  });
+}
 if ((navigator.language||'').toLowerCase().startsWith('es')) setLang('es');
 </script>
 </body>

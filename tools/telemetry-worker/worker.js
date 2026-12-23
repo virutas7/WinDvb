@@ -5,6 +5,8 @@
 
 const ALLOWED_TYPES = new Set([
   "session_start",
+  "install_complete",
+  "startup_perf",
   "device_open",
   "tune_sample",
   "scan_summary",
