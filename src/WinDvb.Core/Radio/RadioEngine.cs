@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Threading.Channels;
 using WinDvb.Core.Drivers;
 using WinDvb.Core.Drivers.Rtl28xx;
+using WinDvb.Core.Services;
 using WinDvb.Core.Usb;
 
 namespace WinDvb.Core.Radio;
@@ -21,9 +23,15 @@ public sealed class RadioEngine : IDisposable
     private WinMmAudioOut? _audio;
 
     private Rtl2832Device? _rtl;
-    private Thread? _workerThread;
+    private Thread? _usbReaderThread;
+    private Thread? _dspWorkerThread;
     private CancellationTokenSource? _workerCts;
     private CancellationTokenSource? _scanCts;
+    private Channel<byte[]>? _iqChannel;
+    private bool _reportedCurrentTuneTelemetry;
+    private DateTime _radioTuneUtc = DateTime.UtcNow;
+
+    public TelemetryService? Telemetry { get; set; }
 
     private volatile RadioBandMode _mode = RadioBandMode.Off;
     private long _freqHz = 97_900_000L;
@@ -184,8 +192,10 @@ public sealed class RadioEngine : IDisposable
                 _rtl.EnterSdrMode(FmDemodulator.IqSampleRate);
             _rtl.TuneSdr(_freqHz, 350_000, true, R82xxTuner.GainStepsTenthsDb[_gainStepIdx]);
             _rtl.FlushSdrBuffer();
-            _audio ??= new WinMmAudioOut(FmDemodulator.AudioSampleRate, 2, 16384);
+            _audio ??= new WinMmAudioOut(FmDemodulator.AudioSampleRate, 2, 32768);
             _mode = RadioBandMode.Fm;
+            _reportedCurrentTuneTelemetry = false;
+            _radioTuneUtc = DateTime.UtcNow;
         }
 
         StartWorkerLoop();
@@ -200,6 +210,8 @@ public sealed class RadioEngine : IDisposable
             _fm.Reset();
             _rtl.TuneSdr(_freqHz, 350_000, true, R82xxTuner.GainStepsTenthsDb[_gainStepIdx]);
             _rtl.FlushSdrBuffer();
+            _reportedCurrentTuneTelemetry = false;
+            _radioTuneUtc = DateTime.UtcNow;
         }
     }
 
@@ -219,6 +231,8 @@ public sealed class RadioEngine : IDisposable
             _rtl.TuneSdr(_freqHz, 1_700_000, true, R82xxTuner.GainStepsTenthsDb[_gainStepIdx]);
             _rtl.FlushSdrBuffer();
             _mode = RadioBandMode.Dab;
+            _reportedCurrentTuneTelemetry = false;
+            _radioTuneUtc = DateTime.UtcNow;
         }
 
         StartWorkerLoop();
@@ -234,6 +248,8 @@ public sealed class RadioEngine : IDisposable
             _dab.Reset(_dabChannel, _freqHz);
             _rtl.TuneSdr(_freqHz, 1_700_000, true, R82xxTuner.GainStepsTenthsDb[_gainStepIdx]);
             _rtl.FlushSdrBuffer();
+            _reportedCurrentTuneTelemetry = false;
+            _radioTuneUtc = DateTime.UtcNow;
         }
     }
 
@@ -249,8 +265,12 @@ public sealed class RadioEngine : IDisposable
     private void StopWorkerOnly()
     {
         _workerCts?.Cancel();
-        _workerThread?.Join(900);
-        _workerThread = null;
+        _iqChannel?.Writer.TryComplete();
+        _usbReaderThread?.Join(900);
+        _dspWorkerThread?.Join(900);
+        _usbReaderThread = null;
+        _dspWorkerThread = null;
+        _iqChannel = null;
         _workerCts?.Dispose();
         _workerCts = null;
     }
@@ -259,85 +279,149 @@ public sealed class RadioEngine : IDisposable
     {
         _workerCts = new CancellationTokenSource();
         var ct = _workerCts.Token;
-        _workerThread = new Thread(() =>
-        {
-            byte[] iqBuf = new byte[32 * 1024]; // 16384 IQ pairs (~17 ms @ 960 kHz, ~8 ms @ 2.048 MHz)
-            float[] audioOut = new float[4096];
-            var agcTimer = Stopwatch.StartNew();
-            var saveTimer = Stopwatch.StartNew();
 
+        // Decoupled 2-thread producer/consumer IQ pipeline:
+        // Thread 1 (Highest priority) drains USB bulk pipe 0x81 continuously (64 KB chunks) with ZERO DSP/audio stalls.
+        // Thread 2 runs WBFM/RDS/DAB DSP + smooth WinMM audio + calm 1.5 s AGC hysteresis.
+        var iqCh = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(24)
+        {
+            FullMode = BoundedChannelFullMode.DropOldest,
+            SingleReader = true,
+            SingleWriter = true
+        });
+        _iqChannel = iqCh;
+
+        _usbReaderThread = new Thread(() =>
+        {
+            byte[] readBuf = new byte[64 * 1024]; // 32,768 IQ pairs (~34.1 ms @ 960 kHz, ~16 ms @ 2.048 MHz)
             while (!ct.IsCancellationRequested)
             {
                 if (_scanning) { Thread.Sleep(40); continue; }
-
                 Rtl2832Device? rtl;
-                RadioBandMode m;
-                lock (_lock) { rtl = _rtl; m = _mode; }
-                if (rtl == null || m == RadioBandMode.Off) break;
+                lock (_lock) rtl = _rtl;
+                if (rtl == null || _mode == RadioBandMode.Off) break;
 
-                int n = rtl.ReadIqBulk(iqBuf, iqBuf.Length, out int err);
-                if (n <= 0)
+                int n = rtl.ReadIqBulk(readBuf, readBuf.Length, out int err);
+                if (n > 0)
                 {
-                    Thread.Sleep(err == 121 ? 10 : 25);
-                    continue;
+                    byte[] copy = new byte[n];
+                    Buffer.BlockCopy(readBuf, 0, copy, 0, n);
+                    iqCh.Writer.TryWrite(copy);
                 }
-
-                if (m == RadioBandMode.Fm)
+                else
                 {
-                    int outSamples = _fm.ProcessIqBytes(iqBuf.AsSpan(0, n), audioOut);
-                    if (outSamples > 0)
-                        _audio?.WriteStereoFloats(audioOut.AsSpan(0, outSamples));
+                    Thread.Sleep(err == 121 ? 5 : 20);
+                }
+            }
+            iqCh.Writer.TryComplete();
+        })
+        { IsBackground = true, Name = "WinDvb-RadioUSB", Priority = ThreadPriority.Highest };
 
-                    UpdateFmSpectrumPreview(iqBuf.AsSpan(0, Math.Min(n, 512)));
+        _dspWorkerThread = new Thread(() =>
+        {
+            float[] audioOut = new float[8192];
+            var agcTimer = Stopwatch.StartNew();
+            var saveTimer = Stopwatch.StartNew();
 
-                    // Auto-update saved FM station once RDS PS locks
-                    if (saveTimer.ElapsedMilliseconds >= 3000)
+            try
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    if (!iqCh.Reader.WaitToReadAsync(ct).AsTask().GetAwaiter().GetResult())
+                        break;
+
+                    while (iqCh.Reader.TryRead(out byte[]? chunk))
                     {
-                        saveTimer.Restart();
-                        var rds = _fm.Rds.GetSnapshot();
-                        if (rds.Synced && !string.IsNullOrWhiteSpace(rds.PsName))
+                        if (ct.IsCancellationRequested || _scanning) continue;
+                        Rtl2832Device? rtl;
+                        RadioBandMode m;
+                        lock (_lock) { rtl = _rtl; m = _mode; }
+                        if (rtl == null || m == RadioBandMode.Off) break;
+
+                        if (m == RadioBandMode.Fm)
                         {
-                            lock (_store)
+                            int outSamples = _fm.ProcessIqBytes(chunk, audioOut);
+                            if (outSamples > 0)
+                                _audio?.WriteStereoFloats(audioOut.AsSpan(0, outSamples));
+
+                            UpdateFmSpectrumPreview(chunk.AsSpan(0, Math.Min(chunk.Length, 512)));
+
+                            if (saveTimer.ElapsedMilliseconds >= 3000)
                             {
-                                var ex = _store.FmStations.FirstOrDefault(s => Math.Abs(s.FrequencyHz - _freqHz) <= 50_000);
-                                if (ex != null)
+                                saveTimer.Restart();
+                                var rds = _fm.Rds.GetSnapshot();
+                                if (rds.Synced && !string.IsNullOrWhiteSpace(rds.PsName))
                                 {
-                                    ex.Name = rds.PsName;
-                                    ex.PiHex = rds.PiHex;
-                                    ex.Pty = rds.Pty;
-                                    if (!string.IsNullOrWhiteSpace(rds.RadioText)) ex.RadioText = rds.RadioText;
-                                    ex.Stereo = _fm.StereoPilotLocked;
-                                    RadioStore.Save(_store);
+                                    lock (_store)
+                                    {
+                                        var ex = _store.FmStations.FirstOrDefault(s => Math.Abs(s.FrequencyHz - _freqHz) <= 50_000);
+                                        if (ex != null)
+                                        {
+                                            ex.Name = rds.PsName;
+                                            ex.PiHex = rds.PiHex;
+                                            ex.Pty = rds.Pty;
+                                            if (!string.IsNullOrWhiteSpace(rds.RadioText)) ex.RadioText = rds.RadioText;
+                                            ex.Stereo = _fm.StereoPilotLocked;
+                                            RadioStore.Save(_store);
+                                        }
+                                    }
                                 }
+                            }
+
+                            // Calm 1500 ms AGC hysteresis prevents periodic I2C gain clicks & RDS phase jumps
+                            if (_autoGain && agcTimer.ElapsedMilliseconds >= 1500)
+                            {
+                                agcTimer.Restart();
+                                RunSmartAgc(rtl, _fm.SignalDbfs, _fm.ClipPct);
+                            }
+
+                            // Report FM/RDS telemetry once per tune (after 5 s dwell or once RDS locks with PS)
+                            if (!_reportedCurrentTuneTelemetry && (DateTime.UtcNow - _radioTuneUtc).TotalSeconds >= 5.0)
+                            {
+                                _reportedCurrentTuneTelemetry = true;
+                                var rds = _fm.Rds.GetSnapshot();
+                                string? issue = _fm.ClipPct > 1.0 ? "adc_clipping" : (_fm.SnrDb < 6.0 ? "weak_rf_signal" : (!rds.Synced ? "no_rds_lock" : null));
+                                Telemetry?.RecordFmRds(_freqHz, _fm.SnrDb, _fm.SignalDbfs, _fm.ClipPct,
+                                    R82xxTuner.GainStepsTenthsDb[_gainStepIdx] / 10.0,
+                                    _fm.StereoPilotLocked, rds.Synced, rds.PiHex, rds.PsName, rds.Pty,
+                                    rds.RadioText, rds.QualityPct, rds.GoodGroups, issue);
+                            }
+                        }
+                        else if (m == RadioBandMode.Dab)
+                        {
+                            _dab.ProcessIqBytes(chunk);
+                            if (_autoGain && agcTimer.ElapsedMilliseconds >= 1500)
+                            {
+                                agcTimer.Restart();
+                                RunSmartAgc(rtl, _dab.SignalDbfs, _dab.ClipPct);
+                            }
+                            if (saveTimer.ElapsedMilliseconds >= 3000)
+                            {
+                                saveTimer.Restart();
+                                var svcs = _dab.Fic.GetServicesSnapshot();
+                                if (svcs.Count > 0) UpsertDabServices(svcs);
+                            }
+                            if (!_reportedCurrentTuneTelemetry && (DateTime.UtcNow - _radioTuneUtc).TotalSeconds >= 4.0)
+                            {
+                                _reportedCurrentTuneTelemetry = true;
+                                var svcs = _dab.Fic.GetServicesSnapshot();
+                                string? issue = !_dab.TimeSynced ? "no_dab_ofdm_signal" : (_dab.Fic.CrcPassCount == 0 ? "fic_crc_fail" : null);
+                                Telemetry?.RecordDabTune(_dabChannel, _freqHz, _dab.SnrDb, _dab.SignalDbfs, _dab.FineFreqOffsetHz,
+                                    _dab.TimeSynced, _dab.Fic.CrcPassCount > 0, _dab.Fic.EnsembleLabel,
+                                    _dab.Fic.EnsembleId != 0 ? _dab.Fic.EnsembleId.ToString("X4") : "",
+                                    _dab.Fic.CrcPassCount, _dab.Fic.CrcFailCount, svcs.Count, issue);
                             }
                         }
                     }
-
-                    if (_autoGain && agcTimer.ElapsedMilliseconds >= 350)
-                    {
-                        agcTimer.Restart();
-                        RunSmartAgc(rtl, _fm.SignalDbfs, _fm.ClipPct);
-                    }
-                }
-                else if (m == RadioBandMode.Dab)
-                {
-                    _dab.ProcessIqBytes(iqBuf.AsSpan(0, n));
-                    if (_autoGain && agcTimer.ElapsedMilliseconds >= 450)
-                    {
-                        agcTimer.Restart();
-                        RunSmartAgc(rtl, _dab.SignalDbfs, _dab.ClipPct);
-                    }
-                    if (saveTimer.ElapsedMilliseconds >= 3000)
-                    {
-                        saveTimer.Restart();
-                        var svcs = _dab.Fic.GetServicesSnapshot();
-                        if (svcs.Count > 0) UpsertDabServices(svcs);
-                    }
                 }
             }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { Telemetry?.RecordError("radio_dsp_loop", ex); }
         })
         { IsBackground = true, Name = "WinDvb-RadioDSP", Priority = ThreadPriority.AboveNormal };
-        _workerThread.Start();
+
+        _usbReaderThread.Start();
+        _dspWorkerThread.Start();
     }
 
     private void RunSmartAgc(Rtl2832Device rtl, double signalDbfs, double clipPct)
@@ -500,6 +584,8 @@ public sealed class RadioEngine : IDisposable
 
                 _scanPct = 100;
                 _scanText = $"FM scan complete — {foundStations.Count} station(s) saved";
+                Telemetry?.RecordFmScan(startMhz, endMhz, foundStations.Count, 0,
+                    foundStations.Select(s => new { freqMhz = Math.Round(s.FrequencyMhz, 1), name = s.Name, pi = s.PiHex, pty = s.Pty, snrDb = s.SnrDb, stereo = s.Stereo }).ToList());
             }
             catch (Exception ex)
             {
@@ -589,6 +675,8 @@ public sealed class RadioEngine : IDisposable
                 _scanText = _scanFound > 0
                     ? $"DAB+ scan complete — {_scanFound} service(s) found"
                     : "DAB+ scan complete — 0 ensembles in range (Band III 5A-13F)";
+                Telemetry?.RecordDabScan(total, _scanFound, 0,
+                    GetSavedDabServices().Select(s => new { ch = s.Channel, ens = s.EnsembleLabel, svc = s.ServiceLabel, kbps = s.BitrateKbps, dabPlus = s.IsDabPlus }).ToList());
             }
             catch (Exception ex)
             {

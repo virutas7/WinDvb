@@ -28,7 +28,7 @@ public sealed partial class TelemetryService : IDisposable
     [GeneratedRegex(@"[A-Za-z]:\\Users\\[^\\/\r\n""]+", RegexOptions.IgnoreCase)]
     private static partial Regex WinUserPathRegex();
 
-    public TelemetryService(AppSettings settings, string appVersion = "3.3.0")
+    public TelemetryService(AppSettings settings, string appVersion = "3.3.1")
     {
         _settings = settings;
         _appVersion = appVersion;
@@ -201,6 +201,76 @@ public sealed partial class TelemetryService : IDisposable
             lostPictures,
             decodedAudio,
             demuxBitrateKbps = Math.Round(demuxBitrate * 8000.0, 1)
+        });
+    }
+
+    public void RecordFmScan(double startMhz, double endMhz, int stationsFound, double durationSec, object stations)
+    {
+        Enqueue("fm_scan", new
+        {
+            startMhz,
+            endMhz,
+            stationsFound,
+            durationSec = Math.Round(durationSec, 1),
+            stations
+        });
+    }
+
+    public void RecordFmRds(
+        long freqHz, double snrDb, double dbfs, double clipPct, double gainDb,
+        bool stereoPilot, bool rdsSynced, string piHex, string psName, string pty,
+        string radioText, double rdsQualityPct, long rdsGroups, string? issue = null)
+    {
+        Enqueue("fm_rds", new
+        {
+            freqMhz = Math.Round(freqHz / 1_000_000.0, 2),
+            snrDb = Math.Round(snrDb, 1),
+            dbfs = Math.Round(dbfs, 1),
+            clipPct = Math.Round(clipPct, 2),
+            gainDb = Math.Round(gainDb, 1),
+            stereoPilot,
+            rdsSynced,
+            piHex,
+            psName = Sanitize(psName, 16),
+            pty = Sanitize(pty, 32),
+            radioText = Sanitize(radioText, 64),
+            rdsQualityPct = Math.Round(rdsQualityPct, 0),
+            rdsGroups,
+            issue = issue == null ? null : Sanitize(issue, 120)
+        });
+    }
+
+    public void RecordDabScan(int channelsScanned, int servicesFound, double durationSec, object services)
+    {
+        Enqueue("dab_scan", new
+        {
+            channelsScanned,
+            servicesFound,
+            durationSec = Math.Round(durationSec, 1),
+            services
+        });
+    }
+
+    public void RecordDabTune(
+        string channel, long freqHz, double nullSnrDb, double dbfs, double freqOffsetHz,
+        bool timeSync, bool ficSync, string ensembleLabel, string ensembleIdHex,
+        int crcPass, int crcFail, int liveServicesCount, string? issue = null)
+    {
+        Enqueue("dab_tune", new
+        {
+            channel,
+            freqMhz = Math.Round(freqHz / 1_000_000.0, 3),
+            nullSnrDb = Math.Round(nullSnrDb, 1),
+            dbfs = Math.Round(dbfs, 1),
+            freqOffsetHz = Math.Round(freqOffsetHz, 1),
+            timeSync,
+            ficSync,
+            ensembleLabel = Sanitize(ensembleLabel, 24),
+            ensembleIdHex,
+            crcPass,
+            crcFail,
+            liveServicesCount,
+            issue = issue == null ? null : Sanitize(issue, 120)
         });
     }
 

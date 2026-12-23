@@ -21,6 +21,19 @@ public sealed class RdsDecoder
     // IEC 62106 CRC-10 generator: x^10 + x^8 + x^7 + x^5 + x^4 + x^3 + 1
     private const uint Poly = 0x5B9;
     private static readonly ushort[] OffsetSyndrome = [0x0FC, 0x198, 0x168, 0x1B4, 0x350]; // A, B, C, D, C'
+    // Precomputed single-bit error syndromes for 26-bit IEC 62106 FEC (recovers 1-bit noise flips!)
+    private static readonly Dictionary<ushort, int> SingleBitErrorPos = BuildSingleBitErrorTable();
+
+    private static Dictionary<ushort, int> BuildSingleBitErrorTable()
+    {
+        var map = new Dictionary<ushort, int>(26);
+        for (int bit = 0; bit < 26; bit++)
+        {
+            ushort syn = ComputeSyndrome(1u << bit);
+            map[syn] = bit;
+        }
+        return map;
+    }
 
     private static readonly string[] PtyEuNames =
     [
@@ -249,16 +262,20 @@ public sealed class RdsDecoder
         if (!_synced)
         {
             ushort syn = ComputeSyndrome(_shiftReg);
-            if (syn == OffsetSyndrome[0])
+            int matchedBlk = syn == OffsetSyndrome[0] ? 0
+                           : syn == OffsetSyndrome[1] ? 1
+                           : (syn == OffsetSyndrome[2] || syn == OffsetSyndrome[4]) ? 2
+                           : syn == OffsetSyndrome[3] ? 3 : -1;
+            if (matchedBlk >= 0)
             {
                 _synced = true;
-                _expectedBlock = 1;
+                _expectedBlock = (matchedBlk + 1) & 3;
                 _bitsSinceSync = 0;
                 _goodBlockStreak = 1;
                 _badBlockStreak = 0;
-                _groupBlocks[0] = (ushort)((_shiftReg >> 10) & 0xFFFF);
-                _groupBlockValid[0] = true;
-                _groupBlockValid[1] = _groupBlockValid[2] = _groupBlockValid[3] = false;
+                Array.Clear(_groupBlockValid);
+                _groupBlocks[matchedBlk] = (ushort)((_shiftReg >> 10) & 0xFFFF);
+                _groupBlockValid[matchedBlk] = true;
             }
             return;
         }
@@ -267,15 +284,9 @@ public sealed class RdsDecoder
         if (_bitsSinceSync < 26) return;
         _bitsSinceSync = 0;
 
-        ushort s = ComputeSyndrome(_shiftReg);
-        bool valid = _expectedBlock switch
-        {
-            0 => s == OffsetSyndrome[0],
-            1 => s == OffsetSyndrome[1],
-            2 => s == OffsetSyndrome[2] || s == OffsetSyndrome[4],
-            3 => s == OffsetSyndrome[3],
-            _ => false
-        };
+        uint rawBlock = _shiftReg;
+        ushort s = ComputeSyndrome(rawBlock);
+        bool valid = CheckOrCorrectBlock(ref rawBlock, s, _expectedBlock);
 
         lock (_stateLock)
         {
@@ -294,7 +305,7 @@ public sealed class RdsDecoder
         {
             _goodBlockStreak++;
             _badBlockStreak = 0;
-            _groupBlocks[_expectedBlock] = (ushort)((_shiftReg >> 10) & 0xFFFF);
+            _groupBlocks[_expectedBlock] = (ushort)((rawBlock >> 10) & 0xFFFF);
             _groupBlockValid[_expectedBlock] = true;
 
             if (_expectedBlock == 0 && _goodBlockStreak >= 2)
@@ -456,6 +467,31 @@ public sealed class RdsDecoder
             0x9A => 'ñ', 0x8A => 'Ñ', 0x9B => 'ç', 0x8B => 'Ç',
             _ => ' '
         };
+    }
+
+    private static bool CheckOrCorrectBlock(ref uint block26, ushort syndrome, int expectedBlock)
+    {
+        ushort expectedOffset = OffsetSyndrome[expectedBlock];
+        if (syndrome == expectedOffset) return true;
+        if (expectedBlock == 2 && syndrome == OffsetSyndrome[4]) return true;
+
+        // Single-bit FEC: XOR syndrome with expected offset and check if it matches a 1-bit flip
+        ushort errSyn = (ushort)(syndrome ^ expectedOffset);
+        if (SingleBitErrorPos.TryGetValue(errSyn, out int flipBit))
+        {
+            block26 ^= (1u << flipBit);
+            return true;
+        }
+        if (expectedBlock == 2)
+        {
+            ushort errSynCp = (ushort)(syndrome ^ OffsetSyndrome[4]);
+            if (SingleBitErrorPos.TryGetValue(errSynCp, out int flipBitCp))
+            {
+                block26 ^= (1u << flipBitCp);
+                return true;
+            }
+        }
+        return false;
     }
 
     private static ushort ComputeSyndrome(uint bits26)

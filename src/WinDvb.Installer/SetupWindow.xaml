@@ -1,65 +1,39 @@
 <Window x:Class="WinDvb.Installer.SetupWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="WinDvb 3.3.0 Setup (Administrator)"
+        Title="WinDvb 3.3.1 Setup (Administrator)"
         Icon="windvb.ico"
         Width="748" Height="515"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
-        Foreground="#F4F9FF">
+        Foreground="#F1F5F9"
+        Background="#0A0D13">
     <Window.Resources>
-        <!-- Glossy Aero Aqua Primary Button -->
+        <!-- Modern RF Studio Primary Button -->
         <Style x:Key="AeroPrimaryBtn" TargetType="Button">
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#04121B"/>
+            <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="Padding" Value="18,8"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="b" CornerRadius="8" BorderThickness="1">
-                            <Border.BorderBrush>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                    <GradientStop Color="#C9F7FF" Offset="0"/>
-                                    <GradientStop Color="#06538A" Offset="1"/>
-                                </LinearGradientBrush>
-                            </Border.BorderBrush>
+                        <Border x:Name="b" CornerRadius="7" BorderThickness="1" BorderBrush="#67E8F9">
                             <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                    <GradientStop Color="#8AE6FF" Offset="0"/>
-                                    <GradientStop Color="#25B2EC" Offset="0.47"/>
-                                    <GradientStop Color="#0273B8" Offset="0.50"/>
-                                    <GradientStop Color="#065A99" Offset="1"/>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#22D3EE" Offset="0"/>
+                                    <GradientStop Color="#0EA5E9" Offset="1"/>
                                 </LinearGradientBrush>
                             </Border.Background>
-                            <Grid>
-                                <Border CornerRadius="7,7,2,2" VerticalAlignment="Top" Height="13" Margin="1,1,1,0" Opacity="0.42">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="#FFFFFF" Offset="0"/>
-                                            <GradientStop Color="#14FFFFFF" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Border.Background>
-                                </Border>
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
-                            </Grid>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="b" Property="Background">
-                                    <Setter.Value>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="#B3F2FF" Offset="0"/>
-                                            <GradientStop Color="#3CC8F7" Offset="0.47"/>
-                                            <GradientStop Color="#0B84CC" Offset="0.50"/>
-                                            <GradientStop Color="#0D6CB0" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Setter.Value>
-                                </Setter>
+                                <Setter TargetName="b" Property="Opacity" Value="0.92"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="b" Property="Opacity" Value="0.45"/>
+                                <Setter TargetName="b" Property="Opacity" Value="0.4"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -67,9 +41,9 @@
             </Setter>
         </Style>
 
-        <!-- Glossy Metallic Secondary Button -->
+        <!-- Modern RF Studio Secondary Button -->
         <Style x:Key="AeroMetalBtn" TargetType="Button">
-            <Setter Property="Foreground" Value="#F1F7FF"/>
+            <Setter Property="Foreground" Value="#F1F5F9"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="Padding" Value="15,8"/>
@@ -77,29 +51,16 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="b" CornerRadius="8" BorderThickness="1">
-                            <Border.BorderBrush>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                    <GradientStop Color="#6D94B8" Offset="0"/>
-                                    <GradientStop Color="#1F3652" Offset="1"/>
-                                </LinearGradientBrush>
-                            </Border.BorderBrush>
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                    <GradientStop Color="#36577A" Offset="0"/>
-                                    <GradientStop Color="#1D3654" Offset="0.47"/>
-                                    <GradientStop Color="#11243B" Offset="0.50"/>
-                                    <GradientStop Color="#0D1C30" Offset="1"/>
-                                </LinearGradientBrush>
-                            </Border.Background>
+                        <Border x:Name="b" CornerRadius="7" BorderThickness="1" Background="#1B2436" BorderBrush="#2D3B54">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="b" Property="BorderBrush" Value="#56E0F5"/>
+                                <Setter TargetName="b" Property="Background" Value="#233049"/>
+                                <Setter TargetName="b" Property="BorderBrush" Value="#22D3EE"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="b" Property="Opacity" Value="0.45"/>
+                                <Setter TargetName="b" Property="Opacity" Value="0.4"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -107,32 +68,15 @@
             </Setter>
         </Style>
 
-        <!-- Aero Liquid Gloss ProgressBar -->
+        <!-- Modern RF Studio ProgressBar -->
         <Style x:Key="AeroProgress" TargetType="ProgressBar">
-            <Setter Property="Height" Value="18"/>
+            <Setter Property="Height" Value="12"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ProgressBar">
-                        <Border CornerRadius="9" BorderBrush="#4979A6" BorderThickness="1" Background="#071525" ClipToBounds="True">
+                        <Border CornerRadius="6" BorderBrush="#232E44" BorderThickness="1" Background="#0C1018" ClipToBounds="True">
                             <Grid x:Name="PART_Track">
-                                <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="8">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="#B3F6E8" Offset="0"/>
-                                            <GradientStop Color="#2AD69C" Offset="0.46"/>
-                                            <GradientStop Color="#08A677" Offset="0.50"/>
-                                            <GradientStop Color="#0B8265" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Border.Background>
-                                </Border>
-                                <Border VerticalAlignment="Top" Height="8" CornerRadius="8,8,2,2" Opacity="0.28">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="#FFFFFF" Offset="0"/>
-                                            <GradientStop Color="#00FFFFFF" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Border.Background>
-                                </Border>
+                                <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="5" Background="#10B981"/>
                             </Grid>
                         </Border>
                     </ControlTemplate>
@@ -141,71 +85,25 @@
         </Style>
     </Window.Resources>
 
-    <Window.Background>
-        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#061426" Offset="0"/>
-            <GradientStop Color="#0B223C" Offset="0.45"/>
-            <GradientStop Color="#081A2E" Offset="0.78"/>
-            <GradientStop Color="#050F1E" Offset="1"/>
-        </LinearGradientBrush>
-    </Window.Background>
-
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="235"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
-        <!-- Left Frutiger Aero Glossy Hardware Sidebar -->
-        <Border Grid.Column="0" Padding="24,24,22,20" BorderBrush="#3B6994" BorderThickness="0,0,1,0">
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#1B568A" Offset="0"/>
-                    <GradientStop Color="#0E2E52" Offset="0.45"/>
-                    <GradientStop Color="#081C33" Offset="0.82"/>
-                    <GradientStop Color="#051120" Offset="1"/>
-                </LinearGradientBrush>
-            </Border.Background>
+        <!-- Left Modern RF Studio Sidebar -->
+        <Border Grid.Column="0" Padding="24,24,22,20" Background="#10151F" BorderBrush="#232E44" BorderThickness="0,0,1,0">
             <Grid>
-                <!-- Subtle Aero specular top gloss -->
-                <Ellipse Width="280" Height="160" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="-40,-85,-40,0" Opacity="0.22" IsHitTestVisible="False">
-                    <Ellipse.Fill>
-                        <RadialGradientBrush>
-                            <GradientStop Color="#9BEBFF" Offset="0"/>
-                            <GradientStop Color="#009BEBFF" Offset="1"/>
-                        </RadialGradientBrush>
-                    </Ellipse.Fill>
-                </Ellipse>
-
                 <StackPanel VerticalAlignment="Top">
-                    <Border CornerRadius="14" Padding="6" HorizontalAlignment="Left" Margin="0,0,0,12" BorderBrush="#7DC5E8" BorderThickness="1">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                <GradientStop Color="#3B6E99" Offset="0"/>
-                                <GradientStop Color="#0D2238" Offset="1"/>
-                            </LinearGradientBrush>
-                        </Border.Background>
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.5" Color="#000000"/>
-                        </Border.Effect>
-                        <Image Source="windvb.ico" Width="52" Height="52" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <Border CornerRadius="12" Padding="5" HorizontalAlignment="Left" Margin="0,0,0,12" Background="#0A0E16" BorderBrush="#25334D" BorderThickness="1">
+                        <Image Source="windvb.ico" Width="50" Height="50" RenderOptions.BitmapScalingMode="HighQuality"/>
                     </Border>
-                    <TextBlock Text="WinDvb" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF">
-                        <TextBlock.Effect>
-                            <DropShadowEffect BlurRadius="8" ShadowDepth="1" Opacity="0.55" Color="#000000"/>
-                        </TextBlock.Effect>
-                    </TextBlock>
-                    <Border CornerRadius="9" Padding="9,2.5" HorizontalAlignment="Left" Margin="0,5,0,14" BorderBrush="#70D7FA" BorderThickness="1">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                <GradientStop Color="#4438BDF8" Offset="0"/>
-                                <GradientStop Color="#220284C7" Offset="1"/>
-                            </LinearGradientBrush>
-                        </Border.Background>
-                        <TextBlock Text="v3.3.0 · Aero · x64" FontSize="11" FontWeight="SemiBold" Foreground="#A5ECFF"/>
+                    <TextBlock Text="WinDvb" FontSize="25" FontWeight="Bold" Foreground="#F1F5F9"/>
+                    <Border CornerRadius="6" Padding="8,2.5" HorizontalAlignment="Left" Margin="0,6,0,14" Background="#13293D" BorderBrush="#22D3EE" BorderThickness="1">
+                        <TextBlock Text="v3.3.1 · RF Studio · x64" FontSize="11" FontWeight="SemiBold" Foreground="#67E8F9"/>
                     </Border>
-                    <TextBlock x:Name="SideBlurb" Text="Native Zero-HTTP Digital TV Player with Embedded LibVLC, RF Lab &amp; WinUSB Driver Assistant."
-                               Foreground="#CEE2F5" FontSize="12" TextWrapping="Wrap" LineHeight="17.5"/>
+                    <TextBlock x:Name="SideBlurb" Text="Native Windows DVB-T TV, FM Stereo RDS &amp; DAB/DAB+ Radio Studio with WinUSB Driver Assistant."
+                               Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" LineHeight="17.5"/>
 
                     <StackPanel x:Name="SideSteps" Margin="0,22,0,0">
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">

@@ -87,9 +87,9 @@ public partial class SetupWindow : Window
         BtnCancel.Content = _es ? "Cancelar" : "Cancel";
 
         P0Sub.Text = _es
-            ? "Instala WinDvb 3.3.0 en Archivos de programa con Radio Studio (FM RDS + DAB/DAB+), aceleración GPU activa y asistente WinUSB."
-            : "Installs WinDvb 3.3.0 system-wide into Program Files with Radio Studio (FM RDS + DAB/DAB+), hardware decoding ON, and live WinUSB guidance.";
-        P0H.Text = _es ? "Novedades en WinDvb 3.3.0 — Radio Studio (FM RDS + DAB/DAB+):" : "What's new in WinDvb 3.3.0 — Radio Studio (FM RDS + DAB/DAB+):";
+            ? "Instala WinDvb 3.3.1 en Archivos de programa con Radio Studio (FM RDS + DAB/DAB+), aceleración GPU activa y asistente WinUSB."
+            : "Installs WinDvb 3.3.1 system-wide into Program Files with Radio Studio (FM RDS + DAB/DAB+), hardware decoding ON, and live WinUSB guidance.";
+        P0H.Text = _es ? "Novedades en WinDvb 3.3.1 — Radio Studio (FM RDS + DAB/DAB+):" : "What's new in WinDvb 3.3.1 — Radio Studio (FM RDS + DAB/DAB+):";
         P0F1.Text = _es
             ? "•  Nuevo Radio Studio nativo: FM Estéreo + decodificador RDS completo (PI/PS/RT/PTY/AF) y escáner con guardado persistente"
             : "•  New native Radio Studio: WBFM Stereo + full IEC 62106 RDS decoder (PI/PS/RT/PTY/AF) with persistent station scanner";
@@ -116,12 +116,12 @@ public partial class SetupWindow : Window
             ? "Descargar y abrir Zadig 2.9 oficial (Admin)"
             : "Download & Launch Official Zadig 2.9 (Admin)";
         DetailText.Text = _es
-            ? "Extrayendo WinDvb 3.3.0 y LibVLC integrado en Archivos de programa..."
-            : "Extracting WinDvb 3.3.0 & embedded LibVLC binaries to Program Files...";
+            ? "Extrayendo WinDvb 3.3.1 y LibVLC integrado en Archivos de programa..."
+            : "Extracting WinDvb 3.3.1 & embedded LibVLC binaries to Program Files...";
         P5Title.Text = _es ? "✓ ¡Instalación completada!" : "✓ Installation Complete!";
         P5Sub.Text = _es
-            ? "WinDvb 3.3.0 se ha instalado en Archivos de programa con accesos directos y desinstalador."
-            : "WinDvb 3.3.0 is installed in Program Files with shortcuts and Windows uninstaller. Click Finish to launch!";
+            ? "WinDvb 3.3.1 se ha instalado en Archivos de programa con accesos directos y desinstalador."
+            : "WinDvb 3.3.1 is installed in Program Files with shortcuts and Windows uninstaller. Click Finish to launch!";
 
         string[] labels = _es
             ? ["Bienvenida", "Licencia (GPL-3.0)", "Carpeta y opciones", "Driver WinUSB", "Instalación", "Finalizado"]
@@ -168,8 +168,8 @@ public partial class SetupWindow : Window
         }
         else
         {
-            Title = _es ? "Instalador de WinDvb 3.3.0 (Administrador)" : "WinDvb 3.3.0 Setup (Administrator)";
-            TitleText.Text = _es ? "Instalar WinDvb 3.3.0" : "Install WinDvb 3.3.0";
+            Title = _es ? "Instalador de WinDvb 3.3.1 (Administrador)" : "WinDvb 3.3.1 Setup (Administrator)";
+            TitleText.Text = _es ? "Instalar WinDvb 3.3.1" : "Install WinDvb 3.3.1";
             BtnAction.Content = _page switch
             {
                 3 => _es ? "Instalar" : "Install",
@@ -246,7 +246,7 @@ public partial class SetupWindow : Window
             if (!File.Exists(dest))
             {
                 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("WinDvb-Setup/3.3.0");
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("WinDvb-Setup/3.3.1");
                 var bytes = await http.GetByteArrayAsync(OfficialZadigUrl);
                 await File.WriteAllBytesAsync(dest, bytes);
             }
@@ -397,7 +397,7 @@ public partial class SetupWindow : Window
                 Dispatcher.Invoke(() =>
                 {
                     ProgressBar.Value = 35;
-                    StatusText.Text = _es ? "Extrayendo WinDvb 3.3.0 y LibVLC en Archivos de programa..." : "Extracting WinDvb 3.3.0 & embedded LibVLC...";
+                    StatusText.Text = _es ? "Extrayendo WinDvb 3.3.1 y LibVLC en Archivos de programa..." : "Extracting WinDvb 3.3.1 & embedded LibVLC...";
                 });
                 Directory.CreateDirectory(_installDir);
 
@@ -436,7 +436,7 @@ public partial class SetupWindow : Window
 
                 using var key = Registry.LocalMachine.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\WinDvb");
                 key.SetValue("DisplayName", "WinDvb — Digital TV Player (WinUSB)");
-                key.SetValue("DisplayVersion", "3.3.0");
+                key.SetValue("DisplayVersion", "3.3.1");
                 key.SetValue("Publisher", "virutas7");
                 key.SetValue("InstallLocation", _installDir);
                 key.SetValue("DisplayIcon", exePath);
@@ -477,7 +477,7 @@ public partial class SetupWindow : Window
             var payload = new
             {
                 installedAtUtc = DateTimeOffset.UtcNow.ToString("O"),
-                installerVersion = "3.3.0",
+                installerVersion = "3.3.1",
                 installDurationMs = durationMs,
                 winUsbReady,
                 tunersDetected,

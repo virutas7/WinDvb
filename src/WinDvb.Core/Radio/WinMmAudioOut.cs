@@ -8,7 +8,7 @@ namespace WinDvb.Core.Radio;
 /// </summary>
 public sealed class WinMmAudioOut : IDisposable
 {
-    private const int BufferCount = 8;
+    private const int BufferCount = 16;
     private const int WAVE_MAPPER = -1;
     private const int WAVE_FORMAT_PCM = 1;
 
@@ -126,11 +126,11 @@ public sealed class WinMmAudioOut : IDisposable
             IntPtr hdrPtr = _hdrPtrs[idx];
             var hdr = Marshal.PtrToStructure<WAVEHDR>(hdrPtr);
 
-            // Wait briefly if this ring slot is still playing (drop if full to prevent lag buildup)
+            // Wait cleanly if this ring slot is still playing (keeps 48 kHz audio cadence rock-solid)
             int spins = 0;
-            while ((hdr.dwFlags & WHDR_DONE) == 0 && (hdr.dwFlags & WHDR_PREPARED) != 0 && spins < 4)
+            while ((hdr.dwFlags & WHDR_DONE) == 0 && (hdr.dwFlags & WHDR_PREPARED) != 0 && spins < 12)
             {
-                Thread.Sleep(5);
+                Thread.Sleep(3);
                 hdr = Marshal.PtrToStructure<WAVEHDR>(hdrPtr);
                 spins++;
             }

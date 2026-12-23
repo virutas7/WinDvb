@@ -126,10 +126,10 @@ public sealed class DabOfdmEngine
         }
         avgPwr /= Math.Max(1, count);
 
-        // Compute NULL-to-signal ratio (real DAB signal shows > 4.5 dB dip during NULL symbol)
+        // Compute NULL-to-signal ratio (real DAB Mode I ensemble shows >= 6.5 dB dip during NULL symbol; noise peaks ~3-5 dB)
         double dipDb = minPwr > 1e-12 ? 10.0 * Math.Log10(avgPwr / minPwr) : 0;
         SnrDb = Math.Round(Math.Clamp(dipDb, 0.0, 35.0), 1);
-        TimeSynced = dipDb >= 4.5;
+        TimeSynced = dipDb >= 6.5;
 
         // Always update 64-bin live spectrum from one 2048-point FFT
         int specStart = Math.Min(minPos + DabConstants.NullSamples + DabConstants.GuardSamples, _writeCount - DabConstants.FftSize);

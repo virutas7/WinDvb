@@ -1,4 +1,4 @@
-# WinDvb 3.3.0 — Native Windows DVB-T TV, FM Stereo RDS & DAB/DAB+ Radio Studio
+# WinDvb 3.3.1 — Native Windows DVB-T TV, FM Stereo RDS & DAB/DAB+ Radio Studio
 
 [![Release](https://img.shields.io/github/v/release/virutas7/WinDvb?style=flat-square&color=38bdf8)](https://github.com/virutas7/WinDvb/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0ea5e9?style=flat-square)](https://virutas7.github.io/WinDvb/)
@@ -11,7 +11,7 @@
 
 ---
 
-## What's New in 3.3.0
+## What's New in 3.3.1
 
 - **New Dedicated Radio Studio (FM Stereo RDS + DAB/DAB+)** — Seamless hardware mode switching between RTL2832U native DVB-T demodulation and SDR IQ baseband over the exact same WinUSB driver (zero extra drivers, Bias-T kept strictly 0V OFF).
 - **WBFM Stereo + Full IEC 62106 RDS Decoder** — Exact 960 kHz IQ baseband (zero drift on 28.8 MHz XTAL), 19 kHz stereo pilot PLL, 50/75 µs de-emphasis, linear-phase 57 kHz Manchester matched-filter RDS decoder (PI, PS, RadioText 2A/2B, PTY, TP/TA, MS, CT, AF), Smart Software AGC + manual RF gain (`0.0–49.6 dB`), FM band auto-scanner (`87.5–108.0 MHz`), native WinMM stereo PCM audio, and persistent saved stations (`radio_stations.json`).
@@ -36,7 +36,7 @@
 ## Quick Start
 
 1. **Bind WinUSB once per dongle:** Run [Zadig](https://zadig.akeo.ie/) → `Options` → `List All Devices` → select your tuner (`Bulk-In, Interface (Interface 0)`) → select **WinUSB** → **Replace Driver**.
-2. **Install WinDvb:** Download **`WinDvb-Setup-3.3.0.exe`** from the [Latest Release](https://github.com/virutas7/WinDvb/releases/latest) (or extract `WinDvb-3.3.0-win-x64.zip`).
+2. **Install WinDvb:** Download **`WinDvb-Setup-3.3.1.exe`** from the [Latest Release](https://github.com/virutas7/WinDvb/releases/latest) (or extract `WinDvb-3.3.1-win-x64.zip`).
 3. **Follow the animated Setup Guide**, click **Connect**, scan your region, and watch live TV.
 
 ---

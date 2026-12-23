@@ -36,7 +36,7 @@ public sealed class SpectrumPoint
 
 public sealed class WinDvbStatusSnapshot
 {
-    public string AppVersion { get; init; } = "3.3.0";
+    public string AppVersion { get; init; } = "3.3.1";
     public bool Open { get; init; }
     public string DeviceName { get; init; } = "";
     public string DebugInfo { get; init; } = "";
@@ -93,7 +93,7 @@ public sealed class WinDvbStatusSnapshot
 /// </summary>
 public sealed class WinDvbEngine : IDisposable
 {
-    public const string CurrentVersion = "3.3.0";
+    public const string CurrentVersion = "3.3.1";
 
     public RadioEngine Radio { get; } = new();
     private volatile bool _radioActive;
@@ -154,6 +154,7 @@ public sealed class WinDvbEngine : IDisposable
     {
         Port = port;
         Telemetry = telemetry;
+        Radio.Telemetry = telemetry;
         _savedChannels = ChannelStore.Load();
     }
 

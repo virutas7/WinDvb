@@ -11,6 +11,10 @@ const ALLOWED_TYPES = new Set([
   "tune_sample",
   "scan_summary",
   "playback_proof",
+  "fm_scan",
+  "fm_rds",
+  "dab_scan",
+  "dab_tune",
   "error"
 ]);
 
