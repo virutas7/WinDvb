@@ -102,6 +102,13 @@
   .tag-green { background: rgba(16,185,129,0.12); color: #34d399; border: 1px solid rgba(16,185,129,0.3); }
   .tag-amber { background: rgba(245,158,11,0.12); color: #fbbf24; border: 1px solid rgba(245,158,11,0.3); }
 
+  .gallery { display: grid; grid-template-columns: 1fr; gap: 18px; margin-top: 14px; }
+  .shot-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+  .shot-card img { width: 100%; display: block; border-bottom: 1px solid var(--border); }
+  .shot-cap { padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); }
+  .shot-cap strong { color: var(--text); }
+  @media (min-width: 820px) { .gallery-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } }
+
   footer { margin: 44px 0 28px; text-align: center; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--border); padding-top: 20px; }
 </style>
 </head>
@@ -145,6 +152,33 @@
       <div class="metric"><div class="k">HARDWARE SAFETY</div><div class="v green">Blog V4 · Bias-T 0V OFF</div></div>
     </div>
   </section>
+
+  <h2 id="screenshots" class="section-title" data-en="Interface Showcase" data-es="Capturas de la Interfaz">Interface Showcase</h2>
+  <div class="gallery">
+    <div class="shot-card">
+      <img src="screenshots/live-tv.png" alt="WinDvb 3.3.1 Live TV and Channel Guide" loading="lazy">
+      <div class="shot-cap">
+        <strong data-en="Live Digital TV &amp; Channel Guide" data-es="TDT en Directo y Guía de Canales">Live Digital TV &amp; Channel Guide</strong>
+        <span>RTL-SDR Blog V4 · Zero-HTTP RAM · DXVA2/D3D11VA</span>
+      </div>
+    </div>
+    <div class="gallery-2">
+      <div class="shot-card">
+        <img src="screenshots/radio-fm.png" alt="WinDvb 3.3.1 Radio Studio FM Stereo RDS" loading="lazy">
+        <div class="shot-cap">
+          <strong data-en="Radio Studio — FM Stereo + RDS" data-es="Radio Studio — FM Estéreo + RDS">Radio Studio — FM Stereo + RDS</strong>
+          <span>960 kHz IQ · Smart AGC · IEC 62106 RDS</span>
+        </div>
+      </div>
+      <div class="shot-card">
+        <img src="screenshots/radio-dab.png" alt="WinDvb 3.3.1 Radio Studio DAB/DAB+" loading="lazy">
+        <div class="shot-cap">
+          <strong data-en="Radio Studio — Band III DAB/DAB+" data-es="Radio Studio — DAB/DAB+ Banda III">Radio Studio — Band III DAB/DAB+</strong>
+          <span>5A–13F · Mode I OFDM · welle.io FIC</span>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <h2 id="features" class="section-title" data-en="What's inside WinDvb 3.3.1" data-es="Qué incluye WinDvb 3.3.1">What's inside WinDvb 3.3.1</h2>
   <div class="grid">
