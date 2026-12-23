@@ -862,12 +862,14 @@ public partial class MainWindow : Window
     {
         if (!IsLoaded || sender is not RadioButton rb || rb.Tag is not string tag) return;
         ViewLive.Visibility = tag == "live" ? Visibility.Visible : Visibility.Collapsed;
+        ViewRadio.Visibility = tag == "radio" ? Visibility.Visible : Visibility.Collapsed;
         ViewScan.Visibility = tag == "scan" ? Visibility.Visible : Visibility.Collapsed;
         ViewDvr.Visibility = tag == "dvr" ? Visibility.Visible : Visibility.Collapsed;
         ViewSignal.Visibility = tag == "signal" ? Visibility.Visible : Visibility.Collapsed;
         ViewLab.Visibility = tag == "lab" ? Visibility.Visible : Visibility.Collapsed;
         ViewSettings.Visibility = tag == "settings" ? Visibility.Visible : Visibility.Collapsed;
 
+        if (tag == "radio") InitRadioTabUi();
         if (tag == "dvr") ReloadRecordings();
         if (tag == "settings") TxtPendingEvents.Text = (_telemetry?.GetPendingCount() ?? 0).ToString();
 
@@ -1383,6 +1385,10 @@ public partial class MainWindow : Window
         TxtScanPct.Text = $"{s.ScanPct}%";
         if (!string.IsNullOrEmpty(s.ScanText))
             TxtScanStatus.Text = s.ScanText;
+
+        // Radio Studio live telemetry refresh
+        if (ViewRadio.Visibility == Visibility.Visible)
+            RefreshRadioUiTick();
 
         if (s.LiveServices.Count > 0)
             ReloadChannels();

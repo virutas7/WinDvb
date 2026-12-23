@@ -1,4 +1,4 @@
-# WinDvb 3.2.0 — Frutiger Aero Native Digital TV Player & WinUSB Driver Suite
+# WinDvb 3.3.0 — Native Windows DVB-T TV, FM Stereo RDS & DAB/DAB+ Radio Studio
 
 [![Release](https://img.shields.io/github/v/release/virutas7/WinDvb?style=flat-square&color=38bdf8)](https://github.com/virutas7/WinDvb/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0ea5e9?style=flat-square)](https://virutas7.github.io/WinDvb/)
@@ -11,15 +11,13 @@
 
 ---
 
-## What's New in 3.2.0
+## What's New in 3.3.0
 
-- **Frutiger Aero + Skeuomorphic Hardware UI & New RF Icon** — Glossy sapphire-aqua desktop chrome, recessed VFD/LCD status deck, jewel LED indicators, matching installer & website, and a custom antenna + oscilloscope + SMA icon.
-- **Instant Async Startup & GPU Decoding ON** — Off-UI-thread `LibVLC` initialization and VID/PID pre-filtered USB discovery make startup snappy while DXVA2/D3D11VA hardware decoding is enabled by default.
-- **Live Video, Audio Lip-Sync & Buffer Controls** — Real-time brightness, contrast, saturation, gamma, audio delay (`-500..+500 ms`), and live caching buffer slider (`300..2000 ms`).
-- **100% Native Zero-HTTP Playback** — Feeds aligned 188-byte MPEG-TS packets directly into embedded **LibVLC 3.0.24** in RAM via `StreamMediaInput` (zero local HTTP server by default; optional LAN HTTP server available in RF Lab).
-- **Experimental RF & Audio Lab** — Interactive **UHF Spectrum Sweep (Ch 21–60)**, live **MPEG-TS PID Inspector**, native **10-band LibVLC Audio Equalizer**, **Channel-Pack `.json` Plugins**, and optional post-recording hook.
-- **Elevated Admin Installer with Live WinUSB Assistant** — Installs system-wide to `C:\Program Files\WinDvb`, detects USB DVB tuners & current driver in real time, launches official signed **Zadig 2.9** elevated, and records anonymous install duration/status metadata.
-- **Anonymous Technical Diagnostics (Default-On, Manual Off)** — Quietly queues anonymous install timing, startup performance, RF metrics, LibVLC decode proof counters, and scrubbed crash traces (disable anytime in **Settings → Advanced Diagnostics**). **Never** collects IP addresses, usernames, hostnames, screenshots, or video/audio content.
+- **New Dedicated Radio Studio (FM Stereo RDS + DAB/DAB+)** — Seamless hardware mode switching between RTL2832U native DVB-T demodulation and SDR IQ baseband over the exact same WinUSB driver (zero extra drivers, Bias-T kept strictly 0V OFF).
+- **WBFM Stereo + Full IEC 62106 RDS Decoder** — Exact 960 kHz IQ baseband (zero drift on 28.8 MHz XTAL), 19 kHz stereo pilot PLL, 50/75 µs de-emphasis, linear-phase 57 kHz Manchester matched-filter RDS decoder (PI, PS, RadioText 2A/2B, PTY, TP/TA, MS, CT, AF), Smart Software AGC + manual RF gain (`0.0–49.6 dB`), FM band auto-scanner (`87.5–108.0 MHz`), native WinMM stereo PCM audio, and persistent saved stations (`radio_stations.json`).
+- **Band III DAB / DAB+ Engine (Modeled on `welle.io`)** — Complete 38-channel Band III plan (`5A–13F`, `174.928–239.200 MHz`), `2.048 MS/s` Mode I OFDM (`2048`-FFT, NULL-symbol sync & SNR, cyclic-prefix fine frequency offset), 64-state Rate-1/4 Viterbi FIC decoder, CRC-16-CCITT, FIG `0/1`/`0/2`/`1/0`/`1/1` ensemble & service parser, persistent DAB service store, and built-in deterministic self-test.
+- **Clean "Modern RF Studio" Redesign** — Replaces the v3.2 Frutiger Aero theme with a crisp, high-contrast obsidian & cyan/emerald/amber instrument layout with live 64-bin baseband spectrum and stereo VU meters.
+- **Zero-HTTP RAM TV Playback & GPU Decoding** — Direct 188-byte MPEG-TS to embedded LibVLC 3.0.24 in memory with DXVA2/D3D11VA hardware decoding enabled by default.
 
 ---
 
@@ -27,8 +25,8 @@
 
 | Device Family | Chipsets / Tuners | Standards | Status |
 | :--- | :--- | :--- | :--- |
-| **RTL-SDR Blog V4** | RTL2832U + R828D (28.8 MHz TCXO, Bias-T 0V safe) | DVB-T | **Hardware-verified** |
-| **RTL2832U / RTL2832P** | R820T, R820T2, R828D, FC0012/13, E4000 | DVB-T | **Supported (WinUSB)** |
+| **RTL-SDR Blog V4** | RTL2832U + R828D (28.8 MHz TCXO, Bias-T 0V safe) | DVB-T · FM RDS · DAB/DAB+ | **Hardware-verified** |
+| **RTL2832U / RTL2832P** | R820T, R820T2, R828D, FC0012/13, E4000 | DVB-T · FM RDS · DAB/DAB+ | **Supported (WinUSB)** |
 | **Astrometa** | RTL2832P + MN88473 / CXD2837ER | DVB-T / T2 / C | Experimental (firmwares bundled) |
 | **MyGica / Geniatech** | T230, T230C, T230C2, PT362 (Si2168 + Si2157) | DVB-T / T2 / C | Experimental (full tune WIP) |
 | **AF9035 / IT9135 / IT9303** | Afatech / ITE USB DVB-T | DVB-T | Experimental (full tune WIP) |
@@ -38,7 +36,7 @@
 ## Quick Start
 
 1. **Bind WinUSB once per dongle:** Run [Zadig](https://zadig.akeo.ie/) → `Options` → `List All Devices` → select your tuner (`Bulk-In, Interface (Interface 0)`) → select **WinUSB** → **Replace Driver**.
-2. **Install WinDvb:** Download **`WinDvb-Setup-3.2.0.exe`** from the [Latest Release](https://github.com/virutas7/WinDvb/releases/latest) (or extract `WinDvb-3.2.0-win-x64.zip`).
+2. **Install WinDvb:** Download **`WinDvb-Setup-3.3.0.exe`** from the [Latest Release](https://github.com/virutas7/WinDvb/releases/latest) (or extract `WinDvb-3.3.0-win-x64.zip`).
 3. **Follow the animated Setup Guide**, click **Connect**, scan your region, and watch live TV.
 
 ---

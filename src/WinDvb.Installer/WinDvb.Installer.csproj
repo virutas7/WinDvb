@@ -7,9 +7,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <AssemblyName>WinDvb-Setup-3.2.0</AssemblyName>
+    <AssemblyName>WinDvb-Setup-3.3.0</AssemblyName>
     <RootNamespace>WinDvb.Installer</RootNamespace>
-    <Version>3.2.0</Version>
+    <Version>3.3.0</Version>
     <ApplicationIcon>windvb.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Product>WinDvb Setup</Product>

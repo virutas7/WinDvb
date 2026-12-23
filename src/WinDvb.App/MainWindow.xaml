@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
         xmlns:loc="clr-namespace:WinDvb.App.Localization"
-        Title="WinDvb 3.2.0"
+        Title="WinDvb 3.3.0"
         Icon="windvb.ico"
         Width="1400" Height="860"
         MinWidth="1080" MinHeight="700"
@@ -37,8 +37,8 @@
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
                     <Image Source="windvb.ico" Width="28" Height="28" Margin="0,0,9,0"/>
                     <TextBlock Text="WinDvb" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"/>
-                    <Border Background="#1F38BDF8" BorderBrush="#5538BDF8" BorderThickness="1" CornerRadius="9" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="3.2" FontSize="10.5" FontWeight="Bold" Foreground="#7DD3FC"/>
+                    <Border Background="#1822D3EE" BorderBrush="#5522D3EE" BorderThickness="1" CornerRadius="8" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="3.3" FontSize="10.5" FontWeight="Bold" Foreground="#67E8F9"/>
                     </Border>
                 </StackPanel>
 
@@ -115,6 +115,14 @@
                             <Path Data="M2,4 L22,4 L22,18 L2,18 Z M8,21 L16,21 M12,18 L12,21"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.7" Fill="Transparent" Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center"/>
                             <TextBlock Text="{Binding NavLive}" FontSize="10.5" Margin="0,4,0,0" HorizontalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                        </StackPanel>
+                    </RadioButton>
+
+                    <RadioButton x:Name="NavRadioBtn" Style="{StaticResource NavRailButton}" GroupName="MainNav" Tag="radio" Checked="OnNavChecked">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Path Data="M4,9 L20,9 L20,20 L4,20 Z M6,9 L17,3 M9,14.5 A2.5,2.5 0 1,1 9,14.49 M14,13 L17,13 M14,16 L17,16"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.6" Fill="Transparent" Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Radio" FontSize="10.5" Margin="0,4,0,0" HorizontalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                         </StackPanel>
                     </RadioButton>
 
@@ -796,6 +804,307 @@
                     </Border>
                 </StackPanel>
             </ScrollViewer>
+
+            <!-- ================= VIEW 6: RADIO STUDIO (FM STEREO RDS + DAB / DAB+) ================= -->
+            <Grid x:Name="ViewRadio" Visibility="Collapsed" Margin="20,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="340"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- LEFT: MAIN RECEIVER DECK -->
+                <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <!-- Header & Sub-Band Switcher -->
+                        <Grid Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="Radio Studio — FM RDS &amp; DAB/DAB+" FontSize="22" FontWeight="Bold"/>
+                                <TextBlock Text="Native RTL2832U IQ receiver · WBFM Stereo + IEC 62106 RDS · Band III Mode I DAB/DAB+ (welle.io)"
+                                           FontSize="12.5" Foreground="{StaticResource TextMuted}" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Border Background="#0C1018" BorderBrush="#26334B" BorderThickness="1" CornerRadius="8" Padding="3" Margin="0,0,10,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="RbRadioFm" Style="{StaticResource PillRadio}" Content="FM Radio (RDS)" GroupName="RadioSubBand" IsChecked="True" Checked="OnRadioSubBandChanged"/>
+                                        <RadioButton x:Name="RbRadioDab" Style="{StaticResource PillRadio}" Content="DAB / DAB+" GroupName="RadioSubBand" Checked="OnRadioSubBandChanged"/>
+                                    </StackPanel>
+                                </Border>
+                                <Button x:Name="BtnRadioStop" Style="{StaticResource DangerButton}" Content="■ Stop" Padding="12,6" Click="OnRadioStopClick"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- ===== FM RADIO PANEL ===== -->
+                        <StackPanel x:Name="PanelRadioFm">
+                            <!-- Hero Frequency + RDS Display -->
+                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12" Padding="18">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <Grid Grid.Row="0">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                                                <TextBlock x:Name="TxtFmFreq" Text="92.9" FontFamily="Consolas" FontSize="44" FontWeight="Bold" Foreground="#22D3EE"/>
+                                                <TextBlock Text=" MHz" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}" VerticalAlignment="Bottom" Margin="2,0,16,8"/>
+                                                <TextBlock x:Name="TxtRdsPs" Text="READY" FontSize="26" FontWeight="Bold" Foreground="#F1F5F9" VerticalAlignment="Bottom" Margin="0,0,0,6"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="TxtRdsRt" Text="Tune a station or click Auto-Scan FM to populate RDS station names and RadioText."
+                                                       FontSize="13" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
+                                        </StackPanel>
+
+                                        <!-- Live Status Pills -->
+                                        <WrapPanel HorizontalAlignment="Right" VerticalAlignment="Top" MaxWidth="280">
+                                            <Border x:Name="PillFmStereo" Background="#121A2A" BorderBrush="#28354D" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="4,0,0,4">
+                                                <TextBlock x:Name="TxtPillStereo" Text="MONO" FontSize="11" FontWeight="Bold" Foreground="#64748B"/>
+                                            </Border>
+                                            <Border x:Name="PillRdsSync" Background="#121A2A" BorderBrush="#28354D" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="4,0,0,4">
+                                                <TextBlock x:Name="TxtPillRds" Text="RDS —" FontSize="11" FontWeight="Bold" Foreground="#64748B"/>
+                                            </Border>
+                                            <Border Background="#121A2A" BorderBrush="#28354D" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="4,0,0,4">
+                                                <TextBlock x:Name="TxtRdsPi" Text="PI: ----" FontFamily="Consolas" FontSize="11" Foreground="#CBD5E1"/>
+                                            </Border>
+                                            <Border Background="#121A2A" BorderBrush="#28354D" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="4,0,0,4">
+                                                <TextBlock x:Name="TxtRdsPty" Text="PTY: —" FontSize="11" Foreground="#FBBF24"/>
+                                            </Border>
+                                            <Border Background="#121A2A" BorderBrush="#28354D" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="4,0,0,4">
+                                                <TextBlock x:Name="TxtRdsMeta" Text="M/S · TP" FontSize="11" Foreground="#94A3B8"/>
+                                            </Border>
+                                        </WrapPanel>
+                                    </Grid>
+
+                                    <!-- Interactive FM Tuning Dial -->
+                                    <Grid Grid.Row="1" Margin="0,14,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Button Grid.Column="0" Style="{StaticResource DarkButton}" Content="-0.1" Padding="10,5" Margin="0,0,10,0" Click="OnFmStepDown"/>
+                                        <Slider x:Name="SldFmFreq" Grid.Column="1" Minimum="87.5" Maximum="108.0" Value="92.9" TickFrequency="0.1" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="OnFmSliderChanged"/>
+                                        <Button Grid.Column="2" Style="{StaticResource DarkButton}" Content="+0.1" Padding="10,5" Margin="10,0,0,0" Click="OnFmStepUp"/>
+                                    </Grid>
+
+                                    <!-- Action Buttons -->
+                                    <WrapPanel Grid.Row="2" Margin="0,6,0,0">
+                                        <TextBox x:Name="TxtFmFreqInput" Width="86" Text="92.9" Margin="0,0,8,0" VerticalContentAlignment="Center"/>
+                                        <Button Style="{StaticResource PrimaryButton}" Content="▶ Tune FM" Margin="0,0,8,0" Click="OnFmTuneClick"/>
+                                        <Button x:Name="BtnFmScan" Style="{StaticResource DarkButton}" Content="Auto-Scan FM (87.5–108)" Margin="0,0,8,0" Click="OnFmScanClick"/>
+                                        <Button Style="{StaticResource DarkButton}" Content="★ Save Station" Margin="0,0,8,0" Click="OnFmSaveCurrentClick"/>
+                                        <TextBlock x:Name="TxtRdsAf" Text="" FontSize="11.5" Foreground="#67E8F9" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                    </WrapPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- FM Audio & RF Controls -->
+                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.1*"/>
+                                        <ColumnDefinition Width="16"/>
+                                        <ColumnDefinition Width="0.9*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Gain & Audio Controls -->
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="RF Gain &amp; Audio Controls" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                        <Grid Margin="0,0,0,8">
+                                            <CheckBox x:Name="ChkRadioAgc" Content="Auto RF Gain (Smart AGC)" IsChecked="True" Checked="OnRadioGainChanged" Unchecked="OnRadioGainChanged"/>
+                                            <TextBlock x:Name="TxtRadioGainDb" Text="29.7 dB" FontFamily="Consolas" FontSize="12" Foreground="#F59E0B" FontWeight="Bold" HorizontalAlignment="Right"/>
+                                        </Grid>
+                                        <Slider x:Name="SldRadioGain" Minimum="0" Maximum="49.6" Value="29.7" TickFrequency="1" IsEnabled="False" ValueChanged="OnRadioGainSliderChanged" Margin="0,0,0,10"/>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button x:Name="BtnRadioMute" Grid.Column="0" Style="{StaticResource DarkButton}" Content="🔊" Padding="8,4" Margin="0,0,8,0" Click="OnRadioMuteClick"/>
+                                            <Slider x:Name="SldRadioVol" Grid.Column="1" Minimum="0" Maximum="100" Value="85" VerticalAlignment="Center" ValueChanged="OnRadioVolChanged"/>
+                                            <TextBlock x:Name="TxtRadioVol" Grid.Column="2" Text="85%" FontFamily="Consolas" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                        </Grid>
+
+                                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                            <CheckBox x:Name="ChkFmMono" Content="Force Mono" Margin="0,0,16,0" Checked="OnFmOptionChanged" Unchecked="OnFmOptionChanged"/>
+                                            <TextBlock Text="De-emphasis:" FontSize="12" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <ComboBox x:Name="CmbDeEmp" Width="96" SelectionChanged="OnFmOptionChanged">
+                                                <ComboBoxItem Content="50 µs (EU)" Tag="50" IsSelected="True"/>
+                                                <ComboBoxItem Content="75 µs (US)" Tag="75"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <!-- Live Metering & Stereo VU -->
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Live Signal &amp; Stereo VU" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                        <UniformGrid Columns="2" Margin="-4,0,-4,8">
+                                            <Border Style="{StaticResource LcdPanel}" Margin="4">
+                                                <StackPanel>
+                                                    <TextBlock Text="RF SNR" FontSize="10.5" Foreground="{StaticResource TextMuted}"/>
+                                                    <TextBlock x:Name="TxtFmSnr" Text="0.0 dB" FontFamily="Consolas" FontSize="16" FontWeight="Bold" Foreground="#10B981"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource LcdPanel}" Margin="4">
+                                                <StackPanel>
+                                                    <TextBlock Text="IQ LEVEL / CLIP" FontSize="10.5" Foreground="{StaticResource TextMuted}"/>
+                                                    <TextBlock x:Name="TxtFmDbfs" Text="-90 dBFS" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="#22D3EE"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </UniformGrid>
+                                        <Grid Margin="0,2,0,4">
+                                            <TextBlock Text="L" FontFamily="Consolas" FontSize="11" Foreground="{StaticResource TextMuted}" Width="14"/>
+                                            <ProgressBar x:Name="PbVuL" Minimum="0" Maximum="100" Value="0" Margin="18,0,0,0" Foreground="#10B981"/>
+                                        </Grid>
+                                        <Grid Margin="0,2,0,4">
+                                            <TextBlock Text="R" FontFamily="Consolas" FontSize="11" Foreground="{StaticResource TextMuted}" Width="14"/>
+                                            <ProgressBar x:Name="PbVuR" Minimum="0" Maximum="100" Value="0" Margin="18,0,0,0" Foreground="#22D3EE"/>
+                                        </Grid>
+                                        <TextBlock x:Name="TxtRdsStats" Text="RDS Quality: 0% · Groups: 0 · CT: —" FontFamily="Consolas" FontSize="11" Foreground="{StaticResource TextMuted}" Margin="0,6,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- ===== DAB / DAB+ PANEL (welle.io Mode I) ===== -->
+                        <StackPanel x:Name="PanelRadioDab" Visibility="Collapsed">
+                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12" Padding="18">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                                                <TextBlock x:Name="TxtDabChBig" Text="11B" FontFamily="Consolas" FontSize="38" FontWeight="Bold" Foreground="#22D3EE"/>
+                                                <TextBlock x:Name="TxtDabFreqBig" Text=" · 218.640 MHz" FontFamily="Consolas" FontSize="16" Foreground="{StaticResource TextMuted}" VerticalAlignment="Bottom" Margin="4,0,14,7"/>
+                                                <TextBlock x:Name="TxtDabEnsemble" Text="No Ensemble" FontSize="22" FontWeight="Bold" VerticalAlignment="Bottom" Margin="0,0,0,5"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="TxtDabSub" Text="Band III (174.928 – 239.200 MHz, 5A–13F) · Mode I OFDM 2048-FFT + Viterbi FIC (welle.io architecture)"
+                                                       FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                            <Border x:Name="PillDabSync" Background="#121A2A" BorderBrush="#28354D" BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,6,0">
+                                                <TextBlock x:Name="TxtPillDabSync" Text="NO SYNC" FontSize="11" FontWeight="Bold" Foreground="#64748B"/>
+                                            </Border>
+                                            <Border Background="#121A2A" BorderBrush="#28354D" BorderThickness="1" CornerRadius="6" Padding="8,4">
+                                                <TextBlock x:Name="TxtDabEid" Text="EId: ----" FontFamily="Consolas" FontSize="11" Foreground="#CBD5E1"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <WrapPanel Margin="0,0,0,12">
+                                        <ComboBox x:Name="CmbDabChannel" Width="170" Margin="0,0,8,0"/>
+                                        <Button Style="{StaticResource PrimaryButton}" Content="▶ Tune DAB+" Margin="0,0,8,0" Click="OnDabTuneClick"/>
+                                        <Button x:Name="BtnDabScan" Style="{StaticResource DarkButton}" Content="Scan Band III (5A–13F)" Margin="0,0,8,0" Click="OnDabScanClick"/>
+                                        <Button Style="{StaticResource DarkButton}" Content="Verify DAB+ Engine (Self-Test)" Click="OnDabSelfTestClick"/>
+                                    </WrapPanel>
+
+                                    <UniformGrid Columns="4" Margin="-4,0">
+                                        <Border Style="{StaticResource LcdPanel}" Margin="4">
+                                            <StackPanel>
+                                                <TextBlock Text="NULL SNR" FontSize="10.5" Foreground="{StaticResource TextMuted}"/>
+                                                <TextBlock x:Name="TxtDabSnr" Text="0.0 dB" FontFamily="Consolas" FontSize="16" FontWeight="Bold" Foreground="#10B981"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Style="{StaticResource LcdPanel}" Margin="4">
+                                            <StackPanel>
+                                                <TextBlock Text="FREQ OFFSET" FontSize="10.5" Foreground="{StaticResource TextMuted}"/>
+                                                <TextBlock x:Name="TxtDabOffset" Text="0.0 Hz" FontFamily="Consolas" FontSize="16" FontWeight="Bold" Foreground="#22D3EE"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Style="{StaticResource LcdPanel}" Margin="4">
+                                            <StackPanel>
+                                                <TextBlock Text="FIC FIB CRC" FontSize="10.5" Foreground="{StaticResource TextMuted}"/>
+                                                <TextBlock x:Name="TxtDabCrc" Text="0 / 0" FontFamily="Consolas" FontSize="16" FontWeight="Bold" Foreground="#F59E0B"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Style="{StaticResource LcdPanel}" Margin="4">
+                                            <StackPanel>
+                                                <TextBlock Text="RF LEVEL" FontSize="10.5" Foreground="{StaticResource TextMuted}"/>
+                                                <TextBlock x:Name="TxtDabDbfs" Text="-90 dBFS" FontFamily="Consolas" FontSize="16" FontWeight="Bold" Foreground="#94A3B8"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Shared Live Spectrum + Scan Progress Bar -->
+                        <Border Style="{StaticResource GlassCard}">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <TextBlock Text="Live Baseband Spectrum &amp; Scanner" FontSize="13.5" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="TxtRadioScanStatus" Text="Idle" FontSize="12" Foreground="#67E8F9" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <ProgressBar x:Name="PbRadioScan" Minimum="0" Maximum="100" Value="0" Margin="0,0,0,10"/>
+                                <Border Style="{StaticResource LcdPanel}" Height="110" Padding="6">
+                                    <Canvas x:Name="RadioSpectrumCanvas" ClipToBounds="True"/>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- RIGHT: PERSISTENT SAVED RADIO STATIONS / DAB SERVICES -->
+                <Border Grid.Column="2" Style="{StaticResource GlassCard}" Padding="14">
+                    <DockPanel>
+                        <Grid DockPanel.Dock="Top" Margin="0,0,0,10">
+                            <TextBlock x:Name="TxtRadioListHeader" Text="Saved FM Stations" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                            <Button Style="{StaticResource DarkButton}" Content="Clear" Padding="9,4" HorizontalAlignment="Right" Click="OnRadioClearListClick"/>
+                        </Grid>
+
+                        <ListBox x:Name="LstFmStations" SelectionChanged="OnFmStationSelected">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding FrequencyMhz, StringFormat={}{0:F1}}" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="#22D3EE" Width="48" VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="1" Margin="6,0">
+                                            <TextBlock Text="{Binding DisplayTitle}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock FontSize="11" Foreground="{StaticResource TextMuted}" TextTrimming="CharacterEllipsis">
+                                                <Run Text="{Binding Pty}"/>
+                                                <Run Text=" · "/>
+                                                <Run Text="{Binding SnrDb, StringFormat={}{0:F1} dB}"/>
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Text="ST" FontSize="10.5" FontWeight="Bold" Foreground="#10B981" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <ListBox x:Name="LstDabServices" Visibility="Collapsed" SelectionChanged="OnDabServiceSelected">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding Channel}" FontFamily="Consolas" FontSize="13" FontWeight="Bold" Foreground="#22D3EE" Width="36" VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="1" Margin="6,0">
+                                            <TextBlock Text="{Binding ServiceLabel}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock FontSize="11" Foreground="{StaticResource TextMuted}" TextTrimming="CharacterEllipsis">
+                                                <Run Text="{Binding EnsembleLabel}"/>
+                                                <Run Text=" · "/>
+                                                <Run Text="{Binding BitrateKbps}"/>
+                                                <Run Text=" kbps"/>
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Text="{Binding ModeBadge}" FontSize="10.5" FontWeight="Bold" Foreground="#F59E0B" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </Border>
+            </Grid>
         </Grid>
     </Grid>
 </Window>

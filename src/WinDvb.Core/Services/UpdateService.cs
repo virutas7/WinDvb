@@ -21,7 +21,7 @@ public sealed class UpdateService
     public UpdateService()
     {
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("WinDvb/3.2.0");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("WinDvb/3.3.0");
         _http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
     }
 

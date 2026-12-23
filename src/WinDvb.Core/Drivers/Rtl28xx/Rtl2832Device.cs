@@ -41,6 +41,11 @@ public sealed class Rtl2832Device : IDvbDevice
     private bool _i2cGateOpen;
     private bool _opened;
     private bool _isBlogV4;
+    private bool _inSdrMode;
+    private int _sdrSampleRateHz;
+
+    public bool IsInSdrMode => _inSdrMode;
+    public int SdrSampleRateHz => _sdrSampleRateHz;
 
     public string DeviceName => _isBlogV4 ? "RTL-SDR Blog V4 (RTL2832U + R828D)" : _info.DisplayName;
     public string DebugInfo => $"RTL2832U {_tunerName}" + (_isBlogV4 ? " (Blog V4 28.8MHz)" : "") + $" [VID:0x{_info.VendorId:X4} PID:0x{_info.ProductId:X4}]";
@@ -186,6 +191,9 @@ public sealed class Rtl2832Device : IDvbDevice
         if (system != DeliverySystem.DVBT)
             throw new NotSupportedException("RTL2832U native demodulator supports DVB-T only.");
 
+        if (_inSdrMode)
+            ExitSdrModeToDvbt();
+
         int bwMhz = (int)((bandwidthHz + 500_000L) / 1_000_000L);
         // R828D PLL lock is marginal when the VCO is cold/warm: re-init the tuner and retry before giving up
         bool locked = false;
@@ -220,6 +228,172 @@ public sealed class Rtl2832Device : IDvbDevice
     }
 
     public void ResetTsPipe() => _usb?.ResetBulkPipe(0x81);
+
+    // =========================================================================
+    // Native RTL2832U SDR / IQ Mode (for FM Radio + RDS and DAB / DAB+)
+    // Exact baseband register sequence from rtl-sdr-blog/src/librtlsdr.c
+    // =========================================================================
+    private static readonly int[] SdrFirDefault =
+    [
+        -54, -36, -41, -40, -32, -14, 14, 53,
+        101, 156, 215, 273, 327, 372, 404, 421
+    ];
+
+    public void EnterSdrMode(int sampleRateHz)
+    {
+        if (!_opened || _usb == null || _tuner == null)
+            throw new InvalidOperationException("Device not opened.");
+
+        EnsureBiasTeeOff();
+        if (_isBlogV4)
+            SetGpioOutputBit(5, true); // VHF/UHF RF path
+
+        // Initialize USB bulk endpoint
+        WrReg(USB_SYSCTL_0, 0x09);
+        WrReg(USB_EPA_MAXPKT, [0x00, 0x02]);
+        WrReg(USB_EPA_CTL, [0x10, 0x02]);
+
+        // Power on demod for SDR baseband
+        WrReg(SYS_DEMOD_CTL1, 0x22);
+        WrReg(SYS_DEMOD_CTL, 0xe8);
+
+        // Soft reset demod
+        WrDemodRaw(0x01, 1, 0x14);
+        WrDemodRaw(0x01, 1, 0x10);
+
+        // Clear DDC shift & IF registers
+        WrDemodRaw(0x15, 1, 0x00);
+        for (int i = 0; i < 6; i++)
+            WrDemodRaw(0x16 + i, 1, 0x00);
+
+        // Load standard DAB/FM anti-aliasing FIR (20 bytes -> page 1, 0x1c..0x2f)
+        WriteSdrFir(SdrFirDefault);
+
+        // Enable SDR mode, disable DAGC
+        WrDemodRaw(0x19, 0, 0x05);
+
+        // Init FSM state-holding registers
+        WrDemodRaw(0x93, 1, 0xf0);
+        WrDemodRaw(0x94, 1, 0x0f);
+
+        // Disable AGC & RF/IF AGC loops
+        WrDemodRaw(0x11, 1, 0x00);
+        WrDemodRaw(0x04, 1, 0x00);
+
+        // Disable PID filter
+        WrDemodRaw(0x61, 0, 0x60);
+
+        // Default ADC_I / ADC_Q datapath
+        WrDemodRaw(0x06, 0, 0x80);
+
+        // Disable 4.096 MHz clock output on TP_CK0
+        WrDemodRaw(0x0d, 0, 0x83);
+
+        // R820T / R828D low-IF configuration
+        WrDemodRaw(0xb1, 1, 0x1a); // Disable Zero-IF
+        WrDemodRaw(0x08, 0, 0x4d); // Enable In-phase ADC input
+        WrDemodRaw(0x15, 1, 0x01); // Enable spectrum inversion (high-side LO)
+
+        _tuner.ResetSdrState();
+        _tuner.Init();
+        SetIfFreqSdr(3_570_000L);
+        SetSampleRateSdr(sampleRateHz);
+
+        // Unstall USB EPA and flush bulk pipe
+        WrReg(USB_EPA_CTL, [0x00, 0x00]);
+        _usb.ResetBulkPipe(0x81);
+        _inSdrMode = true;
+    }
+
+    public void ExitSdrModeToDvbt()
+    {
+        if (!_opened || _usb == null || _tuner == null) return;
+        _tuner.ResetSdrState();
+        if (_isBlogV4)
+            SetGpioOutputBit(5, true);
+        InitDvbtDemod();
+        _tuner.Init();
+        InitUsbStreaming();
+        _usb.ResetBulkPipe(0x81);
+        _inSdrMode = false;
+    }
+
+    private void WriteSdrFir(int[] coeffs)
+    {
+        byte[] fir = new byte[20];
+        for (int i = 0; i < 8; i++)
+            fir[i] = unchecked((byte)coeffs[i]);
+        for (int i = 0; i < 8; i += 2)
+        {
+            int v0 = coeffs[8 + i];
+            int v1 = coeffs[8 + i + 1];
+            fir[8 + i * 3 / 2] = (byte)((v0 >> 4) & 0xFF);
+            fir[8 + i * 3 / 2 + 1] = (byte)(((v0 << 4) & 0xF0) | ((v1 >> 8) & 0x0F));
+            fir[8 + i * 3 / 2 + 2] = (byte)(v1 & 0xFF);
+        }
+        for (int i = 0; i < fir.Length; i++)
+            WrDemodRaw(0x1c + i, 1, fir[i]);
+    }
+
+    public void SetIfFreqSdr(long ifFreqHz)
+    {
+        long ifFreq = -((ifFreqHz * 0x400000L) / XTAL);
+        WrDemodRaw(0x19, 1, (int)((ifFreq >> 16) & 0x3F));
+        WrDemodRaw(0x1a, 1, (int)((ifFreq >> 8) & 0xFF));
+        WrDemodRaw(0x1b, 1, (int)(ifFreq & 0xFF));
+    }
+
+    public void SetSampleRateSdr(int sampleRateHz)
+    {
+        ulong rsampRatio = ((ulong)XTAL * 0x400000UL) / (ulong)sampleRateHz;
+        rsampRatio &= 0x0FFFFFFCUL;
+        ushort hi = (ushort)(rsampRatio >> 16);
+        ushort lo = (ushort)(rsampRatio & 0xFFFF);
+
+        WrDemodRaw(0x9f, 1, [(byte)(hi >> 8), (byte)(hi & 0xFF)]);
+        WrDemodRaw(0xa1, 1, [(byte)(lo >> 8), (byte)(lo & 0xFF)]);
+
+        // Zero frequency correction (0 ppm default)
+        WrDemodRaw(0x3e, 1, 0x00);
+        WrDemodRaw(0x3f, 1, 0x00);
+
+        // Soft reset demod
+        WrDemodRaw(0x01, 1, 0x14);
+        WrDemodRaw(0x01, 1, 0x10);
+        _sdrSampleRateHz = sampleRateHz;
+    }
+
+    public bool TuneSdr(long freqHz, int bwHz, bool manualGain, int gainTenthsDb)
+    {
+        if (!_opened || _tuner == null || _usb == null)
+            throw new InvalidOperationException("Device not opened.");
+        if (!_inSdrMode)
+            EnterSdrMode(bwHz > 1_000_000 ? 2_048_000 : 1_024_000);
+
+        bool locked = _tuner.TuneSdr(freqHz, bwHz, manualGain, gainTenthsDb);
+        SetIfFreqSdr(_tuner.IfFrequencyHz);
+        return locked;
+    }
+
+    public void SetSdrGain(bool manualGain, int gainTenthsDb)
+    {
+        if (!_opened || _tuner == null) return;
+        _tuner.SetGainSdr(manualGain, gainTenthsDb);
+    }
+
+    public void FlushSdrBuffer()
+    {
+        if (_usb == null) return;
+        WrReg(USB_EPA_CTL, [0x10, 0x02]);
+        WrReg(USB_EPA_CTL, [0x00, 0x00]);
+        _usb.ResetBulkPipe(0x81);
+    }
+
+    public int ReadIqBulk(byte[] buffer, int length, out int win32Error)
+    {
+        if (_usb == null) { win32Error = -1; return -1; }
+        return _usb.ReadBulk(0x81, buffer, length, out win32Error);
+    }
 
     internal void CtrlMsg(int value, int index, byte[] data, int length)
     {

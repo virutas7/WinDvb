@@ -87,18 +87,18 @@ public partial class SetupWindow : Window
         BtnCancel.Content = _es ? "Cancelar" : "Cancel";
 
         P0Sub.Text = _es
-            ? "Instala WinDvb 3.2.0 en Archivos de programa con aceleración GPU activa, arranque instantáneo y asistente WinUSB en vivo."
-            : "Installs WinDvb 3.2.0 system-wide into Program Files with hardware decoding ON, instant startup, and live WinUSB driver guidance.";
-        P0H.Text = _es ? "Novedades en WinDvb 3.2.0 — Edición Frutiger Aero:" : "What's new in WinDvb 3.2.0 — Frutiger Aero Edition:";
+            ? "Instala WinDvb 3.3.0 en Archivos de programa con Radio Studio (FM RDS + DAB/DAB+), aceleración GPU activa y asistente WinUSB."
+            : "Installs WinDvb 3.3.0 system-wide into Program Files with Radio Studio (FM RDS + DAB/DAB+), hardware decoding ON, and live WinUSB guidance.";
+        P0H.Text = _es ? "Novedades en WinDvb 3.3.0 — Radio Studio (FM RDS + DAB/DAB+):" : "What's new in WinDvb 3.3.0 — Radio Studio (FM RDS + DAB/DAB+):";
         P0F1.Text = _es
-            ? "•  Arranque asíncrono instantáneo + decodificación GPU (DXVA2/D3D11VA) ON por defecto"
-            : "•  Instant async startup + GPU hardware decoding (DXVA2/D3D11VA) ON by default";
+            ? "•  Nuevo Radio Studio nativo: FM Estéreo + decodificador RDS completo (PI/PS/RT/PTY/AF) y escáner con guardado persistente"
+            : "•  New native Radio Studio: WBFM Stereo + full IEC 62106 RDS decoder (PI/PS/RT/PTY/AF) with persistent station scanner";
         P0F2.Text = _es
-            ? "•  Estética Frutiger Aero con display VFD/LCD y nuevo icono RF de antena/osciloscopio"
-            : "•  Tactile Frutiger Aero & VFD LCD deck UI + brand-new RF antenna/scope icon";
+            ? "•  Motor DAB / DAB+ Banda III (5A–13F) basado en welle.io (Mode I OFDM 2048-FFT + Viterbi FIC + auto-test integrado)"
+            : "•  Band III DAB / DAB+ engine (5A–13F) modeled on welle.io (Mode I OFDM 2048-FFT + Viterbi FIC + built-in self-test)";
         P0F3.Text = _es
-            ? "•  Ajustes de imagen en vivo, sincronización labial de audio y búfer configurable"
-            : "•  Live picture tweaks (brightness/contrast/saturation/gamma), lip-sync & buffer controls";
+            ? "•  Nuevo diseño limpio Modern RF Studio (retirando el tema Frutiger Aero de la 3.2) con AGC inteligente y espectro en vivo"
+            : "•  Clean new Modern RF Studio UI (retiring v3.2 Frutiger Aero) with Smart RF AGC, Stereo VU meters & live spectrum";
         P0F4.Text = _es
             ? "•  Reproducción LibVLC cero HTTP, Lab RF, actualizaciones auto y asistente WinUSB"
             : "•  Native zero-HTTP LibVLC playback, RF Lab, auto-updater & live WinUSB assistant";
@@ -116,12 +116,12 @@ public partial class SetupWindow : Window
             ? "Descargar y abrir Zadig 2.9 oficial (Admin)"
             : "Download & Launch Official Zadig 2.9 (Admin)";
         DetailText.Text = _es
-            ? "Extrayendo WinDvb 3.2.0 y LibVLC integrado en Archivos de programa..."
-            : "Extracting WinDvb 3.2.0 & embedded LibVLC binaries to Program Files...";
+            ? "Extrayendo WinDvb 3.3.0 y LibVLC integrado en Archivos de programa..."
+            : "Extracting WinDvb 3.3.0 & embedded LibVLC binaries to Program Files...";
         P5Title.Text = _es ? "✓ ¡Instalación completada!" : "✓ Installation Complete!";
         P5Sub.Text = _es
-            ? "WinDvb 3.2.0 se ha instalado en Archivos de programa con accesos directos y desinstalador."
-            : "WinDvb 3.2.0 is installed in Program Files with shortcuts and Windows uninstaller. Click Finish to launch!";
+            ? "WinDvb 3.3.0 se ha instalado en Archivos de programa con accesos directos y desinstalador."
+            : "WinDvb 3.3.0 is installed in Program Files with shortcuts and Windows uninstaller. Click Finish to launch!";
 
         string[] labels = _es
             ? ["Bienvenida", "Licencia (GPL-3.0)", "Carpeta y opciones", "Driver WinUSB", "Instalación", "Finalizado"]
@@ -168,8 +168,8 @@ public partial class SetupWindow : Window
         }
         else
         {
-            Title = _es ? "Instalador de WinDvb 3.2.0 (Administrador)" : "WinDvb 3.2.0 Setup (Administrator)";
-            TitleText.Text = _es ? "Instalar WinDvb 3.2.0" : "Install WinDvb 3.2.0";
+            Title = _es ? "Instalador de WinDvb 3.3.0 (Administrador)" : "WinDvb 3.3.0 Setup (Administrator)";
+            TitleText.Text = _es ? "Instalar WinDvb 3.3.0" : "Install WinDvb 3.3.0";
             BtnAction.Content = _page switch
             {
                 3 => _es ? "Instalar" : "Install",
@@ -246,7 +246,7 @@ public partial class SetupWindow : Window
             if (!File.Exists(dest))
             {
                 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("WinDvb-Setup/3.2.0");
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("WinDvb-Setup/3.3.0");
                 var bytes = await http.GetByteArrayAsync(OfficialZadigUrl);
                 await File.WriteAllBytesAsync(dest, bytes);
             }
@@ -397,7 +397,7 @@ public partial class SetupWindow : Window
                 Dispatcher.Invoke(() =>
                 {
                     ProgressBar.Value = 35;
-                    StatusText.Text = _es ? "Extrayendo WinDvb 3.2.0 y LibVLC en Archivos de programa..." : "Extracting WinDvb 3.2.0 & embedded LibVLC...";
+                    StatusText.Text = _es ? "Extrayendo WinDvb 3.3.0 y LibVLC en Archivos de programa..." : "Extracting WinDvb 3.3.0 & embedded LibVLC...";
                 });
                 Directory.CreateDirectory(_installDir);
 
@@ -436,7 +436,7 @@ public partial class SetupWindow : Window
 
                 using var key = Registry.LocalMachine.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\WinDvb");
                 key.SetValue("DisplayName", "WinDvb — Digital TV Player (WinUSB)");
-                key.SetValue("DisplayVersion", "3.2.0");
+                key.SetValue("DisplayVersion", "3.3.0");
                 key.SetValue("Publisher", "virutas7");
                 key.SetValue("InstallLocation", _installDir);
                 key.SetValue("DisplayIcon", exePath);
@@ -477,7 +477,7 @@ public partial class SetupWindow : Window
             var payload = new
             {
                 installedAtUtc = DateTimeOffset.UtcNow.ToString("O"),
-                installerVersion = "3.2.0",
+                installerVersion = "3.3.0",
                 installDurationMs = durationMs,
                 winUsbReady,
                 tunersDetected,

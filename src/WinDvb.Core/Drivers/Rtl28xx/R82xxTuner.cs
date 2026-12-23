@@ -324,6 +324,177 @@ public sealed class R82xxTuner
         finally { _rtl.SetI2cGate(false); }
     }
 
+    private static readonly int[] LnaGainSteps = [0, 9, 13, 40, 38, 13, 31, 22, 26, 31, 26, 14, 19, 5, 35, 13];
+    private static readonly int[] MixerGainSteps = [0, 5, 10, 10, 19, 9, 10, 25, 17, 10, 8, 16, 13, 6, 3, -8];
+    private static readonly int[] IfLowPassBwTable = [1700000, 1600000, 1550000, 1450000, 1200000, 900000, 700000, 550000, 450000, 350000];
+    private const int FILT_HP_BW1 = 350000;
+    private const int FILT_HP_BW2 = 380000;
+
+    public static readonly int[] GainStepsTenthsDb =
+    [
+        0, 9, 14, 27, 37, 77, 87, 125, 144, 157, 166, 197, 207, 229, 254,
+        280, 297, 328, 338, 364, 372, 386, 402, 421, 434, 439, 445, 480, 496
+    ];
+
+    private bool _sdrStdReady;
+
+    public long SetBandwidthSdr(int bwHz)
+    {
+        int reg0a, reg0b;
+        long intFreq;
+        int bw = bwHz;
+
+        if (bw > 7_000_000)
+        {
+            reg0a = 0x10; reg0b = 0x0b; intFreq = 4_570_000;
+        }
+        else if (bw > 6_000_000)
+        {
+            reg0a = 0x10; reg0b = 0x2a; intFreq = 4_570_000;
+        }
+        else if (bw > IfLowPassBwTable[0] + FILT_HP_BW1 + FILT_HP_BW2)
+        {
+            reg0a = 0x10; reg0b = 0x6b; intFreq = 3_570_000;
+        }
+        else
+        {
+            reg0a = 0x00;
+            reg0b = 0x80;
+            intFreq = 2_300_000;
+            int realBw = 0;
+
+            if (bw > IfLowPassBwTable[0] + FILT_HP_BW1)
+            {
+                bw -= FILT_HP_BW2;
+                intFreq += FILT_HP_BW2;
+                realBw += FILT_HP_BW2;
+            }
+            else
+            {
+                reg0b |= 0x20;
+            }
+
+            if (bw > IfLowPassBwTable[0])
+            {
+                bw -= FILT_HP_BW1;
+                intFreq += FILT_HP_BW1;
+                realBw += FILT_HP_BW1;
+            }
+            else
+            {
+                reg0b |= 0x40;
+            }
+
+            int i = 0;
+            for (; i < IfLowPassBwTable.Length; i++)
+            {
+                if (bw > IfLowPassBwTable[i]) break;
+            }
+            if (i > 0) i--;
+            reg0b |= (15 - i);
+            realBw += IfLowPassBwTable[i];
+            intFreq -= realBw / 2;
+        }
+
+        WriteRegMask(0x0a, reg0a, 0x10);
+        WriteRegMask(0x0b, reg0b, 0xef);
+        IfFrequencyHz = intFreq;
+        return intFreq;
+    }
+
+    public void SetGainSdr(bool manual, int gainTenthsDb)
+    {
+        _rtl.SetI2cGate(true);
+        try { SetGainSdrCore(manual, gainTenthsDb); }
+        finally { _rtl.SetI2cGate(false); }
+    }
+
+    private void SetGainSdrCore(bool manual, int gainTenthsDb)
+    {
+        if (manual)
+        {
+            // LNA auto off, Mixer auto off
+            WriteRegMask(0x05, 0x10, 0x10);
+            WriteRegMask(0x07, 0x00, 0x10);
+            _ = ReadRegs(0x00, 4);
+            // Fixed VGA gain 16.3 dB (standard rtl-sdr-blog)
+            WriteRegMask(0x0c, 0x08, 0x9f);
+
+            int totalGain = 0;
+            int lnaIdx = 0, mixIdx = 0;
+            for (int i = 0; i < 15; i++)
+            {
+                if (totalGain >= gainTenthsDb) break;
+                totalGain += LnaGainSteps[++lnaIdx];
+                if (totalGain >= gainTenthsDb) break;
+                totalGain += MixerGainSteps[++mixIdx];
+            }
+
+            WriteRegMask(0x05, lnaIdx, 0x0f);
+            WriteRegMask(0x07, mixIdx, 0x0f);
+        }
+        else
+        {
+            // LNA auto on, Mixer auto on, fixed VGA 26.5 dB
+            WriteRegMask(0x05, 0x00, 0x10);
+            WriteRegMask(0x07, 0x10, 0x10);
+            WriteRegMask(0x0c, 0x0b, 0x9f);
+        }
+    }
+
+    public bool TuneSdr(long freqHz, int bwHz, bool manualGain, int gainTenthsDb)
+    {
+        if (_isBlogV4) _rtl.SetGpioOutputBit(5, true); // VHF/UHF path (no HF upconverter)
+        _rtl.SetI2cGate(true);
+        try
+        {
+            if (!_sdrStdReady)
+            {
+                SetTvStandard(6);
+                // R82xx SDR standard: LNA/Mixer defaults, air/cable1 input
+                WriteRegMask(0x1d, 0xe5, 0xc7);
+                WriteRegMask(0x1c, 0x24, 0xf8);
+                WriteReg(0x0d, 0x53);
+                WriteReg(0x0e, 0x75);
+                WriteRegMask(0x06, 0x00, 0x08);
+                WriteRegMask(0x11, 0x38, 0x38);
+                WriteRegMask(0x17, 0x30, 0x30);
+                WriteRegMask(0x0a, 0x40, 0x60);
+                WriteRegMask(0x1d, 0x18, 0x38);
+                WriteRegMask(0x1e, 14, 0x1f);
+                WriteRegMask(0x1a, 0x20, 0x30);
+                _sdrStdReady = true;
+            }
+
+            // Select RF input on Blog V4 triplexer: Cable1 (<250 MHz VHF/FM/DAB) vs Air (>=250 MHz UHF)
+            int airCable1In = (_isBlogV4 && freqHz < 250_000_000L) ? 0x60 : 0x00;
+            WriteRegMask(0x05, airCable1In, 0x60);
+
+            if (bwHz > 0)
+                SetBandwidthSdr(bwHz);
+            else
+                IfFrequencyHz = 3_570_000L;
+
+            long loFreq = freqHz + IfFrequencyHz;
+            SetMux(loFreq);
+            bool locked = SetPll(loFreq);
+
+            if (_isBlogV4)
+            {
+                // Keep FM/DAB notch strictly OFF inside FM (85-112 MHz) and DAB (172-242 MHz)
+                bool inNotchBand = freqHz <= 2_200_000L || (freqHz >= 85_000_000L && freqHz <= 112_000_000L) || (freqHz >= 172_000_000L && freqHz <= 242_000_000L);
+                int openD = (BlogV4NotchEnabled && !inNotchBand) ? 0x08 : 0x00;
+                WriteRegMask(0x17, openD, 0x08);
+            }
+
+            SetGainSdrCore(manualGain, gainTenthsDb);
+            return locked;
+        }
+        finally { _rtl.SetI2cGate(false); }
+    }
+
+    public void ResetSdrState() => _sdrStdReady = false;
+
     public void Standby()
     {
         if (!_initDone) return;

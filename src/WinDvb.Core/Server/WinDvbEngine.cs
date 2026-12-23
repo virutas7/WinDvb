@@ -5,6 +5,8 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using WinDvb.Core.Drivers;
+using WinDvb.Core.Drivers.Rtl28xx;
+using WinDvb.Core.Radio;
 using WinDvb.Core.Services;
 using WinDvb.Core.Ts;
 using WinDvb.Core.Usb;
@@ -34,7 +36,7 @@ public sealed class SpectrumPoint
 
 public sealed class WinDvbStatusSnapshot
 {
-    public string AppVersion { get; init; } = "3.2.0";
+    public string AppVersion { get; init; } = "3.3.0";
     public bool Open { get; init; }
     public string DeviceName { get; init; } = "";
     public string DebugInfo { get; init; } = "";
@@ -91,7 +93,10 @@ public sealed class WinDvbStatusSnapshot
 /// </summary>
 public sealed class WinDvbEngine : IDisposable
 {
-    public const string CurrentVersion = "3.2.0";
+    public const string CurrentVersion = "3.3.0";
+
+    public RadioEngine Radio { get; } = new();
+    private volatile bool _radioActive;
 
     private sealed class StreamClient
     {
@@ -522,6 +527,7 @@ public sealed class WinDvbEngine : IDisposable
 
     public void CloseDevice()
     {
+        StopRadio();
         StopScan();
         StopRecording();
         DetachNativePlayerPipe();
@@ -553,8 +559,67 @@ public sealed class WinDvbEngine : IDisposable
             _device?.SetBlogV4Options(_blogV4VgaCode, _blogV4NotchEnabled);
     }
 
+    public void StartFmRadio(long freqHz)
+    {
+        StopScan();
+        StopRecording();
+        DetachNativePlayerPipe();
+        Rtl2832Device rtl = EnsureRtlDeviceForRadio();
+        _radioActive = true;
+        Radio.StartFm(rtl, freqHz);
+    }
+
+    public void StartDabRadio(string channel)
+    {
+        StopScan();
+        StopRecording();
+        DetachNativePlayerPipe();
+        Rtl2832Device rtl = EnsureRtlDeviceForRadio();
+        _radioActive = true;
+        Radio.StartDab(rtl, channel);
+    }
+
+    public void StartFmBandScan(double startMhz = 87.5, double endMhz = 108.0)
+    {
+        StopScan();
+        StopRecording();
+        DetachNativePlayerPipe();
+        Rtl2832Device rtl = EnsureRtlDeviceForRadio();
+        _radioActive = true;
+        Radio.StartFmBandScan(rtl, startMhz, endMhz);
+    }
+
+    public void StartDabBandScan()
+    {
+        StopScan();
+        StopRecording();
+        DetachNativePlayerPipe();
+        Rtl2832Device rtl = EnsureRtlDeviceForRadio();
+        _radioActive = true;
+        Radio.StartDabBandScan(rtl);
+    }
+
+    public void StopRadio()
+    {
+        if (!_radioActive && !Radio.IsActive) return;
+        Radio.Stop();
+        _radioActive = false;
+    }
+
+    private Rtl2832Device EnsureRtlDeviceForRadio()
+    {
+        lock (_devLock)
+        {
+            if (_device == null) OpenDevice(0);
+            if (_device is not Rtl2832Device rtl)
+                throw new NotSupportedException("FM/DAB+ SDR Radio mode requires an RTL2832U-based dongle (RTL-SDR Blog V4/V3, R820T/R828D).");
+            return rtl;
+        }
+    }
+
     public void Tune(long freqHz, int bwHz, DeliverySystem sys)
     {
+        StopRadio();
         _tuning = true;
         try
         {
@@ -602,9 +667,9 @@ public sealed class WinDvbEngine : IDisposable
                 lock (_devLock) dev = _device;
                 if (dev == null) break;
 
-                if (_tuning)
+                if (_tuning || _radioActive)
                 {
-                    Thread.Sleep(40);
+                    Thread.Sleep(50);
                     continue;
                 }
 

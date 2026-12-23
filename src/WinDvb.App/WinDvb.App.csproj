@@ -9,11 +9,11 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>WinDvb</AssemblyName>
     <RootNamespace>WinDvb.App</RootNamespace>
-    <Version>3.2.0</Version>
+    <Version>3.3.0</Version>
     <ApplicationIcon>windvb.ico</ApplicationIcon>
     <Product>WinDvb</Product>
     <Company>virutas7</Company>
-    <Description>Native Windows DVB-T/T2/C TV Player with Embedded LibVLC and WinUSB Drivers</Description>
+    <Description>Native Windows DVB-T/T2/C TV, FM Stereo RDS &amp; DAB/DAB+ Radio Studio with Embedded LibVLC and WinUSB</Description>
   </PropertyGroup>
 
   <ItemGroup>
