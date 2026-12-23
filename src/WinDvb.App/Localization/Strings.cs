@@ -35,6 +35,7 @@ public sealed class Strings : INotifyPropertyChanged
     public string NavScan => IsEs ? "Escáner" : "Scan";
     public string NavDvr => "DVR";
     public string NavSignal => IsEs ? "Señal RF" : "Signal";
+    public string NavLab => IsEs ? "Lab Exp." : "RF Lab";
     public string NavSettings => IsEs ? "Ajustes" : "Settings";
 
     // Live TV
@@ -53,6 +54,9 @@ public sealed class Strings : INotifyPropertyChanged
     public string StopRecord => IsEs ? "Detener" : "Stop Rec";
     public string Fullscreen => IsEs ? "Pantalla completa" : "Fullscreen";
     public string AudioTrack => IsEs ? "Audio" : "Audio";
+    public string Subtitles => IsEs ? "Subs" : "Subs";
+    public string Aspect => IsEs ? "Formato" : "Aspect";
+    public string Snapshot => IsEs ? "Captura" : "Snap";
     public string ChannelGuide => IsEs ? "Guía de canales" : "Channel Guide";
     public string SearchHint => IsEs ? "Buscar canal..." : "Search channels...";
     public string FilterAll => IsEs ? "Todos" : "All";
@@ -68,8 +72,8 @@ public sealed class Strings : INotifyPropertyChanged
         ? "Ningún sintonizador WinUSB detectado (instalar con Zadig)"
         : "No WinUSB tuner detected (install with Zadig)";
     public string ShortcutsTip => IsEs
-        ? "Atajos: Espacio Play/Stop · M Silenciar · F Pantalla completa · R Grabar · RePág/AvPág Zapping"
-        : "Shortcuts: Space Play/Stop · M Mute · F Fullscreen · R Record · PgUp/PgDn Zap";
+        ? "Atajos: Espacio Play/Stop · M Silenciar · S Captura · F Pantalla completa · R Grabar · RePág/AvPág Zapping · Ctrl+1..6"
+        : "Shortcuts: Space Play/Stop · M Mute · S Snapshot · F Fullscreen · R Record · PgUp/PgDn Zap · Ctrl+1..6";
 
     // Scan
     public string ScanTitle => IsEs ? "Escáner de canales" : "Channel Scan";
@@ -127,11 +131,32 @@ public sealed class Strings : INotifyPropertyChanged
     public string CheckNow => IsEs ? "Buscar ahora" : "Check Now";
     public string InstallUpdate => IsEs ? "Instalar actualización" : "Download & Install";
 
-    public string TelemetryCard => IsEs ? "Diagnóstico y telemetría anónima (Opcional)" : "Anonymous RF Diagnostics (Optional Opt-In)";
-    public string TelemetryToggle => IsEs ? "Enviar métricas RF y reportes de error anónimos en segundo plano" : "Share anonymous RF metrics & crash reports in background";
+    public string TelemetryCard => IsEs ? "Diagnóstico y telemetría anónima (Transparente)" : "Anonymous RF & Decode Diagnostics";
+    public string TelemetryToggle => IsEs ? "Enviar métricas RF, estado de decodificación LibVLC y errores anónimos en segundo plano" : "Share anonymous RF metrics, LibVLC decode stats & crash diagnostics in background";
     public string TelemetryDesc => IsEs
-        ? "Desactivado por defecto. Si lo activas, WinDvb guarda una cola offline y envía solo metadatos técnicos (OS, VID:PID, frecuencia, SNR, BER y errores sin rutas de usuario). Nunca envía IP, nombre de PC ni vídeo/audio."
-        : "Off by default. When enabled, WinDvb queues technical metadata offline (OS, VID:PID, frequency, SNR, BER, and sanitized crash traces) to help fix bugs and map DVB reliability. Never sends IP, usernames, or video/audio.";
+        ? "Activado por defecto para mejorar la compatibilidad de drivers (puedes desactivarlo en 1 clic aquí o en la guía inicial). Envía solo datos técnicos: OS, VID:PID, frecuencia, SNR/BER, resolución/frames decodificados y errores sin rutas personales. Nunca envía IP, usuario ni vídeo/audio."
+        : "Enabled by default to help improve tuner compatibility (disable in 1 click anytime here or in setup). Sends technical metadata only: OS, VID:PID, frequency, SNR/BER, decoded video/audio counters, and scrubbed error traces. Never sends IP, usernames, screenshots, or media.";
+
+    // Experimental RF & Audio Lab
+    public string LabTitle => IsEs ? "Laboratorio Experimental RF y Audio" : "Experimental RF & Audio Lab";
+    public string LabDesc => IsEs
+        ? "Barrido de espectro UHF, inspector de PIDs MPEG-TS en vivo, ecualizador LibVLC de 10 bandas, servidor LAN opcional y plugins."
+        : "UHF spectrum sweep, live MPEG-TS PID inspector, native 10-band LibVLC equalizer, optional LAN HTTP server, and channel-pack plugins.";
+    public string SweepTitle => IsEs ? "Espectro UHF (Ch 21–60)" : "UHF Spectrum Sweep (Ch 21–60)";
+    public string SweepBtn => IsEs ? "Escanear espectro" : "Sweep UHF Band";
+    public string SweepStop => IsEs ? "Parar barrido" : "Stop Sweep";
+    public string SweepHint => IsEs ? "Haz clic en cualquier barra para sintonizar esa frecuencia directamente en TV Directo." : "Click any bar to tune that frequency straight into Live TV.";
+    public string PidTitle => IsEs ? "Inspector de PIDs MPEG-TS en vivo" : "Live MPEG-TS PID Inspector";
+    public string EqTitle => IsEs ? "Ecualizador de audio nativo (LibVLC 10 bandas)" : "Native Audio Equalizer (LibVLC 10-Band)";
+    public string EqPreset => IsEs ? "Perfil:" : "Preset:";
+    public string LanCardTitle => IsEs ? "Servidor de Streaming LAN (HTTP opcional)" : "Optional LAN HTTP Streaming Server";
+    public string LanToggle => IsEs ? "Activar servidor HTTP local (/stream.ts y .m3u para VLC/Kodi en red)" : "Enable local HTTP server (/stream.ts & .m3u for VLC/Kodi on LAN)";
+    public string LanHint => IsEs ? "WinDvb reproduce de forma 100% nativa en memoria (cero HTTP). Activa esto solo si quieres compartir la señal con VLC o Kodi." : "WinDvb plays 100% natively in RAM (zero HTTP). Enable this only if you want to share the stream with VLC or Kodi.";
+    public string PluginsTitle => IsEs ? "Plugins, Listas de canales y Hook post-grabación" : "Plugins, Channel Packs & Post-Record Hook";
+    public string ImportPack => IsEs ? "Importar lista .JSON" : "Import Channel Pack (.json)";
+    public string OpenPlugins => IsEs ? "Abrir carpeta plugins" : "Open Plugins Folder";
+    public string PostRecLabel => IsEs ? "Script opcional al terminar grabación .TS (usa {file}):" : "Optional script run after .TS recording stops (use {file}):";
+    public string Browse => IsEs ? "Examinar..." : "Browse...";
     public string OpenTelemetryLog => IsEs ? "Ver cola local" : "Open Local Queue";
     public string PendingEventsLabel => IsEs ? "Eventos en cola offline:" : "Queued offline events:";
 

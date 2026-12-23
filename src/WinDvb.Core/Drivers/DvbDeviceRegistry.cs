@@ -1,9 +1,23 @@
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
 using WinDvb.Core.Drivers.Af9035;
 using WinDvb.Core.Drivers.CxUsb;
 using WinDvb.Core.Drivers.Rtl28xx;
 using WinDvb.Core.Usb;
 
 namespace WinDvb.Core.Drivers;
+
+public sealed class DetectedUsbTuner
+{
+    public ushort Vid { get; init; }
+    public ushort Pid { get; init; }
+    public string VidPid => $"{Vid:X4}:{Pid:X4}";
+    public string Name { get; init; } = "";
+    public string Family { get; init; } = "";
+    public string CurrentDriverService { get; init; } = "";
+    public bool IsWinUsbBound { get; init; }
+    public bool IsExperimental { get; init; }
+}
 
 /// <summary>
 /// Registry of all USB DVB-T/T2/C devices matching AndroidDvbDriver's supported hardware database.
@@ -116,6 +130,74 @@ public static class DvbDeviceRegistry
         }
         return found;
     }
+
+    public static List<DetectedUsbTuner> DiscoverAllPhysicalTuners()
+    {
+        var results = new List<DetectedUsbTuner>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            using var usbKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\USB");
+            if (usbKey == null) return results;
+
+            // Only include devices currently present in the system via SetupAPI (CM_Locate_DevNode)
+            foreach (var vp in usbKey.GetSubKeyNames())
+            {
+                if (!vp.StartsWith("VID_", StringComparison.OrdinalIgnoreCase)) continue;
+                int pidPos = vp.IndexOf("&PID_", StringComparison.OrdinalIgnoreCase);
+                if (pidPos < 0 || vp.Length < pidPos + 9) continue;
+
+                if (!ushort.TryParse(vp.AsSpan(4, 4), System.Globalization.NumberStyles.HexNumber, null, out ushort vid)) continue;
+                if (!ushort.TryParse(vp.AsSpan(pidPos + 5, 4), System.Globalization.NumberStyles.HexNumber, null, out ushort pid)) continue;
+
+                var match = Array.Find(KnownDevices, k => k.Vid == vid && k.Pid == pid);
+                if (match == null) continue;
+
+                // Prefer MI_00 interface entries when composite USB devices expose MI_00 / MI_01
+                bool isMi01 = vp.Contains("&MI_01", StringComparison.OrdinalIgnoreCase);
+                if (isMi01) continue;
+
+                using var vpKey = usbKey.OpenSubKey(vp);
+                if (vpKey == null) continue;
+
+                foreach (var inst in vpKey.GetSubKeyNames())
+                {
+                    string devInstId = $@"USB\{vp}\{inst}";
+                    if (CM_Locate_DevNodeW(out _, devInstId, 0) != 0) continue; // not currently plugged in
+
+                    using var instKey = vpKey.OpenSubKey(inst);
+                    if (instKey == null) continue;
+
+                    string svc = (instKey.GetValue("Service") as string) ?? "";
+                    bool isWinUsb = string.Equals(svc, "WinUSB", StringComparison.OrdinalIgnoreCase);
+                    string key = $"{vid:X4}:{pid:X4}:{inst}";
+                    if (!seen.Add(key)) continue;
+
+                    // If composite parent uses usbccgp, check MI_00 child service if available
+                    if (string.Equals(svc, "usbccgp", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    results.Add(new DetectedUsbTuner
+                    {
+                        Vid = vid,
+                        Pid = pid,
+                        Name = match.Name,
+                        Family = match.Family,
+                        CurrentDriverService = string.IsNullOrWhiteSpace(svc) ? "(none)" : svc,
+                        IsWinUsbBound = isWinUsb,
+                        IsExperimental = match.Family != "RTL2832"
+                    });
+                }
+            }
+        }
+        catch { }
+
+        return results;
+    }
+
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    private static extern int CM_Locate_DevNodeW(out uint pdnDevInst, string pDeviceID, uint ulFlags);
 
     public static IDvbDevice CreateDevice(WinUsbDeviceInfo info)
     {

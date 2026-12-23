@@ -18,11 +18,18 @@ public sealed class AppSettings
     public int Volume { get; set; } = 85;
     public int BlogV4VgaCode { get; set; } = 10;
     public bool BlogV4NotchEnabled { get; set; } = true;
+    public bool LanServerEnabled { get; set; }
+    public int LanServerPort { get; set; } = 8765;
+    public int EqPresetIndex { get; set; }
+    public string AspectRatio { get; set; } = "Default";
+    public string PostRecordScriptPath { get; set; } = "";
 
     /// <summary>
-    /// Strict opt-in anonymous RF and crash diagnostics. Always false until the user enables it.
+    /// Transparent anonymous RF, decoding proof, and crash diagnostics.
+    /// Pre-enabled by default and prominently disclosed with a 1-click toggle in Onboarding & Settings.
+    /// Never collects IP addresses, usernames, hostnames, screenshots, or video/audio media.
     /// </summary>
-    public bool TelemetryEnabled { get; set; }
+    public bool TelemetryEnabled { get; set; } = true;
     public string AnonymousInstallId { get; set; } = Guid.NewGuid().ToString("N");
     public string TelemetryEndpoint { get; set; } = "https://windvb-telemetry.virutas7.workers.dev/v1/event";
 

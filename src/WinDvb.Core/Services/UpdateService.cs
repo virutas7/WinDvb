@@ -21,7 +21,7 @@ public sealed class UpdateService
     public UpdateService()
     {
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("WinDvb/3.0.0");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("WinDvb/3.1.0");
         _http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
     }
 
@@ -82,7 +82,7 @@ public sealed class UpdateService
         try
         {
             using var dlClient = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
-            dlClient.DefaultRequestHeaders.UserAgent.ParseAdd("WinDvb/3.0.0");
+            dlClient.DefaultRequestHeaders.UserAgent.ParseAdd("WinDvb/3.1.0");
             using var resp = await dlClient.GetAsync(installerUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return null;
 

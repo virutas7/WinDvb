@@ -28,7 +28,7 @@ public sealed partial class TelemetryService : IDisposable
     [GeneratedRegex(@"[A-Za-z]:\\Users\\[^\\/\r\n""]+", RegexOptions.IgnoreCase)]
     private static partial Regex WinUserPathRegex();
 
-    public TelemetryService(AppSettings settings, string appVersion = "3.0.0")
+    public TelemetryService(AppSettings settings, string appVersion = "3.1.0")
     {
         _settings = settings;
         _appVersion = appVersion;
@@ -125,6 +125,27 @@ public sealed partial class TelemetryService : IDisposable
             lockedMuxes,
             channelsFound,
             durationMs
+        });
+    }
+
+    public void RecordPlaybackProof(
+        long freqHz, int serviceId, bool playing,
+        int width, int height,
+        int decodedVideo, int displayedPictures, int lostPictures,
+        int decodedAudio, float demuxBitrate)
+    {
+        Enqueue("playback_proof", new
+        {
+            freqMhz = Math.Round(freqHz / 1_000_000.0, 2),
+            serviceId,
+            playing,
+            width,
+            height,
+            decodedVideo,
+            displayedPictures,
+            lostPictures,
+            decodedAudio,
+            demuxBitrateKbps = Math.Round(demuxBitrate * 8000.0, 1)
         });
     }
 

@@ -17,6 +17,15 @@ public sealed class SavedChannel
     public string Group { get; set; } = "TV";
 }
 
+public sealed class PidStatItem
+{
+    public int Pid { get; set; }
+    public string HexPid => $"0x{Pid:X4}";
+    public string Kind { get; set; } = "PES/Data";
+    public long Packets { get; set; }
+    public double BitrateKbps { get; set; }
+}
+
 public sealed class ProgramInfo
 {
     public int ServiceId { get; set; }
@@ -42,6 +51,7 @@ public sealed class MpegTsEngine
     private readonly ConcurrentDictionary<int, int> _pmtToSid = new();
     private readonly ConcurrentDictionary<int, ProgramInfo> _programs = new();
     private readonly ConcurrentDictionary<int, string> _nowPlaying = new();
+    private readonly ConcurrentDictionary<int, long> _pidPacketCounts = new();
 
     private readonly byte[] _carry = new byte[188];
     private int _carryLen;
@@ -82,6 +92,7 @@ public sealed class MpegTsEngine
         _pmtToSid.Clear();
         _programs.Clear();
         _nowPlaying.Clear();
+        _pidPacketCounts.Clear();
         _pmtAcc.Clear();
         _carryLen = 0;
         _patCollecting = false;
@@ -108,6 +119,58 @@ public sealed class MpegTsEngine
     {
         if (sid > 0 && _nowPlaying.TryGetValue(sid, out var title)) return title;
         return "";
+    }
+
+    public List<PidStatItem> GetPidStats(double elapsedSec)
+    {
+        double sec = Math.Max(0.5, elapsedSec);
+        var list = new List<PidStatItem>(_pidPacketCounts.Count);
+        foreach (var kv in _pidPacketCounts)
+        {
+            int pid = kv.Key;
+            long pkts = kv.Value;
+            list.Add(new PidStatItem
+            {
+                Pid = pid,
+                Kind = ClassifyPid(pid),
+                Packets = pkts,
+                BitrateKbps = Math.Round((pkts * 188.0 * 8.0) / (sec * 1000.0), 1)
+            });
+        }
+        return list.OrderByDescending(x => x.Packets).Take(40).ToList();
+    }
+
+    private string ClassifyPid(int pid)
+    {
+        if (pid == 0x0000) return "PAT";
+        if (pid == 0x0001) return "CAT";
+        if (pid == 0x0010) return "NIT";
+        if (pid == 0x0011) return "SDT/BAT";
+        if (pid == 0x0012) return "EIT (EPG)";
+        if (pid == 0x0014) return "TDT/TOT";
+        if (pid == 0x1FFF) return "Null (Padding)";
+        if (_pmtToSid.TryGetValue(pid, out int pmtSid)) return $"PMT (SID {pmtSid})";
+
+        foreach (var prog in _programs.Values)
+        {
+            if (prog.VideoPid == pid)
+                return prog.VideoType switch
+                {
+                    0x1B => $"Video H.264 (SID {prog.ServiceId})",
+                    0x24 => $"Video HEVC (SID {prog.ServiceId})",
+                    0x01 or 0x02 => $"Video MPEG-2 (SID {prog.ServiceId})",
+                    _ => $"Video (SID {prog.ServiceId})"
+                };
+            if (prog.AudioPid == pid)
+                return prog.AudioType switch
+                {
+                    0x03 or 0x04 => $"Audio MP2 (SID {prog.ServiceId})",
+                    0x0F or 0x11 => $"Audio AAC (SID {prog.ServiceId})",
+                    0x06 or 0x81 or 0x87 => $"Audio AC-3/E-AC-3 (SID {prog.ServiceId})",
+                    _ => $"Audio (SID {prog.ServiceId})"
+                };
+        }
+        return "PES / Data";
     }
 
     /// <summary>
@@ -170,6 +233,7 @@ public sealed class MpegTsEngine
         if ((pkt[off + 1] & 0x80) != 0) return;
         bool pusi = (pkt[off + 1] & 0x40) != 0;
         int pid = ((pkt[off + 1] & 0x1F) << 8) | pkt[off + 2];
+        _pidPacketCounts.AddOrUpdate(pid, 1, (_, c) => c + 1);
         int afc = (pkt[off + 3] >> 4) & 0x03;
 
         int payloadOff = off + 4;

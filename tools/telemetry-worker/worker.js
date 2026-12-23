@@ -8,6 +8,7 @@ const ALLOWED_TYPES = new Set([
   "device_open",
   "tune_sample",
   "scan_summary",
+  "playback_proof",
   "error"
 ]);
 

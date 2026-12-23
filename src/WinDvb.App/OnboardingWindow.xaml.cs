@@ -56,12 +56,12 @@ public partial class OnboardingWindow : Window
     private void ApplyTexts()
     {
         bool es = _settings.Language == "es";
-        Title = es ? "WinDvb 3.0.0 — Guía inicial" : "WinDvb 3.0.0 — Setup Guide";
+        Title = es ? "WinDvb 3.1.0 — Guía inicial" : "WinDvb 3.1.0 — Setup Guide";
         TxtHeaderSub.Text = es ? "Configuración rápida inicial" : "Quick First-Run Setup";
-        S0Title.Text = es ? "Bienvenido a WinDvb 3.0" : "Welcome to WinDvb 3.0";
+        S0Title.Text = es ? "Bienvenido a WinDvb 3.1" : "Welcome to WinDvb 3.1";
         S0Sub.Text = es
-            ? "Reproductor nativo de TV Digital para Windows con LibVLC integrado (H.264, MPEG-2 y Dolby E-AC-3) y drivers WinUSB directos."
-            : "Native Windows Digital TV player with embedded LibVLC (H.264, MPEG-2 & Dolby E-AC-3) and direct WinUSB hardware drivers.";
+            ? "Reproductor 100% nativo de TV Digital (cero HTTP, cero navegador) con LibVLC integrado (H.264, MPEG-2 y Dolby E-AC-3), Lab RF y drivers WinUSB."
+            : "100% native Digital TV player (zero HTTP, zero browser) with embedded LibVLC (H.264, MPEG-2 & Dolby E-AC-3), RF Lab, and direct WinUSB drivers.";
         S1Title.Text = es ? "Sintonizador USB y WinUSB" : "USB Tuner & WinUSB Check";
         S1Sub.Text = es
             ? "WinDvb se comunica directamente sobre Microsoft WinUSB. Vamos a comprobar si tienes un receptor conectado ahora."
@@ -86,11 +86,11 @@ public partial class OnboardingWindow : Window
             ? "Te avisa discretamente cuando salga una actualización, sin interrumpir la reproducción."
             : "Quietly notifies you when a new version is available — never interrupts playback.";
         ChkTelemetry.Content = es
-            ? "Enviar métricas RF y reportes de error anónimos (opcional)"
-            : "Share anonymous RF metrics & crash diagnostics (optional opt-in)";
+            ? "Enviar métricas RF, estado de decodificación y errores anónimos"
+            : "Share anonymous RF metrics, decode stats & crash diagnostics";
         S3TelDesc.Text = es
-            ? "Desactivado por defecto. Si lo activas, guarda una cola offline (OS, VID:PID, frecuencia, SNR/BER y errores sin rutas de usuario). Nunca envía IP, usuario ni vídeo/audio."
-            : "Off by default. When enabled, queues offline JSONL diagnostics (OS, USB VID:PID, frequency, SNR/BER, and scrubbed error traces) to improve driver compatibility. Never sends IP, usernames, or video/audio.";
+            ? "Activado por defecto (puedes desmarcarlo aquí o en Ajustes). Guarda cola offline (OS, VID:PID, frecuencia, SNR/BER, frames decodificados y errores sin rutas). Nunca envía IP, usuario, capturas ni vídeo/audio."
+            : "Enabled by default (uncheck anytime here or in Settings). Queues offline JSONL diagnostics (OS, USB VID:PID, frequency, SNR/BER, LibVLC decode counters, and scrubbed error traces). Never sends IP, usernames, screenshots, or video/audio.";
         S4Title.Text = es ? "¡Todo listo!" : "You're All Set!";
         S4Sub.Text = es
             ? "WinDvb está listo con reproducción nativa LibVLC y atajos de teclado."
@@ -135,25 +135,36 @@ public partial class OnboardingWindow : Window
         TunerStatusTitle.Text = es ? "Buscando dispositivos WinUSB..." : "Scanning WinUSB devices...";
         TunerStatusDetail.Text = "";
 
-        var devs = await Task.Run(() => DvbDeviceRegistry.DiscoverDevices());
-        if (devs.Count > 0)
+        var physical = await Task.Run(() => DvbDeviceRegistry.DiscoverAllPhysicalTuners());
+        var winUsb = physical.Where(t => t.IsWinUsbBound).ToList();
+        if (winUsb.Count > 0)
         {
             TunerLed.Fill = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
             TunerStatusTitle.Text = es
-                ? $"¡Detectado! {devs[0].DisplayName}"
-                : $"Detected! {devs[0].DisplayName}";
+                ? $"¡Listo con WinUSB! {winUsb[0].Name} ({winUsb[0].VidPid})"
+                : $"WinUSB Ready! {winUsb[0].Name} ({winUsb[0].VidPid})";
             TunerStatusDetail.Text = es
-                ? $"Se encontraron {devs.Count} dispositivo(s) WinUSB compatibles listos para usar."
-                : $"Found {devs.Count} compatible WinUSB tuner(s) ready to use.";
+                ? $"Se encontraron {winUsb.Count} receptor(es) listos para funcionar sin hacer nada más."
+                : $"Found {winUsb.Count} compatible WinUSB tuner(s) ready to go.";
         }
-        else
+        else if (physical.Count > 0)
         {
             TunerLed.Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
             TunerStatusTitle.Text = es
-                ? "No se detectó ningún receptor WinUSB ahora"
-                : "No WinUSB tuner detected right now";
+                ? $"Detectado: {physical[0].Name} — necesita WinUSB"
+                : $"Detected: {physical[0].Name} — needs WinUSB";
             TunerStatusDetail.Text = es
-                ? "No pasa nada: puedes continuar igualmente y conectar el pincho más tarde (usa Zadig una sola vez para vincular WinUSB)."
+                ? $"Driver actual: '{physical[0].CurrentDriverService}'. Pulsa Abrir Zadig y reemplaza el driver de Interface 0 por WinUSB."
+                : $"Current driver: '{physical[0].CurrentDriverService}'. Open Zadig and replace Interface 0's driver with WinUSB.";
+        }
+        else
+        {
+            TunerLed.Fill = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B));
+            TunerStatusTitle.Text = es
+                ? "No se detectó ningún receptor DVB USB ahora"
+                : "No DVB USB tuner detected right now";
+            TunerStatusDetail.Text = es
+                ? "No pasa nada: puedes continuar y conectar el pincho más tarde (usa Zadig una vez para vincular WinUSB)."
                 : "No problem — you can finish setup now and plug your tuner in later (use Zadig once to bind WinUSB).";
         }
     }

@@ -1,8 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
-using System.Net;
-using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -33,7 +32,7 @@ public sealed class ChannelRowVm
         : new SolidColorBrush(Color.FromRgb(0x47, 0x55, 0x69));
 }
 
-public sealed class AudioTrackVm
+public sealed class TrackVm
 {
     public int Id { get; init; }
     public string Name { get; init; } = "";
@@ -53,21 +52,33 @@ public partial class MainWindow : Window
     private readonly WinDvbEngine _engine;
     private readonly DispatcherTimer _uiTimer;
     private readonly List<double> _snrHistory = Enumerable.Repeat(0.0, 60).ToList();
+    private readonly List<Slider> _eqBandSliders = [];
+    private readonly List<SpectrumPoint> _spectrumPoints = [];
 
     private LibVLC? _libVlc;
     private LibVLCSharp.Shared.MediaPlayer? _mediaPlayer;
+    private LiveTsPipeStream? _activePipe;
+    private StreamMediaInput? _activeInput;
+    private Media? _activeMedia;
+    private Equalizer? _activeEq;
+    private CancellationTokenSource? _sweepCts;
+    private CancellationTokenSource? _proofCts;
+
     private List<WinUsbDeviceInfo> _devices = [];
     private List<SavedChannel> _allChannels = [];
     private UpdateInfo? _pendingUpdate;
+    private string _lastChannelsSignature = "";
     private string _chFilter = "all";
     private string _scanRegion;
     private bool _settingsInitializing = true;
+    private bool _eqInitializing = true;
     private bool _isPlaying;
     private bool _isFullscreen;
     private bool _autoPlayedForCurrentTune;
     private int _selectedSid;
     private bool _isOpen;
     private bool _isRecording;
+    private string _lastRecordingFile = "";
     private WindowState _prevWinState;
     private WindowStyle _prevWinStyle;
 
@@ -77,8 +88,7 @@ public partial class MainWindow : Window
         _telemetry = telemetry;
         _scanRegion = settings.DefaultRegion;
 
-        int port = PickFreePort(8765);
-        _engine = new WinDvbEngine(port, telemetry);
+        _engine = new WinDvbEngine(settings.LanServerPort, telemetry);
         _engine.SetBlogV4Options(settings.BlogV4VgaCode, settings.BlogV4NotchEnabled);
 
         InitializeComponent();
@@ -101,36 +111,22 @@ public partial class MainWindow : Window
         catch { }
     }
 
-    private static int PickFreePort(int preferred = 8765)
-    {
-        try
-        {
-            var probe = new TcpListener(IPAddress.Loopback, preferred);
-            probe.Start();
-            probe.Stop();
-            return preferred;
-        }
-        catch
-        {
-            var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-            return port;
-        }
-    }
-
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         try
         {
-            _engine.StartServer();
-            TxtStreamUrl.Text = _engine.GetCurrentStreamUrl();
+            // Pure native zero-HTTP mode by default! Only start LAN HTTP server if user enabled it.
+            if (_settings.LanServerEnabled)
+            {
+                _engine.StartLanServer(_settings.LanServerPort);
+                TxtStreamUrl.Text = _engine.GetCurrentStreamUrl();
+            }
 
             InitLibVlc();
+            InitEqualizerUi();
             InitSettingsControls();
             RefreshDevices();
-            ReloadChannels();
+            ReloadChannels(force: true);
             ReloadRecordings();
 
             _uiTimer.Start();
@@ -152,8 +148,8 @@ public partial class MainWindow : Window
             var opts = new List<string>
             {
                 "--no-video-title-show",
-                "--network-caching=900",
-                "--live-caching=600"
+                "--live-caching=600",
+                "--file-caching=600"
             };
             if (!_settings.HardwareDecoding)
                 opts.Add("--avcodec-hw=none");
@@ -161,7 +157,9 @@ public partial class MainWindow : Window
             _libVlc = new LibVLC(opts.ToArray());
             _mediaPlayer = new LibVLCSharp.Shared.MediaPlayer(_libVlc)
             {
-                Volume = Math.Clamp(_settings.Volume, 0, 100)
+                Volume = Math.Clamp(_settings.Volume, 0, 100),
+                EnableKeyInput = false,   // Keep WPF keyboard shortcuts working (Bug C fix)
+                EnableMouseInput = false
             };
             SldVolume.Value = Math.Clamp(_settings.Volume, 0, 100);
 
@@ -170,13 +168,14 @@ public partial class MainWindow : Window
                 _isPlaying = true;
                 StandbyCard.Visibility = Visibility.Collapsed;
                 VlcVideoView.Visibility = Visibility.Visible;
-                PopulateAudioTracks();
+                PopulateTracks();
+                ApplyAspectRatio();
+                SchedulePlaybackProofTelemetry();
             });
-            _mediaPlayer.EndReached += (_, _) => Dispatcher.BeginInvoke(() => ShowStandby(Strings.Instance.StandbyTitle, Strings.Instance.StandbySub));
+            _mediaPlayer.EndReached += (_, _) => Dispatcher.BeginInvoke(() =>
+                ShowStandby(Strings.Instance.StandbyTitle, Strings.Instance.StandbySub));
             _mediaPlayer.EncounteredError += (_, _) => Dispatcher.BeginInvoke(() =>
-            {
-                ShowStandby("Playback error", "Stream ended or could not be decoded. Try External VLC or retune.");
-            });
+                ShowStandby("Playback error", "Stream ended or could not be decoded. Retune or try External VLC."));
 
             VlcVideoView.MediaPlayer = _mediaPlayer;
         }
@@ -184,6 +183,87 @@ public partial class MainWindow : Window
         {
             _telemetry?.RecordError("libvlc_create", ex);
         }
+    }
+
+    private void InitEqualizerUi()
+    {
+        _eqInitializing = true;
+        CmbEqPreset.Items.Clear();
+        CmbEqPreset.Items.Add("Flat");
+        try
+        {
+            uint count = _activeEq?.PresetCount ?? new Equalizer().PresetCount;
+            using var eqTmp = new Equalizer();
+            for (uint i = 0; i < count; i++)
+                CmbEqPreset.Items.Add(eqTmp.PresetName(i));
+        }
+        catch { }
+
+        string[] freqs = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+        EqBandsGrid.Children.Clear();
+        _eqBandSliders.Clear();
+        for (int i = 0; i < 10; i++)
+        {
+            var stack = new StackPanel { Margin = new Thickness(3, 2, 3, 2) };
+            var lbl = new TextBlock { Text = freqs[i], FontSize = 10, Foreground = (Brush)FindResource("TextMuted"), HorizontalAlignment = HorizontalAlignment.Center };
+            var sld = new Slider
+            {
+                Minimum = -12, Maximum = 12, Value = 0,
+                Orientation = Orientation.Vertical, Height = 58,
+                HorizontalAlignment = HorizontalAlignment.Center, Tag = i
+            };
+            sld.ValueChanged += OnEqSliderChanged;
+            stack.Children.Add(sld);
+            stack.Children.Add(lbl);
+            EqBandsGrid.Children.Add(stack);
+            _eqBandSliders.Add(sld);
+        }
+
+        int savedIdx = Math.Clamp(_settings.EqPresetIndex, 0, Math.Max(0, CmbEqPreset.Items.Count - 1));
+        CmbEqPreset.SelectedIndex = savedIdx;
+        _eqInitializing = false;
+    }
+
+    private void OnEqPresetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_mediaPlayer == null || _eqInitializing) return;
+        int idx = CmbEqPreset.SelectedIndex;
+        if (idx <= 0)
+        {
+            _mediaPlayer.UnsetEqualizer();
+            _activeEq?.Dispose();
+            _activeEq = null;
+            _eqInitializing = true;
+            SldEqPreamp.Value = 0;
+            foreach (var s in _eqBandSliders) s.Value = 0;
+            TxtEqPreamp.Text = "0 dB";
+            _eqInitializing = false;
+        }
+        else
+        {
+            _activeEq?.Dispose();
+            _activeEq = new Equalizer((uint)(idx - 1));
+            _eqInitializing = true;
+            SldEqPreamp.Value = _activeEq.Preamp;
+            TxtEqPreamp.Text = $"{_activeEq.Preamp:0.#} dB";
+            for (int i = 0; i < _eqBandSliders.Count; i++)
+                _eqBandSliders[i].Value = _activeEq.Amp((uint)i);
+            _eqInitializing = false;
+            _mediaPlayer.SetEqualizer(_activeEq);
+        }
+        _settings.EqPresetIndex = idx;
+        _settings.Save();
+    }
+
+    private void OnEqSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_mediaPlayer == null || _eqInitializing) return;
+        _activeEq ??= new Equalizer();
+        _activeEq.SetPreamp((float)SldEqPreamp.Value);
+        TxtEqPreamp.Text = $"{SldEqPreamp.Value:0.#} dB";
+        for (int i = 0; i < _eqBandSliders.Count; i++)
+            _activeEq.SetAmp((float)_eqBandSliders[i].Value, (uint)i);
+        _mediaPlayer.SetEqualizer(_activeEq);
     }
 
     private void InitSettingsControls()
@@ -194,15 +274,17 @@ public partial class MainWindow : Window
         SelectComboByTag(CmbSetLang, _settings.Language);
         SelectComboByTag(CmbSetRegion, _settings.DefaultRegion);
         SelectComboByTag(CmbDeint, _settings.DeinterlaceMode);
+        SelectComboByTag(CmbAspect, _settings.AspectRatio);
         ChkHwDecode.IsChecked = _settings.HardwareDecoding;
         ChkAutoUpdate.IsChecked = _settings.AutoCheckUpdates;
         ChkTelemetry.IsChecked = _settings.TelemetryEnabled;
+        ChkLanServer.IsChecked = _settings.LanServerEnabled;
+        TxtPostRecScript.Text = _settings.PostRecordScriptPath;
         SldVga.Value = Math.Clamp(_settings.BlogV4VgaCode, 4, 15);
         TxtVgaHex.Text = $"0x{_settings.BlogV4VgaCode:X2}";
         ChkNotch.IsChecked = _settings.BlogV4NotchEnabled;
         TxtPendingEvents.Text = (_telemetry?.GetPendingCount() ?? 0).ToString();
 
-        // Select matching scan region button
         foreach (var child in RegionGrid.Children)
         {
             if (child is RadioButton rb && string.Equals(rb.Tag as string, _settings.DefaultRegion, StringComparison.OrdinalIgnoreCase))
@@ -274,7 +356,9 @@ public partial class MainWindow : Window
 
     private void TuneFromInputs()
     {
-        if (!double.TryParse(TxtFreqMhz.Text, out double mhz) || mhz < 48 || mhz > 900)
+        // Bug B fix: invariant decimal parsing accepting both '.' and ','
+        string norm = (TxtFreqMhz.Text ?? "").Trim().Replace(',', '.');
+        if (!double.TryParse(norm, NumberStyles.Float, CultureInfo.InvariantCulture, out double mhz) || mhz < 48 || mhz > 900)
             mhz = 538;
         int bwMhz = int.TryParse((CmbBw.SelectedItem as ComboBoxItem)?.Tag as string, out int b) ? b : 8;
         var sysStr = (CmbSys.SelectedItem as ComboBoxItem)?.Tag as string ?? "DVBT";
@@ -288,6 +372,7 @@ public partial class MainWindow : Window
     {
         try
         {
+            StopPlayer();
             _selectedSid = 0;
             TuneFromInputs();
             ShowStandby(Strings.Instance.BufferingTitle, Strings.Instance.BufferingSub);
@@ -298,37 +383,80 @@ public partial class MainWindow : Window
         }
     }
 
-    private void PlayStream(string mediaUri, int programSid = 0)
+    /// <summary>
+    /// Pure in-memory native playback via LiveTsPipeStream + StreamMediaInput (ZERO HTTP!).
+    /// </summary>
+    private void PlayNativeLive(int programSid = 0)
     {
         if (_libVlc == null || _mediaPlayer == null) return;
+        ReleaseActivePlaybackResources();
         ShowStandby(Strings.Instance.BufferingTitle, Strings.Instance.BufferingSub);
 
         try
         {
-            bool isFile = !mediaUri.StartsWith("http", StringComparison.OrdinalIgnoreCase);
-            using var media = new Media(_libVlc, mediaUri, isFile ? FromType.FromPath : FromType.FromLocation);
+            _activePipe = _engine.AttachNativePlayerPipe();
+            _activeInput = new StreamMediaInput(_activePipe);
+            _activeMedia = new Media(_libVlc, _activeInput, ":demux=ts");
             if (programSid > 0)
-                media.AddOption($":program={programSid}");
-            if (_settings.DeinterlaceMode != "off")
-            {
-                media.AddOption(":deinterlace=1");
-                media.AddOption(_settings.DeinterlaceMode == "yadif2x" ? ":deinterlace-mode=yadif2x" : ":deinterlace-mode=blend");
-            }
-            _mediaPlayer.Play(media);
+                _activeMedia.AddOption($":program={programSid}");
+            ApplyDeinterlaceOption(_activeMedia);
+            _mediaPlayer.Play(_activeMedia);
         }
         catch (Exception ex)
         {
-            _telemetry?.RecordError("libvlc_play", ex);
+            _telemetry?.RecordError("libvlc_native_play", ex);
             ShowStandby("Playback error", ex.Message);
         }
+    }
+
+    private void PlayLocalFile(string filePath)
+    {
+        if (_libVlc == null || _mediaPlayer == null) return;
+        ReleaseActivePlaybackResources();
+        ShowStandby(Strings.Instance.BufferingTitle, filePath);
+
+        try
+        {
+            _activeMedia = new Media(_libVlc, filePath, FromType.FromPath);
+            ApplyDeinterlaceOption(_activeMedia);
+            _mediaPlayer.Play(_activeMedia);
+        }
+        catch (Exception ex)
+        {
+            _telemetry?.RecordError("libvlc_file_play", ex);
+            ShowStandby("Playback error", ex.Message);
+        }
+    }
+
+    private void ApplyDeinterlaceOption(Media media)
+    {
+        if (_settings.DeinterlaceMode != "off")
+        {
+            media.AddOption(":deinterlace=1");
+            media.AddOption(_settings.DeinterlaceMode == "yadif2x" ? ":deinterlace-mode=yadif2x" : ":deinterlace-mode=blend");
+        }
+    }
+
+    private void ReleaseActivePlaybackResources()
+    {
+        _proofCts?.Cancel();
+        _proofCts = null;
+        _engine.DetachNativePlayerPipe();
+        try { _mediaPlayer?.Stop(); } catch { }
+        try { _activeMedia?.Dispose(); } catch { }
+        _activeMedia = null;
+        try { _activeInput?.Dispose(); } catch { }
+        _activeInput = null;
+        _activePipe = null;
     }
 
     private void StopPlayer()
     {
         _isPlaying = false;
-        try { _mediaPlayer?.Stop(); } catch { }
+        ReleaseActivePlaybackResources();
         ShowStandby(Strings.Instance.StandbyTitle, Strings.Instance.StandbySub);
         CmbAudioTracks.Items.Clear();
+        CmbSubtitles.Items.Clear();
     }
 
     private void ShowStandby(string title, string sub)
@@ -339,31 +467,102 @@ public partial class MainWindow : Window
         TxtStandbySub.Text = sub;
     }
 
-    private void PopulateAudioTracks()
+    private void PopulateTracks()
     {
         if (_mediaPlayer == null) return;
-        var descs = _mediaPlayer.AudioTrackDescription;
         CmbAudioTracks.Items.Clear();
-        if (descs == null || descs.Length == 0) return;
-        foreach (var d in descs)
+        var aDescs = _mediaPlayer.AudioTrackDescription;
+        if (aDescs != null)
         {
-            CmbAudioTracks.Items.Add(new AudioTrackVm { Id = d.Id, Name = d.Name ?? $"Track {d.Id}" });
-            if (d.Id == _mediaPlayer.AudioTrack)
-                CmbAudioTracks.SelectedIndex = CmbAudioTracks.Items.Count - 1;
+            foreach (var d in aDescs)
+            {
+                CmbAudioTracks.Items.Add(new TrackVm { Id = d.Id, Name = d.Name ?? $"Audio {d.Id}" });
+                if (d.Id == _mediaPlayer.AudioTrack)
+                    CmbAudioTracks.SelectedIndex = CmbAudioTracks.Items.Count - 1;
+            }
+        }
+
+        CmbSubtitles.Items.Clear();
+        var sDescs = _mediaPlayer.SpuDescription;
+        if (sDescs != null)
+        {
+            foreach (var d in sDescs)
+            {
+                CmbSubtitles.Items.Add(new TrackVm { Id = d.Id, Name = d.Name ?? $"Sub {d.Id}" });
+                if (d.Id == _mediaPlayer.Spu)
+                    CmbSubtitles.SelectedIndex = CmbSubtitles.Items.Count - 1;
+            }
         }
     }
 
     private void OnAudioTrackChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_mediaPlayer != null && CmbAudioTracks.SelectedItem is AudioTrackVm vm)
+        if (_mediaPlayer != null && CmbAudioTracks.SelectedItem is TrackVm vm)
             _mediaPlayer.SetAudioTrack(vm.Id);
     }
 
-    private void OnPlayLiveClick(object sender, RoutedEventArgs e)
+    private void OnSubtitleChanged(object sender, SelectionChangedEventArgs e)
     {
-        PlayStream(_engine.GetCurrentStreamUrl(), _selectedSid);
+        if (_mediaPlayer != null && CmbSubtitles.SelectedItem is TrackVm vm)
+            _mediaPlayer.SetSpu(vm.Id);
     }
 
+    private void OnAspectChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_settingsInitializing || !IsLoaded) return;
+        if (CmbAspect.SelectedItem is ComboBoxItem ci && ci.Tag is string tag)
+        {
+            _settings.AspectRatio = tag;
+            _settings.Save();
+            ApplyAspectRatio();
+        }
+    }
+
+    private void ApplyAspectRatio()
+    {
+        if (_mediaPlayer == null) return;
+        _mediaPlayer.AspectRatio = _settings.AspectRatio == "Default" ? null : _settings.AspectRatio;
+    }
+
+    private void OnTakeSnapshot(object sender, RoutedEventArgs e)
+    {
+        if (_mediaPlayer == null || !_isPlaying) return;
+        string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "WinDvb");
+        Directory.CreateDirectory(dir);
+        string path = System.IO.Path.Combine(dir, $"WinDvb_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+        _mediaPlayer.TakeSnapshot(0, path, 0, 0);
+    }
+
+    private void SchedulePlaybackProofTelemetry()
+    {
+        if (_telemetry == null || !_settings.TelemetryEnabled) return;
+        _proofCts?.Cancel();
+        _proofCts = new CancellationTokenSource();
+        var ct = _proofCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(8000, ct);
+                if (ct.IsCancellationRequested || _mediaPlayer == null || _activeMedia == null || !_isPlaying)
+                    return;
+
+                var stats = _activeMedia.Statistics;
+                uint w = 0, h = 0;
+                _mediaPlayer.Size(0, ref w, ref h);
+                var snap = _engine.GetStatusSnapshot();
+                _telemetry.RecordPlaybackProof(
+                    snap.FreqHz, _selectedSid > 0 ? _selectedSid : snap.ActiveSid,
+                    _mediaPlayer.IsPlaying, (int)w, (int)h,
+                    stats.DecodedVideo, stats.DisplayedPictures, stats.LostPictures,
+                    stats.DecodedAudio, stats.DemuxBitrate);
+            }
+            catch { }
+        }, ct);
+    }
+
+    private void OnPlayLiveClick(object sender, RoutedEventArgs e) => PlayNativeLive(_selectedSid);
     private void OnStopPlayerClick(object sender, RoutedEventArgs e) => StopPlayer();
 
     private void OnToggleMute(object sender, RoutedEventArgs e)
@@ -389,11 +588,15 @@ public partial class MainWindow : Window
         try
         {
             if (!_isRecording)
-                _engine.StartRecording();
+            {
+                _lastRecordingFile = _engine.StartRecording();
+            }
             else
             {
+                string finishedFile = _lastRecordingFile;
                 _engine.StopRecording();
                 ReloadRecordings();
+                RunPostRecordHook(finishedFile);
             }
             RefreshUiTick();
         }
@@ -403,8 +606,30 @@ public partial class MainWindow : Window
         }
     }
 
+    private void RunPostRecordHook(string tsFile)
+    {
+        string script = (_settings.PostRecordScriptPath ?? "").Trim();
+        if (string.IsNullOrEmpty(script) || string.IsNullOrEmpty(tsFile)) return;
+        try
+        {
+            string cmd = script.Contains("{file}") ? script.Replace("{file}", $"\"{tsFile}\"") : $"{script} \"{tsFile}\"";
+            Process.Start(new ProcessStartInfo("cmd.exe", $"/c {cmd}") { UseShellExecute = false, CreateNoWindow = true });
+        }
+        catch (Exception ex)
+        {
+            _telemetry?.RecordError("post_record_hook", ex);
+        }
+    }
+
     private void OnOpenExternalVlc(object sender, RoutedEventArgs e)
     {
+        // Auto-start optional LAN HTTP server only when user explicitly clicks External VLC
+        if (!_engine.IsLanServerRunning)
+        {
+            _engine.StartLanServer(_settings.LanServerPort);
+            ChkLanServer.IsChecked = true;
+            TxtStreamUrl.Text = _engine.GetCurrentStreamUrl(_selectedSid);
+        }
         string url = _engine.GetCurrentStreamUrl(_selectedSid);
         string[] candidates =
         [
@@ -464,7 +689,8 @@ public partial class MainWindow : Window
                 case Key.D2: NavScanBtn.IsChecked = true; e.Handled = true; return;
                 case Key.D3: NavDvrBtn.IsChecked = true; e.Handled = true; return;
                 case Key.D4: NavSignalBtn.IsChecked = true; e.Handled = true; return;
-                case Key.D5: NavSettingsBtn.IsChecked = true; e.Handled = true; return;
+                case Key.D5: NavLabBtn.IsChecked = true; e.Handled = true; return;
+                case Key.D6: NavSettingsBtn.IsChecked = true; e.Handled = true; return;
             }
         }
 
@@ -474,30 +700,14 @@ public partial class MainWindow : Window
                 if (_isPlaying) StopPlayer(); else OnPlayLiveClick(sender, e);
                 e.Handled = true;
                 break;
-            case Key.M:
-                OnToggleMute(sender, e);
-                e.Handled = true;
-                break;
+            case Key.M: OnToggleMute(sender, e); e.Handled = true; break;
+            case Key.S: OnTakeSnapshot(sender, e); e.Handled = true; break;
             case Key.F:
-            case Key.F11:
-                OnToggleFullscreen(sender, e);
-                e.Handled = true;
-                break;
-            case Key.Escape:
-                if (_isFullscreen) { OnToggleFullscreen(sender, e); e.Handled = true; }
-                break;
-            case Key.R:
-                OnToggleRecord(sender, e);
-                e.Handled = true;
-                break;
-            case Key.PageUp:
-                ZapChannel(-1);
-                e.Handled = true;
-                break;
-            case Key.PageDown:
-                ZapChannel(1);
-                e.Handled = true;
-                break;
+            case Key.F11: OnToggleFullscreen(sender, e); e.Handled = true; break;
+            case Key.Escape: if (_isFullscreen) { OnToggleFullscreen(sender, e); e.Handled = true; } break;
+            case Key.R: OnToggleRecord(sender, e); e.Handled = true; break;
+            case Key.PageUp: ZapChannel(-1); e.Handled = true; break;
+            case Key.PageDown: ZapChannel(1); e.Handled = true; break;
         }
     }
 
@@ -511,7 +721,6 @@ public partial class MainWindow : Window
         LstChannels.ScrollIntoView(LstChannels.SelectedItem);
     }
 
-    // Navigation & View Animation
     private void OnNavChecked(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded || sender is not RadioButton rb || rb.Tag is not string tag) return;
@@ -519,26 +728,29 @@ public partial class MainWindow : Window
         ViewScan.Visibility = tag == "scan" ? Visibility.Visible : Visibility.Collapsed;
         ViewDvr.Visibility = tag == "dvr" ? Visibility.Visible : Visibility.Collapsed;
         ViewSignal.Visibility = tag == "signal" ? Visibility.Visible : Visibility.Collapsed;
+        ViewLab.Visibility = tag == "lab" ? Visibility.Visible : Visibility.Collapsed;
         ViewSettings.Visibility = tag == "settings" ? Visibility.Visible : Visibility.Collapsed;
 
         if (tag == "dvr") ReloadRecordings();
         if (tag == "settings") TxtPendingEvents.Text = (_telemetry?.GetPendingCount() ?? 0).ToString();
 
-        var fade = new DoubleAnimation(0.25, 1.0, TimeSpan.FromMilliseconds(180));
-        var slide = new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(200))
+        ViewsHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0.25, 1.0, TimeSpan.FromMilliseconds(180)));
+        ViewSlide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(200))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-        ViewsHost.BeginAnimation(OpacityProperty, fade);
-        ViewSlide.BeginAnimation(TranslateTransform.YProperty, slide);
+        });
     }
 
     private void OnQuickGoScan(object sender, RoutedEventArgs e) => NavScanBtn.IsChecked = true;
 
-    // Channel Guide
-    private void ReloadChannels()
+    // Channel Guide (Bug D fix: only rebind ListBox when signature changes!)
+    private void ReloadChannels(bool force = false)
     {
-        _allChannels = _engine.GetSavedChannels();
+        var list = _engine.GetSavedChannels();
+        string sig = $"{list.Count}:{string.Join(",", list.Select(c => $"{c.ServiceId}:{c.FrequencyHz}:{(c.Favorite ? 1 : 0)}"))}";
+        if (!force && sig == _lastChannelsSignature) return;
+        _lastChannelsSignature = sig;
+        _allChannels = list;
         RenderFilteredChannels();
     }
 
@@ -577,16 +789,18 @@ public partial class MainWindow : Window
         if (LstChannels.SelectedItem is not ChannelRowVm vm) return;
         var ch = vm.Channel;
         _selectedSid = ch.ServiceId;
-        TxtFreqMhz.Text = (ch.FrequencyHz / 1_000_000L).ToString();
+        TxtFreqMhz.Text = (ch.FrequencyHz / 1_000_000L).ToString(CultureInfo.InvariantCulture);
         TxtOsdChannel.Text = vm.Name;
-        TxtStreamUrl.Text = _engine.GetCurrentStreamUrl(_selectedSid);
+        if (_engine.IsLanServerRunning)
+            TxtStreamUrl.Text = _engine.GetCurrentStreamUrl(_selectedSid);
 
         try
         {
             _autoPlayedForCurrentTune = true;
             var sys = Enum.TryParse<DeliverySystem>(ch.DeliverySystem, true, out var s) ? s : DeliverySystem.DVBT;
+            ReleaseActivePlaybackResources();
             _engine.Tune(ch.FrequencyHz, ch.BandwidthHz, sys);
-            PlayStream(_engine.GetCurrentStreamUrl(), ch.ServiceId);
+            PlayNativeLive(ch.ServiceId);
         }
         catch (Exception ex)
         {
@@ -599,7 +813,7 @@ public partial class MainWindow : Window
         if (sender is Button btn && btn.Tag is ChannelRowVm vm)
         {
             _engine.ToggleFavorite(vm.Channel.ServiceId, vm.Channel.FrequencyHz);
-            ReloadChannels();
+            ReloadChannels(force: true);
             e.Handled = true;
         }
     }
@@ -615,6 +829,147 @@ public partial class MainWindow : Window
             lines.Add($"{_engine.BaseUrl}stream.ts?freq={ch.FrequencyHz / 1_000_000L}&sid={ch.ServiceId}");
         }
         File.WriteAllLines(dlg.FileName, lines);
+    }
+
+    // Experimental RF Lab: UHF Spectrum Sweep
+    private async void OnSweepSpectrum(object sender, RoutedEventArgs e)
+    {
+        _sweepCts?.Cancel();
+        _sweepCts = new CancellationTokenSource();
+        _spectrumPoints.Clear();
+        SpectrumCanvas.Children.Clear();
+        BtnSweep.IsEnabled = false;
+        TxtSweepStatus.Text = "Sweeping Ch 21–60...";
+
+        var progress = new Progress<SpectrumPoint>(pt =>
+        {
+            _spectrumPoints.Add(pt);
+            TxtSweepStatus.Text = $"Ch {pt.Channel} ({pt.FreqMhz:0} MHz) · {(pt.HasLock ? $"LOCK {pt.SnrDb:F1} dB" : $"RF {pt.RfStrengthPct}%")}";
+            DrawSpectrumBars();
+        });
+
+        try
+        {
+            await _engine.RunUhfSpectrumSweepAsync(21, 60, progress, _sweepCts.Token);
+            TxtSweepStatus.Text = $"Done · {_spectrumPoints.Count(p => p.HasLock)} locked mux(es)";
+        }
+        catch (OperationCanceledException) { TxtSweepStatus.Text = "Sweep stopped"; }
+        catch (Exception ex) { TxtSweepStatus.Text = ex.Message; }
+        finally { BtnSweep.IsEnabled = true; }
+    }
+
+    private void OnStopSweep(object sender, RoutedEventArgs e) => _sweepCts?.Cancel();
+
+    private void DrawSpectrumBars()
+    {
+        SpectrumCanvas.Children.Clear();
+        double w = Math.Max(300, SpectrumCanvas.ActualWidth > 0 ? SpectrumCanvas.ActualWidth : 880);
+        double h = 142;
+        int slots = 40;
+        double barW = Math.Max(6, (w / slots) - 3);
+
+        for (int i = 0; i < _spectrumPoints.Count; i++)
+        {
+            var pt = _spectrumPoints[i];
+            double x = i * (w / slots);
+            double bh = Math.Max(6, (pt.RfStrengthPct / 100.0) * (h - 24));
+            var rect = new Rectangle
+            {
+                Width = barW,
+                Height = bh,
+                RadiusX = 3, RadiusY = 3,
+                Cursor = Cursors.Hand,
+                Fill = pt.HasLock
+                    ? new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81))
+                    : new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8)),
+                ToolTip = $"Ch {pt.Channel} ({pt.FreqMhz:0} MHz)\nRF: {pt.RfStrengthPct}% · SNR: {pt.SnrDb:F1} dB · FSM: {pt.FsmStage}",
+                Tag = pt.FreqHz
+            };
+            rect.MouseLeftButtonDown += (s, _) =>
+            {
+                if (s is Rectangle r && r.Tag is long fHz)
+                {
+                    TxtFreqMhz.Text = (fHz / 1_000_000L).ToString(CultureInfo.InvariantCulture);
+                    NavLiveBtn.IsChecked = true;
+                    OnManualTune(r, new RoutedEventArgs());
+                }
+            };
+            Canvas.SetLeft(rect, x);
+            Canvas.SetTop(rect, h - 18 - bh);
+            SpectrumCanvas.Children.Add(rect);
+
+            if (i % 5 == 0)
+            {
+                var lbl = new TextBlock { Text = pt.Channel.ToString(), FontSize = 10, Foreground = (Brush)FindResource("TextMuted") };
+                Canvas.SetLeft(lbl, x);
+                Canvas.SetTop(lbl, h - 15);
+                SpectrumCanvas.Children.Add(lbl);
+            }
+        }
+    }
+
+    // Optional LAN HTTP Server
+    private void OnLanServerToggled(object sender, RoutedEventArgs e)
+    {
+        if (_settingsInitializing || !IsLoaded) return;
+        bool on = ChkLanServer.IsChecked == true;
+        _settings.LanServerEnabled = on;
+        _settings.Save();
+        if (on)
+        {
+            try
+            {
+                _engine.StartLanServer(_settings.LanServerPort);
+                TxtStreamUrl.Text = _engine.GetCurrentStreamUrl(_selectedSid);
+            }
+            catch (Exception ex) { TxtStreamUrl.Text = ex.Message; }
+        }
+        else
+        {
+            _engine.StopLanServer();
+            TxtStreamUrl.Text = "LAN HTTP server stopped (pure native RAM mode)";
+        }
+    }
+
+    // Plugins / Channel Packs / Post-Record Hook
+    private static string GetPluginsDir() =>
+        System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WinDvb", "plugins");
+
+    private void OnImportChannelPack(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog { Filter = "WinDvb Channel Pack (*.json)|*.json" };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            int added = _engine.ImportChannelPack(dlg.FileName);
+            ReloadChannels(force: true);
+            MessageBox.Show($"Imported {added} new channel(s).", "WinDvb", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "WinDvb", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OnOpenPluginsFolder(object sender, RoutedEventArgs e)
+    {
+        string dir = GetPluginsDir();
+        Directory.CreateDirectory(dir);
+        Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
+    }
+
+    private void OnPostRecScriptChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_settingsInitializing || !IsLoaded) return;
+        _settings.PostRecordScriptPath = TxtPostRecScript.Text;
+        _settings.Save();
+    }
+
+    private void OnBrowsePostRecScript(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog { Filter = "Scripts & Executables (*.bat;*.cmd;*.ps1;*.exe)|*.bat;*.cmd;*.ps1;*.exe|All Files (*.*)|*.*" };
+        if (dlg.ShowDialog() == true)
+            TxtPostRecScript.Text = dlg.FileName;
     }
 
     // Scan
@@ -642,7 +997,7 @@ public partial class MainWindow : Window
     private void OnClearChannels(object sender, RoutedEventArgs e)
     {
         _engine.ClearChannels();
-        ReloadChannels();
+        ReloadChannels(force: true);
     }
 
     // DVR Recordings
@@ -662,7 +1017,7 @@ public partial class MainWindow : Window
         {
             NavLiveBtn.IsChecked = true;
             TxtOsdChannel.Text = System.IO.Path.GetFileName(path);
-            PlayStream(path);
+            PlayLocalFile(path);
         }
     }
 
@@ -735,8 +1090,11 @@ public partial class MainWindow : Window
         try { Process.Start(new ProcessStartInfo("https://zadig.akeo.ie/") { UseShellExecute = true }); } catch { }
     }
 
-    private void OnCopyStreamUrl(object sender, RoutedEventArgs e) =>
-        Clipboard.SetText(TxtStreamUrl.Text);
+    private void OnCopyStreamUrl(object sender, RoutedEventArgs e)
+    {
+        if (_engine.IsLanServerRunning)
+            Clipboard.SetText(TxtStreamUrl.Text);
+    }
 
     private void OnOpenTelemetryQueue(object sender, RoutedEventArgs e)
     {
@@ -804,7 +1162,6 @@ public partial class MainWindow : Window
         }
     }
 
-    // 1 Hz Live Telemetry Tick
     private void RefreshUiTick()
     {
         var s = _engine.GetStatusSnapshot();
@@ -863,22 +1220,23 @@ public partial class MainWindow : Window
         }
         SnrLine.Points = pts;
 
-        // Scan progress
+        // PID Inspector refresh only when Lab tab visible
+        if (ViewLab.Visibility == Visibility.Visible)
+            LvPids.ItemsSource = _engine.GetPidStats();
+
         PbScan.Value = s.ScanPct;
         TxtScanPct.Text = $"{s.ScanPct}%";
         if (!string.IsNullOrEmpty(s.ScanText))
             TxtScanStatus.Text = s.ScanText;
 
-        // Live channels refresh
         if (s.LiveServices.Count > 0)
             ReloadChannels();
 
-        // Auto-start embedded LibVLC once lock + video PID is ready
         if (s.HasLock && s.VideoPid > 0 && !_isPlaying && !_autoPlayedForCurrentTune && ViewLive.Visibility == Visibility.Visible)
         {
             _autoPlayedForCurrentTune = true;
             if (_selectedSid == 0) _selectedSid = s.ActiveSid;
-            PlayStream(_engine.GetCurrentStreamUrl(), _selectedSid);
+            PlayNativeLive(_selectedSid);
         }
     }
 
@@ -891,8 +1249,11 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        _sweepCts?.Cancel();
         _uiTimer.Stop();
-        try { _mediaPlayer?.Stop(); _mediaPlayer?.Dispose(); } catch { }
+        ReleaseActivePlaybackResources();
+        try { _activeEq?.Dispose(); } catch { }
+        try { _mediaPlayer?.Dispose(); } catch { }
         try { _libVlc?.Dispose(); } catch { }
         try { _engine.Dispose(); } catch { }
     }

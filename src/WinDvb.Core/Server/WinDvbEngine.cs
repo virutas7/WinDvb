@@ -19,9 +19,22 @@ public sealed class RecordingItem
     public string Date { get; set; } = "";
 }
 
+public sealed class SpectrumPoint
+{
+    public int Channel { get; set; }
+    public long FreqHz { get; set; }
+    public double FreqMhz => FreqHz / 1_000_000.0;
+    public int RfStrengthPct { get; set; }
+    public int Dagc { get; set; }
+    public int IfAgc { get; set; }
+    public int FsmStage { get; set; }
+    public double SnrDb { get; set; }
+    public bool HasLock { get; set; }
+}
+
 public sealed class WinDvbStatusSnapshot
 {
-    public string AppVersion { get; init; } = "3.0.0";
+    public string AppVersion { get; init; } = "3.1.0";
     public bool Open { get; init; }
     public string DeviceName { get; init; } = "";
     public string DebugInfo { get; init; } = "";
@@ -78,7 +91,7 @@ public sealed class WinDvbStatusSnapshot
 /// </summary>
 public sealed class WinDvbEngine : IDisposable
 {
-    public const string CurrentVersion = "3.0.0";
+    public const string CurrentVersion = "3.1.0";
 
     private sealed class StreamClient
     {
@@ -105,6 +118,8 @@ public sealed class WinDvbEngine : IDisposable
     private CancellationTokenSource? _scanCts;
     private HttpListener? _http;
     private Thread? _httpThread;
+    private volatile LiveTsPipeStream? _nativePipe;
+    private DateTime _tuneTimestampUtc = DateTime.UtcNow;
 
     private long _currentFreqHz = 538_000_000L;
     private int _currentBwHz = 8_000_000;
@@ -125,8 +140,9 @@ public sealed class WinDvbEngine : IDisposable
     private long _recordBytes;
     private DateTime _recordStart;
 
-    public int Port { get; }
+    public int Port { get; private set; }
     public string BaseUrl => $"http://127.0.0.1:{Port}/";
+    public bool IsLanServerRunning => _http != null && _http.IsListening;
     public TelemetryService? Telemetry { get; set; }
 
     public WinDvbEngine(int port = 8765, TelemetryService? telemetry = null)
@@ -136,17 +152,122 @@ public sealed class WinDvbEngine : IDisposable
         _savedChannels = ChannelStore.Load();
     }
 
+    public LiveTsPipeStream AttachNativePlayerPipe()
+    {
+        DetachNativePlayerPipe();
+        var pipe = new LiveTsPipeStream();
+        _nativePipe = pipe;
+        return pipe;
+    }
+
+    public void DetachNativePlayerPipe()
+    {
+        var old = Interlocked.Exchange(ref _nativePipe, null);
+        if (old != null)
+        {
+            old.ClosePipe();
+            old.Dispose();
+        }
+    }
+
     public string GetCurrentStreamUrl(int sid = 0) =>
         sid > 0 ? $"{BaseUrl}stream.ts?sid={sid}" : $"{BaseUrl}stream.ts";
 
-    public void StartServer()
+    public void StartServer() => StartLanServer(Port);
+
+    public void StartLanServer(int port)
     {
-        if (_http != null) return;
+        if (_http != null && _http.IsListening) return;
+        Port = port;
         _http = new HttpListener();
         _http.Prefixes.Add(BaseUrl);
         _http.Start();
-        _httpThread = new Thread(ServeLoop) { IsBackground = true, Name = "WinDvb-HTTP" };
+        _httpThread = new Thread(ServeLoop) { IsBackground = true, Name = "WinDvb-LAN-HTTP" };
         _httpThread.Start();
+    }
+
+    public void StopLanServer()
+    {
+        var h = _http;
+        _http = null;
+        if (h != null)
+        {
+            try { h.Stop(); h.Close(); } catch { }
+        }
+        foreach (var kv in _streamClients)
+        {
+            if (_streamClients.TryRemove(kv.Key, out var c))
+                c.Queue.Writer.TryComplete();
+        }
+    }
+
+    public List<PidStatItem> GetPidStats()
+    {
+        double elapsed = Math.Max(0.5, (DateTime.UtcNow - _tuneTimestampUtc).TotalSeconds);
+        return _ts.GetPidStats(elapsed);
+    }
+
+    public async Task<List<SpectrumPoint>> RunUhfSpectrumSweepAsync(
+        int startCh, int endCh, IProgress<SpectrumPoint>? progress = null, CancellationToken ct = default)
+    {
+        var results = new List<SpectrumPoint>();
+        lock (_devLock) { if (_device == null) OpenDevice(0); }
+
+        await Task.Run(() =>
+        {
+            for (int ch = startCh; ch <= endCh && !ct.IsCancellationRequested; ch++)
+            {
+                long freqHz = (306L + ch * 8L) * 1_000_000L;
+                var pt = new SpectrumPoint { Channel = ch, FreqHz = freqHz };
+                try
+                {
+                    Tune(freqHz, 8_000_000, DeliverySystem.DVBT);
+                    Thread.Sleep(260);
+                    DvbTelemetry t;
+                    lock (_devLock)
+                    {
+                        t = _device != null ? _device.ReadTelemetry() : new DvbTelemetry();
+                        _lastTel = t;
+                    }
+                    pt.Dagc = t.DagcVal;
+                    pt.IfAgc = t.IfAgcVal;
+                    pt.FsmStage = t.FsmStage;
+                    pt.SnrDb = Math.Round(t.SnrDb, 1);
+                    pt.HasLock = t.HasLock;
+                    // Derive energy bar even when not fully locked (lower DAGC = stronger RF energy)
+                    int energyFromDagc = Math.Clamp((int)Math.Round(((255 - Math.Clamp(t.DagcVal, 0, 255)) / 255.0) * 100.0), 0, 100);
+                    pt.RfStrengthPct = t.HasLock ? Math.Max(energyFromDagc, Math.Clamp((int)(t.SnrDb * 3.0), 20, 100)) : energyFromDagc;
+                }
+                catch
+                {
+                    pt.RfStrengthPct = 0;
+                }
+                results.Add(pt);
+                progress?.Report(pt);
+            }
+        }, ct).ConfigureAwait(false);
+
+        return results;
+    }
+
+    public int ImportChannelPack(string jsonPath)
+    {
+        if (!File.Exists(jsonPath)) return 0;
+        var imported = JsonSerializer.Deserialize<List<SavedChannel>>(File.ReadAllText(jsonPath)) ?? [];
+        int added = 0;
+        lock (_savedChannels)
+        {
+            foreach (var ch in imported)
+            {
+                if (!_savedChannels.Any(x => x.ServiceId == ch.ServiceId && x.FrequencyHz == ch.FrequencyHz))
+                {
+                    _savedChannels.Add(ch);
+                    added++;
+                }
+            }
+            if (added > 0) ChannelStore.Save(_savedChannels);
+        }
+        return added;
     }
 
     private void ServeLoop()
@@ -403,6 +524,7 @@ public sealed class WinDvbEngine : IDisposable
     {
         StopScan();
         StopRecording();
+        DetachNativePlayerPipe();
         _pumpCts?.Cancel();
         _pumpThread?.Join(800);
         _pumpThread = null;
@@ -445,6 +567,7 @@ public sealed class WinDvbEngine : IDisposable
                 _currentFreqHz = freqHz;
                 _currentBwHz = bwHz;
                 _currentSys = sys;
+                _tuneTimestampUtc = DateTime.UtcNow;
                 _ts.Reset(freqHz, bwHz, sys.ToString());
             }
         }
@@ -518,6 +641,7 @@ public sealed class WinDvbEngine : IDisposable
                                 try { rec.Write(aligned, 0, alignedLen); _recordBytes += alignedLen; } catch { }
                             }
 
+                            _nativePipe?.Enqueue(aligned, alignedLen);
                             EnqueueForClients(aligned, alignedLen);
                         }
                     }
@@ -924,6 +1048,6 @@ public sealed class WinDvbEngine : IDisposable
     public void Dispose()
     {
         CloseDevice();
-        try { _http?.Stop(); _http?.Close(); } catch { }
+        StopLanServer();
     }
 }

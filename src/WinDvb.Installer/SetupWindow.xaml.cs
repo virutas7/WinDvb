@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.Net.Http;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -9,19 +10,23 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using Microsoft.Win32;
+using WinDvb.Core.Drivers;
 
 namespace WinDvb.Installer;
 
 public partial class SetupWindow : Window
 {
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    private const string OfficialZadigUrl = "https://github.com/pbatard/libwdi/releases/download/v1.5.1/zadig-2.9.exe";
 
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     private readonly bool _uninstallMode;
-    private readonly string _installDir;
+    private readonly DispatcherTimer _usbPollTimer;
+    private string _installDir;
     private bool _es;
     private int _page;
     private bool _busy;
@@ -32,17 +37,20 @@ public partial class SetupWindow : Window
         _uninstallMode = uninstallMode;
         _es = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("es", StringComparison.OrdinalIgnoreCase);
         _installDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
             "WinDvb");
 
         InitializeComponent();
         SourceInitialized += (_, _) => EnableDarkTitleBar();
-        InstallPathText.Text = _installDir;
+        TxtInstallDir.Text = _installDir;
+
+        _usbPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _usbPollTimer.Tick += (_, _) => PollUsbTuners();
 
         if (_uninstallMode)
         {
             SideSteps.Visibility = Visibility.Collapsed;
-            ShowPage(3, animate: false);
+            ShowPage(4, animate: false);
         }
         else
         {
@@ -62,48 +70,55 @@ public partial class SetupWindow : Window
         BtnLangEs.BorderBrush = new SolidColorBrush(_es ? Color.FromRgb(0x38, 0xBD, 0xF8) : Color.FromRgb(0x26, 0x38, 0x59));
 
         SideBlurb.Text = _es
-            ? "Reproductor nativo de TV Digital para Windows con LibVLC integrado y drivers WinUSB."
-            : "Native Windows Digital TV Player with Embedded LibVLC & WinUSB Drivers.";
-        FolderLabel.Text = _es ? "Carpeta de instalación" : "Install location";
+            ? "Reproductor nativo (cero HTTP) con LibVLC integrado, Lab RF y asistente WinUSB."
+            : "Native Zero-HTTP Digital TV Player with Embedded LibVLC, RF Lab & WinUSB Driver Assistant.";
+        FolderLabel.Text = _es ? "Carpeta de instalación (Archivos de programa)" : "Install location (Program Files)";
+        BtnBrowseDir.Content = _es ? "Examinar..." : "Browse...";
         ChkAccept.Content = _es ? "Acepto los términos de la licencia GPL-3.0" : "I accept the GPL-3.0 license terms";
-        ChkDesktop.Content = _es ? "Crear acceso directo en el Escritorio" : "Create Desktop shortcut";
-        ChkStartMenu.Content = _es ? "Crear acceso directo en el Menú Inicio" : "Create Start Menu shortcut";
+        ChkDesktop.Content = _es ? "Crear acceso directo en el Escritorio (todos los usuarios)" : "Create Desktop shortcut (All Users)";
+        ChkStartMenu.Content = _es ? "Crear acceso directo en el Menú Inicio" : "Create Start Menu shortcut (All Users)";
         ChkLaunch.Content = _es ? "Abrir WinDvb al finalizar" : "Launch WinDvb after installation";
         BtnBack.Content = _es ? "Atrás" : "Back";
         BtnCancel.Content = _es ? "Cancelar" : "Cancel";
 
         P0Sub.Text = _es
-            ? "Este asistente instala WinDvb 3.0.0 en tu perfil de usuario sin pedir permisos de administrador."
-            : "This wizard installs WinDvb 3.0.0 cleanly into your user profile — zero administrator UAC prompts required.";
-        P0H.Text = _es ? "Novedades en WinDvb 3.0.0:" : "What's new in WinDvb 3.0.0:";
+            ? "Instala WinDvb 3.1.0 en Archivos de programa con detección y asistente automático de driver WinUSB."
+            : "Installs WinDvb 3.1.0 system-wide into Program Files with automatic live USB WinUSB driver guidance.";
+        P0H.Text = _es ? "Novedades en WinDvb 3.1.0:" : "What's new in WinDvb 3.1.0:";
         P0F1.Text = _es
-            ? "•  Interfaz 100% WPF nativa + LibVLC integrado (H.264, MPEG-2 y Dolby E-AC-3)"
-            : "•  100% Native WPF UI + Embedded LibVLC (H.264, MPEG-2 & Dolby E-AC-3)";
+            ? "•  Reproducción 100% nativa en memoria (StreamMediaInput + LibVLC, cero HTTP)"
+            : "•  100% Native Zero-HTTP Playback (in-memory StreamMediaInput + LibVLC)";
         P0F2.Text = _es
-            ? "•  Guía inicial animada con comprobación en vivo del sintonizador WinUSB"
-            : "•  Animated first-run setup guide with live WinUSB tuner check";
+            ? "•  Lab RF experimental: espectro UHF, inspector PID y ecualizador de 10 bandas"
+            : "•  Experimental RF Lab: UHF Spectrum Sweep, PID Inspector & 10-Band EQ";
         P0F3.Text = _es
-            ? "•  Arreglada detección EEPROM en frío y bloqueo PLL del RTL-SDR Blog V4"
-            : "•  Fixed RTL-SDR Blog V4 cold-boot EEPROM & R828D PLL locking";
+            ? "•  Subtítulos DVB, formato de imagen, capturas PNG locales y plugins"
+            : "•  Subtitles, Aspect Ratio, Local PNG Snapshots & Channel-Pack Plugins";
         P0F4.Text = _es
-            ? "•  Actualizador automático, reproducción DVR integrada y diagnóstico opcional"
-            : "•  Auto-update checker, DVR in-app playback & optional opt-in diagnostics";
+            ? "•  Instalador administrador con detección en vivo WinUSB + Zadig oficial"
+            : "•  Elevated Admin Setup with live WinUSB tuner detection & official Zadig";
 
         P1Sub.Text = _es
             ? "WinDvb es software libre de código abierto bajo licencia GNU GPL-3.0:"
-            : "WinDvb is free open-source software licensed under the GNU General Public License v3.0:";
-        P4Title.Text = _es ? "✓ ¡Instalación completada!" : "✓ Installation Complete!";
-        P4Sub.Text = _es
-            ? "WinDvb 3.0.0 se ha instalado correctamente. Al abrirlo, la guía animada te ayudará a comprobar tu receptor USB."
-            : "WinDvb 3.0.0 is installed with Start Menu and Desktop shortcuts. When you open it, the animated setup guide will help you check your USB tuner.";
-        P4ZadigTip.Text = _es
-            ? "¿Primera vez usando un pincho DVB en Windows? Pulsa WinUSB (Zadig) para vincular el driver una sola vez."
-            : "First time using a DVB USB dongle on Windows? Click WinUSB (Zadig) below to bind the WinUSB driver once.";
+            : "WinDvb is free open-source software licensed under GNU GPL-3.0:";
+        P3Sub.Text = _es
+            ? "Conecta tu receptor USB ahora. Este asistente revisa el registro cada 2 segundos."
+            : "Plug in your USB DVB tuner now. This assistant automatically checks Windows Registry every 2 seconds.";
+        ZadigGuide.Text = _es
+            ? "1. Pulsa el botón para descargar y abrir Zadig 2.9 oficial firmado (ya elevado).\n2. Menú: Options → List All Devices → elige tu receptor (Interface 0).\n3. Selecciona WinUSB → Replace Driver. Esta pantalla se pondrá en verde sola."
+            : "1. Click the button below to download & run official signed Zadig 2.9 (already elevated).\n2. Menu: Options → List All Devices → pick your tuner (Interface 0).\n3. Choose WinUSB → Replace Driver. This screen turns green automatically.";
+        BtnLaunchZadig.Content = _es
+            ? "Descargar y abrir Zadig 2.9 oficial (Admin)"
+            : "Download & Launch Official Zadig 2.9 (Admin)";
+        P5Title.Text = _es ? "✓ ¡Instalación completada!" : "✓ Installation Complete!";
+        P5Sub.Text = _es
+            ? "WinDvb 3.1.0 se ha instalado en Archivos de programa con accesos directos y desinstalador."
+            : "WinDvb 3.1.0 is installed in Program Files with shortcuts and Windows uninstaller. Click Finish to launch!";
 
         string[] labels = _es
-            ? ["Bienvenida", "Licencia (GPL-3.0)", "Carpeta y opciones", "Instalación", "Finalizado"]
-            : ["Welcome", "License (GPL-3.0)", "Options & Folder", "Install", "Complete"];
-        TextBlock[] sts = [St0, St1, St2, St3, St4];
+            ? ["Bienvenida", "Licencia (GPL-3.0)", "Carpeta y opciones", "Driver WinUSB", "Instalación", "Finalizado"]
+            : ["Welcome", "License (GPL-3.0)", "Folder & Options", "USB WinUSB Driver", "Install", "Complete"];
+        TextBlock[] sts = [St0, St1, St2, St3, St4, St5];
         for (int i = 0; i < sts.Length; i++)
         {
             string sym = i < _page ? "✓  " : i == _page ? "●  " : "○  ";
@@ -120,23 +135,20 @@ public partial class SetupWindow : Window
             TitleText.Text = Title;
             if (!_busy && !_finished)
             {
-                StatusText.Text = _es ? "Se eliminará WinDvb y sus accesos directos." : "Removes WinDvb, shortcuts, and registry entry.";
+                StatusText.Text = _es ? "Se eliminará WinDvb de Archivos de programa." : "Removes WinDvb from Program Files, shortcuts, and registry.";
                 DetailText.Text = _es ? "Tus grabaciones .TS en Vídeos\\WinDvb se conservarán." : "Your .TS recordings in Videos\\WinDvb will be kept.";
                 BtnAction.Content = _es ? "Desinstalar" : "Uninstall";
             }
-            else if (_finished)
-            {
-                BtnAction.Content = _es ? "Finalizar" : "Finish";
-            }
+            else if (_finished) BtnAction.Content = _es ? "Finalizar" : "Finish";
         }
         else
         {
-            Title = _es ? "Instalador de WinDvb 3.0.0" : "WinDvb 3.0.0 Setup";
-            TitleText.Text = _es ? "Instalar WinDvb 3.0.0" : "Install WinDvb 3.0.0";
+            Title = _es ? "Instalador de WinDvb 3.1.0 (Administrador)" : "WinDvb 3.1.0 Setup (Administrator)";
+            TitleText.Text = _es ? "Instalar WinDvb 3.1.0" : "Install WinDvb 3.1.0";
             BtnAction.Content = _page switch
             {
-                2 => _es ? "Instalar" : "Install",
-                4 => _es ? "Finalizar" : "Finish",
+                3 => _es ? "Instalar" : "Install",
+                5 => _es ? "Finalizar" : "Finish",
                 _ => _es ? "Siguiente" : "Next"
             };
         }
@@ -147,12 +159,16 @@ public partial class SetupWindow : Window
         int dir = target >= _page ? 1 : -1;
         _page = target;
 
-        UIElement[] pages = [Page0, Page1, Page2, Page3, Page4];
+        UIElement[] pages = [Page0, Page1, Page2, Page3, Page4, Page5];
         for (int i = 0; i < pages.Length; i++)
             pages[i].Visibility = i == _page ? Visibility.Visible : Visibility.Collapsed;
 
-        BtnBack.Visibility = (!_uninstallMode && _page is 1 or 2) ? Visibility.Visible : Visibility.Collapsed;
-        BtnCancel.Visibility = (_page == 4 || (_uninstallMode && _finished)) ? Visibility.Collapsed : Visibility.Visible;
+        BtnBack.Visibility = (!_uninstallMode && _page is >= 1 and <= 3) ? Visibility.Visible : Visibility.Collapsed;
+        BtnCancel.Visibility = (_page == 5 || (_uninstallMode && _finished)) ? Visibility.Collapsed : Visibility.Visible;
+
+        if (_page == 3) { PollUsbTuners(); _usbPollTimer.Start(); }
+        else _usbPollTimer.Stop();
+
         ApplyLocalization();
 
         if (animate)
@@ -162,6 +178,74 @@ public partial class SetupWindow : Window
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             });
+        }
+    }
+
+    private void PollUsbTuners()
+    {
+        var tuners = DvbDeviceRegistry.DiscoverAllPhysicalTuners();
+        var ready = tuners.Where(t => t.IsWinUsbBound).ToList();
+        if (ready.Count > 0)
+        {
+            UsbLed.Fill = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
+            UsbTitle.Text = _es ? $"WinUSB listo ✅ — {ready[0].Name}" : $"WinUSB Ready ✅ — {ready[0].Name}";
+            UsbDetail.Text = _es
+                ? $"VID:PID {ready[0].VidPid} ya usa WinUSB. Puedes pulsar Instalar directamente."
+                : $"VID:PID {ready[0].VidPid} is already bound to WinUSB. Click Install to continue.";
+        }
+        else if (tuners.Count > 0)
+        {
+            UsbLed.Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
+            UsbTitle.Text = _es ? $"Detectado: {tuners[0].Name} (necesita WinUSB)" : $"Detected: {tuners[0].Name} (needs WinUSB)";
+            UsbDetail.Text = _es
+                ? $"Driver actual: {tuners[0].CurrentDriverService}. Usa Zadig para cambiar Interface 0 a WinUSB."
+                : $"Current driver: {tuners[0].CurrentDriverService}. Use Zadig to switch Interface 0 to WinUSB.";
+        }
+        else
+        {
+            UsbLed.Fill = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B));
+            UsbTitle.Text = _es ? "Ningún sintonizador DVB USB conectado ahora" : "No DVB USB tuner plugged in right now";
+            UsbDetail.Text = _es
+                ? "Puedes continuar igualmente y vincular WinUSB cuando conectes el pincho."
+                : "You can still install now and bind WinUSB later when you plug in your tuner.";
+        }
+    }
+
+    private async void OnDownloadAndLaunchZadig(object sender, RoutedEventArgs e)
+    {
+        BtnLaunchZadig.IsEnabled = false;
+        ZadigStatus.Text = _es ? "Descargando zadig-2.9.exe oficial..." : "Downloading official zadig-2.9.exe...";
+        try
+        {
+            string dest = Path.Combine(Path.GetTempPath(), "zadig-2.9.exe");
+            if (!File.Exists(dest))
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("WinDvb-Setup/3.1.0");
+                var bytes = await http.GetByteArrayAsync(OfficialZadigUrl);
+                await File.WriteAllBytesAsync(dest, bytes);
+            }
+            Process.Start(new ProcessStartInfo(dest) { UseShellExecute = true });
+            ZadigStatus.Text = _es ? "Zadig abierto. Cuando reemplaces el driver, arriba se pondrá en verde." : "Zadig launched. Status above will turn green once WinUSB is bound.";
+        }
+        catch (Exception ex)
+        {
+            ZadigStatus.Text = "Error: " + ex.Message;
+            Process.Start(new ProcessStartInfo("https://zadig.akeo.ie/") { UseShellExecute = true });
+        }
+        finally
+        {
+            BtnLaunchZadig.IsEnabled = true;
+        }
+    }
+
+    private void OnBrowseDir(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFolderDialog { InitialDirectory = Path.GetDirectoryName(_installDir) ?? "C:\\" };
+        if (dlg.ShowDialog() == true)
+        {
+            _installDir = Path.Combine(dlg.FolderName, "WinDvb");
+            TxtInstallDir.Text = _installDir;
         }
     }
 
@@ -176,20 +260,18 @@ public partial class SetupWindow : Window
         catch { }
     }
 
-    private void OnOpenZadig(object sender, RoutedEventArgs e) =>
-        Process.Start(new ProcessStartInfo("https://zadig.akeo.ie/") { UseShellExecute = true });
-
-    private void OnClose(object sender, RoutedEventArgs e) => Close();
+    private void OnClose(object sender, RoutedEventArgs e) { _usbPollTimer.Stop(); Close(); }
 
     private void OnBack(object sender, RoutedEventArgs e)
     {
-        if (!_busy && _page > 0 && _page <= 2) ShowPage(_page - 1);
+        if (!_busy && _page is >= 1 and <= 3) ShowPage(_page - 1);
     }
 
     private async void OnAction(object sender, RoutedEventArgs e)
     {
         if (_finished)
         {
+            _usbPollTimer.Stop();
             if (!_uninstallMode && ChkLaunch.IsChecked == true)
             {
                 string exe = Path.Combine(_installDir, "WinDvb.exe");
@@ -219,7 +301,7 @@ public partial class SetupWindow : Window
         {
             if (ChkAccept.IsChecked != true)
             {
-                MessageBox.Show(_es ? "Debes aceptar la licencia GPL-3.0 para continuar." : "Please accept the GPL-3.0 license to continue.", "WinDvb Setup");
+                MessageBox.Show(_es ? "Debes aceptar la licencia GPL-3.0." : "Please accept the GPL-3.0 license.", "WinDvb Setup");
                 return;
             }
             ShowPage(2);
@@ -227,7 +309,14 @@ public partial class SetupWindow : Window
         }
         if (_page == 2)
         {
+            if (!string.IsNullOrWhiteSpace(TxtInstallDir.Text))
+                _installDir = TxtInstallDir.Text.Trim();
             ShowPage(3);
+            return;
+        }
+        if (_page == 3)
+        {
+            ShowPage(4);
             _busy = true;
             BtnAction.IsEnabled = false;
             BtnBack.IsEnabled = false;
@@ -237,7 +326,7 @@ public partial class SetupWindow : Window
                 await RunInstallAsync();
                 _busy = false;
                 _finished = true;
-                ShowPage(4);
+                ShowPage(5);
                 BtnAction.IsEnabled = true;
             }
             catch (Exception ex)
@@ -270,7 +359,7 @@ public partial class SetupWindow : Window
             Dispatcher.Invoke(() =>
             {
                 ProgressBar.Value = 35;
-                StatusText.Text = _es ? "Extrayendo WinDvb 3.0.0 y LibVLC integrado..." : "Extracting WinDvb 3.0.0 & embedded LibVLC...";
+                StatusText.Text = _es ? "Extrayendo WinDvb 3.1.0 y LibVLC en Archivos de programa..." : "Extracting WinDvb 3.1.0 & embedded LibVLC...";
             });
             Directory.CreateDirectory(_installDir);
 
@@ -282,7 +371,7 @@ public partial class SetupWindow : Window
             Dispatcher.Invoke(() =>
             {
                 ProgressBar.Value = 82;
-                StatusText.Text = _es ? "Creando accesos directos y desinstalador..." : "Creating shortcuts and uninstaller...";
+                StatusText.Text = _es ? "Creando accesos directos y registro de desinstalación..." : "Creating shortcuts and uninstaller...";
             });
 
             string exePath = Path.Combine(_installDir, "WinDvb.exe");
@@ -296,20 +385,20 @@ public partial class SetupWindow : Window
 
             if (desktop)
             {
-                string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "WinDvb.lnk");
+                string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "WinDvb.lnk");
                 CreateShortcut(lnk, exePath, _installDir, "WinDvb Digital TV Player");
             }
             if (startMenu)
             {
-                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "WinDvb");
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "WinDvb");
                 Directory.CreateDirectory(dir);
                 CreateShortcut(Path.Combine(dir, "WinDvb.lnk"), exePath, _installDir, "WinDvb Digital TV Player");
                 CreateShortcut(Path.Combine(dir, "Uninstall WinDvb.lnk"), uninstallerPath, _installDir, "Uninstall WinDvb", "--uninstall");
             }
 
-            using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\WinDvb");
+            using var key = Registry.LocalMachine.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\WinDvb");
             key.SetValue("DisplayName", "WinDvb — Digital TV Player (WinUSB)");
-            key.SetValue("DisplayVersion", "3.0.0");
+            key.SetValue("DisplayVersion", "3.1.0");
             key.SetValue("Publisher", "virutas7");
             key.SetValue("InstallLocation", _installDir);
             key.SetValue("DisplayIcon", exePath);
@@ -326,15 +415,15 @@ public partial class SetupWindow : Window
     {
         await Task.Run(() =>
         {
-            Dispatcher.Invoke(() => { ProgressBar.Value = 35; StatusText.Text = _es ? "Eliminando accesos directos..." : "Removing shortcuts and registry..."; });
+            Dispatcher.Invoke(() => { ProgressBar.Value = 35; StatusText.Text = _es ? "Eliminando accesos directos y registro..." : "Removing shortcuts and registry..."; });
             foreach (var p in Process.GetProcessesByName("WinDvb"))
             {
                 try { p.Kill(); p.WaitForExit(1500); } catch { }
             }
 
-            try { File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "WinDvb.lnk")); } catch { }
-            try { Directory.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "WinDvb"), true); } catch { }
-            try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\WinDvb", false); } catch { }
+            try { File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "WinDvb.lnk")); } catch { }
+            try { Directory.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "WinDvb"), true); } catch { }
+            try { Registry.LocalMachine.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\WinDvb", false); } catch { }
 
             Dispatcher.Invoke(() => { ProgressBar.Value = 80; StatusText.Text = _es ? "Eliminando archivos..." : "Removing application files..."; });
             if (Directory.Exists(_installDir))

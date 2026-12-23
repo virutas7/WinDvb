@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
         xmlns:loc="clr-namespace:WinDvb.App.Localization"
-        Title="WinDvb 3.0.0"
+        Title="WinDvb 3.1.0"
         Icon="windvb.ico"
-        Width="1380" Height="850"
-        MinWidth="1060" MinHeight="690"
+        Width="1400" Height="860"
+        MinWidth="1080" MinHeight="700"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource AppBgBrush}"
         PreviewKeyDown="OnWindowPreviewKeyDown"
@@ -38,7 +38,7 @@
                     <Image Source="windvb.ico" Width="28" Height="28" Margin="0,0,9,0"/>
                     <TextBlock Text="WinDvb" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"/>
                     <Border Background="#1F38BDF8" BorderBrush="#5538BDF8" BorderThickness="1" CornerRadius="9" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="3.0" FontSize="10.5" FontWeight="Bold" Foreground="#7DD3FC"/>
+                        <TextBlock Text="3.1" FontSize="10.5" FontWeight="Bold" Foreground="#7DD3FC"/>
                     </Border>
                 </StackPanel>
 
@@ -70,6 +70,11 @@
                             <TextBlock x:Name="TxtUpdatePill" Text="Update" FontSize="12"/>
                         </StackPanel>
                     </Button>
+
+                    <Border x:Name="BadgeNativeMode" Background="#1D8B5CF6" BorderBrush="#668B5CF6" BorderThickness="1" CornerRadius="10"
+                            Padding="9,4" Margin="0,0,8,0" VerticalAlignment="Center">
+                        <TextBlock Text="Zero-HTTP RAM" FontSize="11" FontWeight="SemiBold" Foreground="#C4B5FD"/>
+                    </Border>
 
                     <Border x:Name="BadgeBlogV4" Background="#1E38BDF8" BorderBrush="#5538BDF8" BorderThickness="1" CornerRadius="10"
                             Padding="9,4" Margin="0,0,8,0" Visibility="Collapsed" VerticalAlignment="Center">
@@ -136,6 +141,14 @@
                             <TextBlock Text="{Binding NavSignal}" FontSize="10.5" Margin="0,4,0,0" HorizontalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                         </StackPanel>
                     </RadioButton>
+
+                    <RadioButton x:Name="NavLabBtn" Style="{StaticResource NavRailButton}" GroupName="MainNav" Tag="lab" Checked="OnNavChecked">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Path Data="M9,3 L15,3 M10,3 L10,9 L4,19 C3.6,19.7 4.1,21 5,21 L19,21 C19.9,21 20.4,19.7 20,19 L14,9 L14,3"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.7" Fill="Transparent" Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center"/>
+                            <TextBlock Text="{Binding NavLab}" FontSize="10.5" Margin="0,4,0,0" HorizontalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                        </StackPanel>
+                    </RadioButton>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -153,15 +166,14 @@
                     <ColumnDefinition x:Name="GuideCol" Width="320"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Video Column (strictly separated rows to eliminate HwndHost airspace overlap) -->
                 <Grid Grid.Column="0" Background="#03060C">
                     <Grid.RowDefinitions>
-                        <RowDefinition x:Name="OsdHeaderRow" Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
-                        <RowDefinition x:Name="TransportRow" Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <!-- Row 0: OSD Channel Header -->
+                    <!-- Row 0: OSD Header -->
                     <Border Grid.Row="0" Background="#0B111E" BorderBrush="#1C2A44" BorderThickness="0,0,0,1" Padding="16,9">
                         <Grid>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -183,12 +195,12 @@
                         </Grid>
                     </Border>
 
-                    <!-- Row 1: Video Surface OR Glossy Standby/Buffering Card (never overlapping!) -->
+                    <!-- Row 1: Native VideoView OR Glossy Standby Card (zero airspace overlap!) -->
                     <Grid Grid.Row="1" Background="#020408">
                         <vlc:VideoView x:Name="VlcVideoView" Visibility="Collapsed"/>
 
                         <Border x:Name="StandbyCard" Background="#050A14" Padding="28">
-                            <Border Style="{StaticResource GlassCard}" MaxWidth="560" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="30">
+                            <Border Style="{StaticResource GlassCard}" MaxWidth="590" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="30">
                                 <StackPanel HorizontalAlignment="Center">
                                     <Image Source="windvb.ico" Width="54" Height="54" Margin="0,0,0,14"/>
                                     <TextBlock x:Name="TxtStandbyTitle" Text="{Binding StandbyTitle}" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" TextAlignment="Center"/>
@@ -204,22 +216,29 @@
                         </Border>
                     </Grid>
 
-                    <!-- Row 2: Media Transport Bar -->
-                    <Border Grid.Row="2" Background="#0B111E" BorderBrush="#1C2A44" BorderThickness="0,1,0,0" Padding="14,9">
+                    <!-- Row 2: Transport Bar (with Subtitles, Aspect Ratio & Snapshot) -->
+                    <Border Grid.Row="2" Background="#0B111E" BorderBrush="#1C2A44" BorderThickness="0,1,0,0" Padding="12,8">
                         <Grid>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button Style="{StaticResource PrimaryButton}" Content="▶" Padding="14,6" Margin="0,0,6,0" Click="OnPlayLiveClick" ToolTip="Play (Space)"/>
-                                <Button Style="{StaticResource DarkButton}" Content="■" Padding="12,6" Margin="0,0,8,0" Click="OnStopPlayerClick" ToolTip="Stop"/>
-                                <Button x:Name="BtnMute" Style="{StaticResource DarkButton}" Content="🔊" Padding="10,6" Margin="0,0,8,0" Click="OnToggleMute" ToolTip="Mute (M)"/>
-                                <Slider x:Name="SldVolume" Width="92" Minimum="0" Maximum="100" Value="85" VerticalAlignment="Center" ValueChanged="OnVolumeChanged"/>
-                                <TextBlock Text="{Binding AudioTrack}" Foreground="{StaticResource TextMuted}" FontSize="11.5" Margin="14,0,6,0" VerticalAlignment="Center"/>
-                                <ComboBox x:Name="CmbAudioTracks" Width="135" SelectionChanged="OnAudioTrackChanged"/>
+                                <Button Style="{StaticResource PrimaryButton}" Content="▶" Padding="13,5" Margin="0,0,5,0" Click="OnPlayLiveClick" ToolTip="Play (Space)"/>
+                                <Button Style="{StaticResource DarkButton}" Content="■" Padding="11,5" Margin="0,0,6,0" Click="OnStopPlayerClick" ToolTip="Stop"/>
+                                <Button x:Name="BtnMute" Style="{StaticResource DarkButton}" Content="🔊" Padding="9,5" Margin="0,0,6,0" Click="OnToggleMute" ToolTip="Mute (M)"/>
+                                <Slider x:Name="SldVolume" Width="80" Minimum="0" Maximum="100" Value="85" VerticalAlignment="Center" ValueChanged="OnVolumeChanged"/>
+                                <ComboBox x:Name="CmbAudioTracks" Width="118" Margin="10,0,6,0" ToolTip="{Binding AudioTrack}" SelectionChanged="OnAudioTrackChanged"/>
+                                <ComboBox x:Name="CmbSubtitles" Width="96" Margin="0,0,6,0" ToolTip="{Binding Subtitles}" SelectionChanged="OnSubtitleChanged"/>
+                                <ComboBox x:Name="CmbAspect" Width="82" ToolTip="{Binding Aspect}" SelectionChanged="OnAspectChanged">
+                                    <ComboBoxItem Content="Auto" Tag="Default"/>
+                                    <ComboBoxItem Content="16:9" Tag="16:9"/>
+                                    <ComboBoxItem Content="4:3" Tag="4:3"/>
+                                    <ComboBoxItem Content="21:9" Tag="21:9"/>
+                                    <ComboBoxItem Content="1:1" Tag="1:1"/>
+                                </ComboBox>
                             </StackPanel>
 
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <Button x:Name="BtnRecord" Style="{StaticResource DarkButton}" Content="{Binding Record}" Margin="0,0,6,0" Click="OnToggleRecord"/>
-                                <Button Style="{StaticResource DarkButton}" Content="{Binding OpenExternalVlc}" Margin="0,0,6,0" Click="OnOpenExternalVlc"/>
-                                <Button Style="{StaticResource DarkButton}" Content="⛶" Padding="11,6" ToolTip="{Binding Fullscreen}" Click="OnToggleFullscreen"/>
+                                <Button Style="{StaticResource DarkButton}" Content="📷" Padding="10,5" Margin="0,0,5,0" ToolTip="{Binding Snapshot}" Click="OnTakeSnapshot"/>
+                                <Button x:Name="BtnRecord" Style="{StaticResource DarkButton}" Content="{Binding Record}" Padding="11,5" Margin="0,0,5,0" Click="OnToggleRecord"/>
+                                <Button Style="{StaticResource DarkButton}" Content="⛶" Padding="10,5" ToolTip="{Binding Fullscreen}" Click="OnToggleFullscreen"/>
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -235,14 +254,13 @@
                             </Grid>
                             <TextBox x:Name="TxtChSearch" Margin="0,0,0,8" TextChanged="OnChannelSearchChanged" ToolTip="{Binding SearchHint}"/>
                             <UniformGrid Columns="4" Margin="-2,0,-2,10">
-                                <RadioButton x:Name="FilterAllBtn" Style="{StaticResource PillRadio}" Content="{Binding FilterAll}" GroupName="ChFilter" Margin="2,0" IsChecked="True" Checked="OnFilterChanged" Tag="all"/>
-                                <RadioButton x:Name="FilterFavBtn" Style="{StaticResource PillRadio}" Content="{Binding FilterFav}" GroupName="ChFilter" Margin="2,0" Checked="OnFilterChanged" Tag="fav"/>
-                                <RadioButton x:Name="FilterTvBtn" Style="{StaticResource PillRadio}" Content="{Binding FilterTv}" GroupName="ChFilter" Margin="2,0" Checked="OnFilterChanged" Tag="tv"/>
-                                <RadioButton x:Name="FilterRadioBtn" Style="{StaticResource PillRadio}" Content="{Binding FilterRadio}" GroupName="ChFilter" Margin="2,0" Checked="OnFilterChanged" Tag="radio"/>
+                                <RadioButton Style="{StaticResource PillRadio}" Content="{Binding FilterAll}" GroupName="ChFilter" Margin="2,0" IsChecked="True" Checked="OnFilterChanged" Tag="all"/>
+                                <RadioButton Style="{StaticResource PillRadio}" Content="{Binding FilterFav}" GroupName="ChFilter" Margin="2,0" Checked="OnFilterChanged" Tag="fav"/>
+                                <RadioButton Style="{StaticResource PillRadio}" Content="{Binding FilterTv}" GroupName="ChFilter" Margin="2,0" Checked="OnFilterChanged" Tag="tv"/>
+                                <RadioButton Style="{StaticResource PillRadio}" Content="{Binding FilterRadio}" GroupName="ChFilter" Margin="2,0" Checked="OnFilterChanged" Tag="radio"/>
                             </UniformGrid>
                         </StackPanel>
 
-                        <!-- Bottom Direct Manual Tune Box -->
                         <Border DockPanel.Dock="Bottom" Background="#080E1A" BorderBrush="#1F3050" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,10,0,0">
                             <StackPanel>
                                 <TextBlock Text="{Binding DirectTune}" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6"/>
@@ -271,7 +289,6 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Scrollable Channel List -->
                         <Grid>
                             <ListBox x:Name="LstChannels" Background="Transparent" BorderThickness="0"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -334,7 +351,6 @@
                 <StackPanel MaxWidth="940" Margin="28,24">
                     <TextBlock Text="{Binding ScanTitle}" FontSize="24" FontWeight="Bold"/>
                     <TextBlock Text="{Binding ScanDesc}" FontSize="13.5" Foreground="{StaticResource TextMuted}" Margin="0,4,0,18"/>
-
                     <Border Style="{StaticResource GlassCard}" Margin="0,0,0,16">
                         <StackPanel>
                             <UniformGrid x:Name="RegionGrid" Columns="3" Margin="-5,0">
@@ -355,7 +371,6 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
-
                     <Border Style="{StaticResource GlassCard}" Margin="0,0,0,14">
                         <StackPanel>
                             <Grid Margin="0,0,0,8">
@@ -365,7 +380,6 @@
                             <ProgressBar x:Name="PbScan" Height="14" Minimum="0" Maximum="100" Value="0"/>
                         </StackPanel>
                     </Border>
-
                     <Border Background="#18F59E0B" BorderBrush="#55F59E0B" BorderThickness="1" CornerRadius="10" Padding="14">
                         <TextBlock Text="{Binding ExperimentalNote}" FontSize="12.5" Foreground="#FDE68A" TextWrapping="Wrap"/>
                     </Border>
@@ -385,7 +399,6 @@
                             <Button Style="{StaticResource PrimaryButton}" Content="{Binding OpenFolder}" Click="OnOpenDvrFolder"/>
                         </StackPanel>
                     </Grid>
-
                     <ItemsControl x:Name="IcRecordings">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -411,7 +424,6 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-
                     <Border x:Name="EmptyDvrCard" Style="{StaticResource GlassCard}" Visibility="Collapsed" Padding="32">
                         <TextBlock Text="{Binding NoRecordings}" Foreground="{StaticResource TextMuted}" TextAlignment="Center" FontSize="13.5"/>
                     </Border>
@@ -423,14 +435,12 @@
                 <StackPanel MaxWidth="980" Margin="28,24">
                     <TextBlock Text="{Binding SignalTitle}" FontSize="24" FontWeight="Bold"/>
                     <TextBlock Text="{Binding SignalDesc}" FontSize="13.5" Foreground="{StaticResource TextMuted}" Margin="0,4,0,18"/>
-
                     <Grid Margin="0,0,0,16">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="1.2*"/>
                             <ColumnDefinition Width="14"/>
                             <ColumnDefinition Width="0.8*"/>
                         </Grid.ColumnDefinitions>
-
                         <Border Grid.Column="0" Style="{StaticResource GlassCard}">
                             <StackPanel>
                                 <TextBlock Text="{Binding ReceptionStatus}" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
@@ -447,7 +457,6 @@
                                 <ProgressBar x:Name="PbSnr" Height="13" Minimum="0" Maximum="32" Value="0"/>
                             </StackPanel>
                         </Border>
-
                         <Border Grid.Column="2" Style="{StaticResource GlassCard}">
                             <StackPanel>
                                 <TextBlock Text="{Binding DipoleCalc}" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,14"/>
@@ -468,8 +477,6 @@
                             </StackPanel>
                         </Border>
                     </Grid>
-
-                    <!-- Demodulator LEDs & Oscilloscope -->
                     <Border Style="{StaticResource GlassCard}">
                         <StackPanel>
                             <TextBlock Text="{Binding DemodTel}" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,12"/>
@@ -490,28 +497,14 @@
                                     <StackPanel Orientation="Horizontal"><Ellipse x:Name="DotLock" Width="8" Height="8" Fill="#475569" Margin="0,0,6,0"/><TextBlock Text="Sync Lock" FontSize="12" FontWeight="SemiBold"/></StackPanel>
                                 </Border>
                             </WrapPanel>
-
                             <UniformGrid Columns="6" Margin="-4,0,-4,14">
-                                <Border Background="#0A1220" BorderBrush="#1F304E" BorderThickness="1" CornerRadius="9" Padding="10" Margin="4">
-                                    <StackPanel><TextBlock Text="SNR" FontSize="11" Foreground="{StaticResource TextMuted}"/><TextBlock x:Name="MSnr" Text="0.0 dB" FontSize="17" FontWeight="Bold"/></StackPanel>
-                                </Border>
-                                <Border Background="#0A1220" BorderBrush="#1F304E" BorderThickness="1" CornerRadius="9" Padding="10" Margin="4">
-                                    <StackPanel><TextBlock Text="BER" FontSize="11" Foreground="{StaticResource TextMuted}"/><TextBlock x:Name="MBer" Text="—" FontSize="17" FontWeight="Bold"/></StackPanel>
-                                </Border>
-                                <Border Background="#0A1220" BorderBrush="#1F304E" BorderThickness="1" CornerRadius="9" Padding="10" Margin="4">
-                                    <StackPanel><TextBlock Text="Bitrate" FontSize="11" Foreground="{StaticResource TextMuted}"/><TextBlock x:Name="MRate" Text="0.0 Mbps" FontSize="17" FontWeight="Bold"/></StackPanel>
-                                </Border>
-                                <Border Background="#0A1220" BorderBrush="#1F304E" BorderThickness="1" CornerRadius="9" Padding="10" Margin="4">
-                                    <StackPanel><TextBlock Text="DAGC / IF" FontSize="11" Foreground="{StaticResource TextMuted}"/><TextBlock x:Name="MAgc" Text="—" FontSize="17" FontWeight="Bold"/></StackPanel>
-                                </Border>
-                                <Border Background="#0A1220" BorderBrush="#1F304E" BorderThickness="1" CornerRadius="9" Padding="10" Margin="4">
-                                    <StackPanel><TextBlock Text="TPS Mode" FontSize="11" Foreground="{StaticResource TextMuted}"/><TextBlock x:Name="MTps" Text="—" FontSize="13.5" FontWeight="Bold" Margin="0,3,0,0"/></StackPanel>
-                                </Border>
-                                <Border Background="#0A1220" BorderBrush="#1F304E" BorderThickness="1" CornerRadius="9" Padding="10" Margin="4">
-                                    <StackPanel><TextBlock Text="TS Packets" FontSize="11" Foreground="{StaticResource TextMuted}"/><TextBlock x:Name="MPkts" Text="0" FontSize="17" FontWeight="Bold"/></StackPanel>
-                                </Border>
+                                <Border Background="#0A1220" BorderBrush="#1F304E" BorderThickness="1" CornerRadius="9" Padding="10" Margin="4"><StackPanel><TextBlock Text="SNR" FontSize="11" Foreground="{StaticResource TextMuted}"/><TextBlock x:Name="MSnr" Text="0.0 dB" FontSize="17" FontWeight="Bold"/></StackPanel></Border>
+                                <Border Background="#0A1220" BorderBrush="#1F304E" BorderThickness="1" CornerRadius="9" Padding="10" Margin="4"><StackPanel><TextBlock Text="BER" FontSize="11" Foreground="{StaticResource TextMuted}"/><TextBlock x:Name="MBer" Text="—" FontSize="17" FontWeight="Bold"/></StackPanel></Border>
+                                <Border Background="#0A1220" BorderBrush="#1F304E" BorderThickness="1" CornerRadius="9" Padding="10" Margin="4"><StackPanel><TextBlock Text="Bitrate" FontSize="11" Foreground="{StaticResource TextMuted}"/><TextBlock x:Name="MRate" Text="0.0 Mbps" FontSize="17" FontWeight="Bold"/></StackPanel></Border>
+                                <Border Background="#0A1220" BorderBrush="#1F304E" BorderThickness="1" CornerRadius="9" Padding="10" Margin="4"><StackPanel><TextBlock Text="DAGC / IF" FontSize="11" Foreground="{StaticResource TextMuted}"/><TextBlock x:Name="MAgc" Text="—" FontSize="17" FontWeight="Bold"/></StackPanel></Border>
+                                <Border Background="#0A1220" BorderBrush="#1F304E" BorderThickness="1" CornerRadius="9" Padding="10" Margin="4"><StackPanel><TextBlock Text="TPS Mode" FontSize="11" Foreground="{StaticResource TextMuted}"/><TextBlock x:Name="MTps" Text="—" FontSize="13.5" FontWeight="Bold" Margin="0,3,0,0"/></StackPanel></Border>
+                                <Border Background="#0A1220" BorderBrush="#1F304E" BorderThickness="1" CornerRadius="9" Padding="10" Margin="4"><StackPanel><TextBlock Text="TS Packets" FontSize="11" Foreground="{StaticResource TextMuted}"/><TextBlock x:Name="MPkts" Text="0" FontSize="17" FontWeight="Bold"/></StackPanel></Border>
                             </UniformGrid>
-
                             <TextBlock Text="{Binding Oscilloscope}" FontSize="11.5" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6"/>
                             <Border Background="#060B14" BorderBrush="#1E2D4A" BorderThickness="1" CornerRadius="9" Height="130" ClipToBounds="True">
                                 <Canvas x:Name="SnrScopeCanvas" Width="880" Height="130">
@@ -524,13 +517,127 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- ================= VIEW 5: SETTINGS ================= -->
+            <!-- ================= VIEW 5: EXPERIMENTAL RF & AUDIO LAB ================= -->
+            <ScrollViewer x:Name="ViewLab" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="980" Margin="28,24">
+                    <TextBlock Text="{Binding LabTitle}" FontSize="24" FontWeight="Bold"/>
+                    <TextBlock Text="{Binding LabDesc}" FontSize="13.5" Foreground="{StaticResource TextMuted}" Margin="0,4,0,18"/>
+
+                    <!-- UHF Spectrum Sweep -->
+                    <Border Style="{StaticResource GlassCard}" Margin="0,0,0,16">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding SweepTitle}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{Binding SweepHint}" FontSize="11.5" Foreground="{StaticResource TextMuted}"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <TextBlock x:Name="TxtSweepStatus" Text="" Foreground="#7DD3FC" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                    <Button x:Name="BtnSweep" Style="{StaticResource PrimaryButton}" Content="{Binding SweepBtn}" Click="OnSweepSpectrum" Margin="0,0,8,0"/>
+                                    <Button Style="{StaticResource DangerButton}" Content="{Binding SweepStop}" Click="OnStopSweep"/>
+                                </StackPanel>
+                            </Grid>
+                            <Border Background="#060B14" BorderBrush="#1E2D4A" BorderThickness="1" CornerRadius="9" Padding="10" Height="165">
+                                <Canvas x:Name="SpectrumCanvas" Height="142"/>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- PID Inspector + 10-Band Audio Equalizer -->
+                    <Grid Margin="0,0,0,16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.1*"/>
+                            <ColumnDefinition Width="14"/>
+                            <ColumnDefinition Width="0.9*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource GlassCard}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding PidTitle}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                <ListView x:Name="LvPids" Height="215" Background="#070C16" BorderBrush="#1E2D4A" Foreground="#E2E8F0">
+                                    <ListView.View>
+                                        <GridView>
+                                            <GridViewColumn Header="PID" Width="74" DisplayMemberBinding="{Binding HexPid}"/>
+                                            <GridViewColumn Header="Stream / Table" Width="190" DisplayMemberBinding="{Binding Kind}"/>
+                                            <GridViewColumn Header="Packets" Width="80" DisplayMemberBinding="{Binding Packets}"/>
+                                            <GridViewColumn Header="kbps" Width="72" DisplayMemberBinding="{Binding BitrateKbps}"/>
+                                        </GridView>
+                                    </ListView.View>
+                                </ListView>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="2" Style="{StaticResource GlassCard}">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <TextBlock Text="{Binding EqTitle}" FontSize="14.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <TextBlock Text="{Binding EqPreset}" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <ComboBox x:Name="CmbEqPreset" Width="165" SelectionChanged="OnEqPresetChanged"/>
+                                </StackPanel>
+                                <Grid Margin="0,0,0,4">
+                                    <TextBlock Text="Preamp" FontSize="11.5" Foreground="{StaticResource TextMuted}"/>
+                                    <TextBlock x:Name="TxtEqPreamp" Text="0 dB" FontSize="11.5" FontWeight="Bold" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <Slider x:Name="SldEqPreamp" Minimum="-12" Maximum="12" Value="0" Margin="0,0,0,8" ValueChanged="OnEqSliderChanged"/>
+                                <UniformGrid x:Name="EqBandsGrid" Columns="5" Rows="2"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- Optional LAN HTTP Server & Plugins -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="14"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource GlassCard}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding LanCardTitle}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                <CheckBox x:Name="ChkLanServer" Content="{Binding LanToggle}" Checked="OnLanServerToggled" Unchecked="OnLanServerToggled"/>
+                                <TextBlock Text="{Binding LanHint}" FontSize="11.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="27,6,0,10"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="TxtStreamUrl" IsReadOnly="True" FontFamily="Consolas" Text="LAN HTTP server stopped (pure native RAM mode)"/>
+                                    <Button Grid.Column="1" Style="{StaticResource DarkButton}" Content="{Binding CopyUrl}" Margin="8,0,0,0" Click="OnCopyStreamUrl"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="2" Style="{StaticResource GlassCard}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding PluginsTitle}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <Button Style="{StaticResource PrimaryButton}" Content="{Binding ImportPack}" Margin="0,0,8,0" Click="OnImportChannelPack"/>
+                                    <Button Style="{StaticResource DarkButton}" Content="{Binding OpenPlugins}" Click="OnOpenPluginsFolder"/>
+                                </StackPanel>
+                                <TextBlock Text="{Binding PostRecLabel}" FontSize="11.5" Foreground="{StaticResource TextMuted}" Margin="0,0,0,5" TextWrapping="Wrap"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="TxtPostRecScript" TextChanged="OnPostRecScriptChanged"/>
+                                    <Button Grid.Column="1" Style="{StaticResource DarkButton}" Content="{Binding Browse}" Margin="6,0,0,0" Click="OnBrowsePostRecScript"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- ================= VIEW 6: SETTINGS ================= -->
             <ScrollViewer x:Name="ViewSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                 <StackPanel MaxWidth="940" Margin="28,24">
                     <TextBlock Text="{Binding SettingsTitle}" FontSize="24" FontWeight="Bold"/>
                     <TextBlock Text="{Binding SettingsDesc}" FontSize="13.5" Foreground="{StaticResource TextMuted}" Margin="0,4,0,18"/>
 
-                    <!-- General & Playback -->
                     <Border Style="{StaticResource GlassCard}" Margin="0,0,0,14">
                         <StackPanel>
                             <Grid Margin="0,0,0,12">
@@ -575,7 +682,6 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Automatic Updates -->
                     <Border Style="{StaticResource GlassCard}" Margin="0,0,0,14">
                         <StackPanel>
                             <TextBlock Text="{Binding UpdatesCard}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
@@ -583,12 +689,11 @@
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <Button Style="{StaticResource PrimaryButton}" Content="{Binding CheckNow}" Margin="0,0,10,0" Click="OnCheckUpdatesNow"/>
                                 <Button x:Name="BtnInstallUpdate" Style="{StaticResource DarkButton}" Content="{Binding InstallUpdate}" Visibility="Collapsed" Margin="0,0,12,0" Click="OnInstallUpdate"/>
-                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v3.0.0" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
+                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v3.1.0" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
 
-                    <!-- Transparent Opt-In Telemetry -->
                     <Border Style="{StaticResource GlassCard}" Margin="0,0,0,14">
                         <StackPanel>
                             <TextBlock Text="{Binding TelemetryCard}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"/>
@@ -602,7 +707,6 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Contextual Blog V4 Hardware Controls -->
                     <Border x:Name="CardBlogV4" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Visibility="Collapsed">
                         <StackPanel>
                             <TextBlock Text="{Binding V4CardTitle}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,12"/>
@@ -624,20 +728,9 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- HTTP Stream & Diagnostics -->
                     <Border Style="{StaticResource GlassCard}">
                         <StackPanel>
-                            <TextBlock Text="{Binding StreamCard}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBox x:Name="TxtStreamUrl" IsReadOnly="True" FontFamily="Consolas" Text="http://127.0.0.1:8765/stream.ts"/>
-                                <Button Grid.Column="1" Style="{StaticResource PrimaryButton}" Content="{Binding CopyUrl}" Margin="8,0,0,0" Click="OnCopyStreamUrl"/>
-                                <Button Grid.Column="2" Style="{StaticResource DarkButton}" Content="{Binding ExportM3u}" Margin="8,0,0,0" Click="OnExportM3u"/>
-                            </Grid>
+                            <TextBlock Text="Driver Diagnostics" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
                             <TextBox x:Name="TxtDebugInfo" IsReadOnly="True" FontFamily="Consolas" Foreground="#93C5FD" Text="No active device"/>
                         </StackPanel>
                     </Border>
