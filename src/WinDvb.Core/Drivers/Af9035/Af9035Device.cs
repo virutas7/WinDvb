@@ -15,6 +15,7 @@ public sealed class Af9035Device : IDvbDevice
     public string DeviceName => _info.DisplayName;
     public string DebugInfo => $"AF9035/IT9135 (0x{_info.VendorId:X4}:0x{_info.ProductId:X4})";
     public bool IsRtlSdrBlogV4 => false;
+    public bool IsExperimental => true;
     public bool BiasTeeSafelyOff => true;
     public DeliverySystem[] SupportedSystems => [DeliverySystem.DVBT];
 
@@ -41,7 +42,7 @@ public sealed class Af9035Device : IDvbDevice
     public void Tune(long frequencyHz, int bandwidthHz, DeliverySystem system)
     {
         if (_usb == null) throw new InvalidOperationException("AF9035 device not opened.");
-        _usb.ResetBulkPipe(0x84);
+        throw new NotSupportedException("AF9035/IT9135 full demodulator tuning is currently experimental and not yet implemented in this release.");
     }
 
     public void SetBlogV4Options(int vgaCode, bool notchEnabled) { }

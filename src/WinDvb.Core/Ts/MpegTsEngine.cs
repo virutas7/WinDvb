@@ -41,9 +41,11 @@ public sealed class MpegTsEngine
     private readonly ConcurrentDictionary<int, int> _sidToPmt = new();
     private readonly ConcurrentDictionary<int, int> _pmtToSid = new();
     private readonly ConcurrentDictionary<int, ProgramInfo> _programs = new();
+    private readonly ConcurrentDictionary<int, string> _nowPlaying = new();
 
     private readonly byte[] _carry = new byte[188];
     private int _carryLen;
+    private byte[] _workBuf = new byte[64 * 1024];
     private readonly byte[] _alignedOut = new byte[64 * 1024];
 
     private readonly byte[] _patBuf = new byte[2048];
@@ -53,6 +55,10 @@ public sealed class MpegTsEngine
     private readonly byte[] _sdtBuf = new byte[4096];
     private int _sdtLen, _sdtExpected;
     private bool _sdtCollecting;
+
+    private readonly byte[] _eitBuf = new byte[4096];
+    private int _eitLen, _eitExpected;
+    private bool _eitCollecting;
 
     private readonly Dictionary<int, (byte[] Buf, int Len, int Exp, bool On)> _pmtAcc = new();
 
@@ -75,10 +81,12 @@ public sealed class MpegTsEngine
         _sidToPmt.Clear();
         _pmtToSid.Clear();
         _programs.Clear();
+        _nowPlaying.Clear();
         _pmtAcc.Clear();
         _carryLen = 0;
         _patCollecting = false;
         _sdtCollecting = false;
+        _eitCollecting = false;
         Interlocked.Exchange(ref _totalPackets, 0);
         Interlocked.Exchange(ref _syncErrors, 0);
     }
@@ -96,9 +104,15 @@ public sealed class MpegTsEngine
     public int PickDefaultVideoSid() =>
         _programs.Values.OrderBy(x => x.ServiceId).FirstOrDefault(x => x.HasVideo)?.ServiceId ?? 0;
 
+    public string GetNowPlaying(int sid)
+    {
+        if (sid > 0 && _nowPlaying.TryGetValue(sid, out var title)) return title;
+        return "";
+    }
+
     /// <summary>
     /// Aligns arbitrary USB bulk chunks onto exact 188-byte 0x47 packet boundaries,
-    /// parses PAT/PMT/SDT, and returns the number of aligned bytes copied into outBuf.
+    /// parses PAT/PMT/SDT/EIT, and returns the number of aligned bytes copied into outBuf.
     /// </summary>
     public int FeedAndAlign(byte[] input, int length, out byte[] alignedBuf)
     {
@@ -106,10 +120,12 @@ public sealed class MpegTsEngine
         int workLen;
         if (_carryLen > 0)
         {
-            work = new byte[_carryLen + length];
-            Array.Copy(_carry, 0, work, 0, _carryLen);
-            Array.Copy(input, 0, work, _carryLen, length);
             workLen = _carryLen + length;
+            if (_workBuf.Length < workLen)
+                _workBuf = new byte[Math.Max(workLen, _workBuf.Length * 2)];
+            Array.Copy(_carry, 0, _workBuf, 0, _carryLen);
+            Array.Copy(input, 0, _workBuf, _carryLen, length);
+            work = _workBuf;
             _carryLen = 0;
         }
         else
@@ -167,6 +183,7 @@ public sealed class MpegTsEngine
 
         if (pid == 0x0000) HandlePat(pkt, payloadOff, payloadLen, pusi);
         else if (pid == 0x0011) HandleSdt(pkt, payloadOff, payloadLen, pusi);
+        else if (pid == 0x0012) HandleEit(pkt, payloadOff, payloadLen, pusi);
         else if (_pmtToSid.TryGetValue(pid, out int sid)) HandlePmt(pid, sid, pkt, off, payloadOff, payloadLen, pusi);
     }
 
@@ -353,7 +370,6 @@ public sealed class MpegTsEngine
         pkt[4] = 0x00;
 
         int s = 5;
-        int bodyLen = 9; // header after length (5) + prog_info_len(2)+... wait: 5 + 4 = 9 before streams
         bool useVideo = info.VideoPid > 0;
         bool isAc3 = info.AudioType is 0x06 or 0x81 or 0x87;
         bool useAudio = info.AudioPid > 0 && (includeAc3 || !isAc3);
@@ -487,6 +503,66 @@ public sealed class MpegTsEngine
                 }
                 p += dLen;
             }
+        }
+    }
+
+    private void HandleEit(byte[] buf, int off, int len, bool pusi)
+    {
+        if (pusi)
+        {
+            if (len < 4) return;
+            int s = off + 1 + buf[off];
+            int avail = (off + len) - s;
+            if (avail < 3 || buf[s] != 0x4E) { _eitCollecting = false; return; }
+            _eitExpected = (((buf[s + 1] & 0x0F) << 8) | buf[s + 2]) + 3;
+            if (_eitExpected > _eitBuf.Length) { _eitCollecting = false; return; }
+            int copy = Math.Min(avail, _eitExpected);
+            Array.Copy(buf, s, _eitBuf, 0, copy);
+            _eitLen = copy;
+            _eitCollecting = true;
+        }
+        else if (_eitCollecting)
+        {
+            int copy = Math.Min(len, _eitExpected - _eitLen);
+            if (copy > 0) { Array.Copy(buf, off, _eitBuf, _eitLen, copy); _eitLen += copy; }
+        }
+
+        if (_eitCollecting && _eitLen >= _eitExpected)
+        {
+            _eitCollecting = false;
+            ParseEitSection(_eitBuf, _eitExpected);
+        }
+    }
+
+    private void ParseEitSection(byte[] sec, int len)
+    {
+        // Only section 0x00 (Present event) for actual TS (table_id 0x4E)
+        if (len < 18 || sec[0] != 0x4E || sec[6] != 0x00) return;
+        int sid = (sec[3] << 8) | sec[4];
+        int end = len - 4;
+        int p = 14;
+        if (p + 12 > end) return;
+        int descLen = ((sec[p + 10] & 0x0F) << 8) | sec[p + 11];
+        p += 12;
+        int descEnd = Math.Min(end, p + descLen);
+        while (p + 2 <= descEnd)
+        {
+            byte tag = sec[p];
+            int dLen = sec[p + 1];
+            p += 2;
+            if (p + dLen > descEnd) break;
+            if (tag == 0x4D && dLen >= 4)
+            {
+                int nameLen = sec[p + 3];
+                if (4 + nameLen <= dLen)
+                {
+                    string title = DecodeDvbString(sec, p + 4, nameLen);
+                    if (!string.IsNullOrEmpty(title))
+                        _nowPlaying[sid] = title;
+                }
+                break;
+            }
+            p += dLen;
         }
     }
 

@@ -40,36 +40,71 @@ public sealed class Rtl2832Device : IDvbDevice
     private string _tunerName = "Unknown";
     private bool _i2cGateOpen;
     private bool _opened;
+    private bool _isBlogV4;
 
-    public string DeviceName => _info.DisplayName;
-    public string DebugInfo => $"RTL2832U {_tunerName}" + (_info.IsRtlSdrBlogV4 ? " (Blog V4 28.8MHz)" : "");
-    public bool IsRtlSdrBlogV4 => _info.IsRtlSdrBlogV4;
+    public string DeviceName => _isBlogV4 ? "RTL-SDR Blog V4 (RTL2832U + R828D)" : _info.DisplayName;
+    public string DebugInfo => $"RTL2832U {_tunerName}" + (_isBlogV4 ? " (Blog V4 28.8MHz)" : "") + $" [VID:0x{_info.VendorId:X4} PID:0x{_info.ProductId:X4}]";
+    public bool IsRtlSdrBlogV4 => _isBlogV4;
+    public bool IsExperimental => false;
     public bool BiasTeeSafelyOff { get; private set; }
     public DeliverySystem[] SupportedSystems => [DeliverySystem.DVBT];
 
-    public Rtl2832Device(WinUsbDeviceInfo info) => _info = info;
+    public Rtl2832Device(WinUsbDeviceInfo info)
+    {
+        _info = info;
+        _isBlogV4 = info.IsRtlSdrBlogV4;
+    }
 
     public static bool TryReadEepromStrings(WinUsbDevice usb, out string manuf, out string product, out string serial)
     {
         manuf = product = serial = "";
-        try
+        for (int outer = 0; outer < 3; outer++)
         {
-            usb.ControlTransfer(0x40, 0, 0x00A0, CMD_I2C_DA_WR, [0x00], 1);
-            byte[] eep = new byte[128];
-            byte[] b = new byte[1];
-            for (int i = 0; i < eep.Length; i++)
+            try
             {
-                usb.ControlTransfer(0xC0, 0, 0x00A0, CMD_I2C_DA_RD, b, 1);
-                eep[i] = b[0];
+                if (outer > 0) Thread.Sleep(20);
+                ControlTransferWithRetry(usb, 0x40, 0, 0x00A0, CMD_I2C_DA_WR, [0x00], 1);
+                byte[] eep = new byte[128];
+                byte[] b = new byte[1];
+                for (int i = 0; i < eep.Length; i++)
+                {
+                    ControlTransferWithRetry(usb, 0xC0, 0, 0x00A0, CMD_I2C_DA_RD, b, 1);
+                    eep[i] = b[0];
+                }
+                if (eep[0] != 0x28 || eep[1] != 0x32 || eep[10] != 0x03)
+                    continue;
+                int pos = 9;
+                manuf = ParseUtf16(eep, ref pos);
+                product = ParseUtf16(eep, ref pos);
+                serial = ParseUtf16(eep, ref pos);
+                return true;
             }
-            if (eep[1] != 0x32 || eep[10] != 0x03) return false;
-            int pos = 9;
-            manuf = ParseUtf16(eep, ref pos);
-            product = ParseUtf16(eep, ref pos);
-            serial = ParseUtf16(eep, ref pos);
-            return true;
+            catch
+            {
+                // Retry after short backoff on transient EP0 error
+            }
         }
-        catch { return false; }
+        return false;
+    }
+
+    private static void ControlTransferWithRetry(WinUsbDevice usb, byte rt, byte req, ushort val, ushort idx, byte[] buf, int len)
+    {
+        Exception? last = null;
+        for (int a = 0; a < 3; a++)
+        {
+            try
+            {
+                int xfer = usb.ControlTransfer(rt, req, val, idx, buf, len);
+                if (xfer != len) throw new IOException($"Short EEPROM transfer ({xfer}/{len})");
+                return;
+            }
+            catch (Exception ex)
+            {
+                last = ex;
+                Thread.Sleep(5);
+            }
+        }
+        throw last!;
     }
 
     private static string ParseUtf16(byte[] eep, ref int pos)
@@ -91,6 +126,17 @@ public sealed class Rtl2832Device : IDvbDevice
         PowerControl(true);
         EnsureBiasTeeOff();
 
+        // Re-read 24C02 EEPROM AFTER powering up the chip so transient cold-boot EP0 glitches
+        // cannot misidentify an RTL-SDR Blog V4 (28.8 MHz) as a generic R828D (16 MHz).
+        if (_info.VendorId == 0x0BDA && _info.ProductId == 0x2838 && !_isBlogV4)
+        {
+            if (TryReadEepromStrings(_usb, out string eM, out string eP, out _))
+            {
+                if (eM == "RTLSDRBlog" && eP == "Blog V4")
+                    _isBlogV4 = true;
+            }
+        }
+
         // Detect tuner over RTL2832 I2C gate
         SetI2cGate(true);
         try
@@ -103,8 +149,8 @@ public sealed class Rtl2832Device : IDvbDevice
             else if (ProbeI2cReg(0x3A, 0x00) == 0x69)
             {
                 _tunerName = "R828D";
-                long xtal = _info.IsRtlSdrBlogV4 ? 28_800_000L : 16_000_000L;
-                _tuner = new R82xxTuner(this, 0x3A, true, xtal, _info.IsRtlSdrBlogV4);
+                long xtal = _isBlogV4 ? 28_800_000L : 16_000_000L;
+                _tuner = new R82xxTuner(this, 0x3A, true, xtal, _isBlogV4);
             }
             else
             {
@@ -113,7 +159,7 @@ public sealed class Rtl2832Device : IDvbDevice
         }
         finally { SetI2cGate(false); }
 
-        if (_info.IsRtlSdrBlogV4)
+        if (_isBlogV4)
             SetGpioOutputBit(5, true); // Disable HF upconverter switch for VHF/UHF
 
         InitDvbtDemod();

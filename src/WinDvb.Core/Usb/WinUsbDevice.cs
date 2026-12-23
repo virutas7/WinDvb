@@ -17,6 +17,7 @@ public sealed class WinUsbDeviceInfo
     public string DriverFamily { get; init; } = "";
     public string DisplayName { get; init; } = "";
     public bool IsRtlSdrBlogV4 { get; init; }
+    public bool IsExperimental { get; init; }
 }
 
 /// <summary>

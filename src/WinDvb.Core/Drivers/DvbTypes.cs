@@ -32,6 +32,7 @@ public interface IDvbDevice : IDisposable
     string DeviceName { get; }
     string DebugInfo { get; }
     bool IsRtlSdrBlogV4 { get; }
+    bool IsExperimental { get; }
     bool BiasTeeSafelyOff { get; }
     DeliverySystem[] SupportedSystems { get; }
 

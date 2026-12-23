@@ -1,0 +1,248 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace WinDvb.Core.Services;
+
+/// <summary>
+/// Offline-first, strictly opt-in anonymous RF diagnostic & crash telemetry service.
+/// Never collects PII, usernames, hostnames, IP addresses, or video/audio content.
+/// Queues JSONL events locally and flushes silently in the background when enabled and online.
+/// </summary>
+public sealed partial class TelemetryService : IDisposable
+{
+    private const int MaxQueueLines = 500;
+    private const long MaxQueueBytes = 2 * 1024 * 1024;
+    private const int MaxBatchPerFlush = 10;
+
+    private readonly AppSettings _settings;
+    private readonly string _appVersion;
+    private readonly string _queuePath;
+    private readonly object _fileLock = new();
+    private readonly HttpClient _http;
+    private readonly Timer _flushTimer;
+    private int _flushing;
+
+    [GeneratedRegex(@"[A-Za-z]:\\Users\\[^\\/\r\n""]+", RegexOptions.IgnoreCase)]
+    private static partial Regex WinUserPathRegex();
+
+    public TelemetryService(AppSettings settings, string appVersion = "3.0.0")
+    {
+        _settings = settings;
+        _appVersion = appVersion;
+        string dir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "WinDvb");
+        Directory.CreateDirectory(dir);
+        _queuePath = Path.Combine(dir, "telemetry_queue.jsonl");
+
+        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd($"WinDvb/{appVersion}");
+
+        _flushTimer = new Timer(_ => _ = FlushAsync(), null, TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(60));
+    }
+
+    public string GetQueuePath() => _queuePath;
+
+    public int GetPendingCount()
+    {
+        lock (_fileLock)
+        {
+            try
+            {
+                if (!File.Exists(_queuePath)) return 0;
+                return File.ReadLines(_queuePath).Count(l => !string.IsNullOrWhiteSpace(l));
+            }
+            catch { return 0; }
+        }
+    }
+
+    public void RecordSessionStart()
+    {
+        Enqueue("session_start", new
+        {
+            osDesc = Sanitize(RuntimeInformation.OSDescription),
+            osArch = RuntimeInformation.OSArchitecture.ToString(),
+            dotnet = RuntimeInformation.FrameworkDescription,
+            uiCulture = CultureInfo.CurrentUICulture.Name,
+            appLang = _settings.Language,
+            defaultRegion = _settings.DefaultRegion
+        });
+    }
+
+    public void RecordDeviceOpen(bool success, string driverFamily, ushort vid, ushort pid, bool isBlogV4, bool isExperimental, string? error = null)
+    {
+        Enqueue("device_open", new
+        {
+            success,
+            driverFamily,
+            vidPid = $"{vid:X4}:{pid:X4}",
+            isBlogV4,
+            isExperimental,
+            error = error != null ? Sanitize(error) : null
+        });
+    }
+
+    public void RecordTuneSample(
+        long freqHz, int bwHz, string deliverySystem,
+        bool isBlogV4, int vgaCode, bool notchEnabled,
+        bool pllLocked, int fsmStage, bool hasLock,
+        double snrDb, int ber, int dagc, int ifAgc,
+        string constellation, string fftMode, string codeRate,
+        int servicesFound, string? error = null)
+    {
+        Enqueue("tune_sample", new
+        {
+            freqMhz = Math.Round(freqHz / 1_000_000.0, 2),
+            bwMhz = bwHz / 1_000_000,
+            deliverySystem,
+            isBlogV4,
+            vgaCode,
+            notchEnabled,
+            pllLocked,
+            fsmStage,
+            hasLock,
+            snrDb = Math.Round(snrDb, 1),
+            ber,
+            dagc,
+            ifAgc,
+            constellation,
+            fftMode,
+            codeRate,
+            servicesFound,
+            error = error != null ? Sanitize(error) : null
+        });
+    }
+
+    public void RecordScanSummary(string region, int scannedCount, int lockedMuxes, int channelsFound, long durationMs)
+    {
+        Enqueue("scan_summary", new
+        {
+            region,
+            scannedCount,
+            lockedMuxes,
+            channelsFound,
+            durationMs
+        });
+    }
+
+    public void RecordError(string context, Exception ex)
+    {
+        Enqueue("error", new
+        {
+            context = Sanitize(context),
+            exceptionType = ex.GetType().FullName,
+            message = Sanitize(ex.Message),
+            stackTrace = Sanitize(ex.StackTrace ?? "", 1600)
+        });
+    }
+
+    public static string Sanitize(string input, int maxLen = 512)
+    {
+        if (string.IsNullOrEmpty(input)) return "";
+        string scrubbed = WinUserPathRegex().Replace(input, @"C:\Users\<user>");
+        return scrubbed.Length > maxLen ? scrubbed[..maxLen] : scrubbed;
+    }
+
+    private void Enqueue(string eventType, object data)
+    {
+        if (!_settings.TelemetryEnabled) return;
+        try
+        {
+            var envelope = new
+            {
+                schema = 1,
+                type = eventType,
+                ts = DateTimeOffset.UtcNow.ToString("O"),
+                appVersion = _appVersion,
+                installId = _settings.AnonymousInstallId,
+                data
+            };
+            string line = JsonSerializer.Serialize(envelope);
+
+            lock (_fileLock)
+            {
+                var lines = File.Exists(_queuePath)
+                    ? File.ReadAllLines(_queuePath).Where(l => !string.IsNullOrWhiteSpace(l)).ToList()
+                    : new List<string>();
+                lines.Add(line);
+
+                while (lines.Count > MaxQueueLines)
+                    lines.RemoveAt(0);
+
+                var fi = new FileInfo(_queuePath);
+                if (fi.Exists && fi.Length > MaxQueueBytes && lines.Count > 50)
+                    lines.RemoveRange(0, lines.Count - 200);
+
+                File.WriteAllLines(_queuePath, lines, Encoding.UTF8);
+            }
+        }
+        catch { }
+    }
+
+    public async Task FlushAsync(CancellationToken ct = default)
+    {
+        if (!_settings.TelemetryEnabled) return;
+        string endpoint = _settings.TelemetryEndpoint;
+        if (string.IsNullOrWhiteSpace(endpoint) || !endpoint.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (Interlocked.CompareExchange(ref _flushing, 1, 0) != 0) return;
+        try
+        {
+            List<string> lines;
+            lock (_fileLock)
+            {
+                if (!File.Exists(_queuePath)) return;
+                lines = File.ReadAllLines(_queuePath).Where(l => !string.IsNullOrWhiteSpace(l)).ToList();
+                if (lines.Count == 0) return;
+            }
+
+            int sentCount = 0;
+            for (int i = 0; i < lines.Count && sentCount < MaxBatchPerFlush && !ct.IsCancellationRequested; i++)
+            {
+                using var content = new StringContent(lines[i], Encoding.UTF8, "application/json");
+                using var resp = await _http.PostAsync(endpoint, content, ct).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                    break;
+                sentCount++;
+            }
+
+            if (sentCount > 0)
+            {
+                lock (_fileLock)
+                {
+                    var remaining = File.Exists(_queuePath)
+                        ? File.ReadAllLines(_queuePath).Where(l => !string.IsNullOrWhiteSpace(l)).Skip(sentCount).ToList()
+                        : new List<string>();
+                    File.WriteAllLines(_queuePath, remaining, Encoding.UTF8);
+                }
+            }
+        }
+        catch
+        {
+            // Stay silent when offline or endpoint is unavailable
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _flushing, 0);
+        }
+    }
+
+    public void Dispose()
+    {
+        _flushTimer.Dispose();
+        try
+        {
+            if (_settings.TelemetryEnabled)
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                FlushAsync(cts.Token).GetAwaiter().GetResult();
+            }
+        }
+        catch { }
+        _http.Dispose();
+    }
+}

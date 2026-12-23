@@ -3,204 +3,66 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>WinDvb — Native Digital TV Player &amp; WinUSB Driver Suite for Windows</title>
-<meta name="description" content="Watch and record live DVB-T, DVB-T2, and DVB-C Digital TV natively on Windows 10/11 over WinUSB. Supports 60+ USB tuners including RTL2832U, RTL-SDR Blog V4, MyGica T230, Astrometa, and AF9035.">
+<title>WinDvb 3.0 — Native WPF Digital TV Player &amp; WinUSB Suite for Windows</title>
+<meta name="description" content="Watch and record live DVB-T/T2/C TV natively on Windows 10/11 with embedded LibVLC (H.264, MPEG-2 & Dolby E-AC-3) and direct WinUSB drivers including RTL-SDR Blog V4.">
 <style>
   :root {
-    --bg: #050810;
-    --surface: #0c1220;
-    --surface-2: #121b2f;
-    --border: rgba(148,163,184,0.14);
-    --text: #f8fafc;
-    --muted: #94a3b8;
-    --accent: #38bdf8;
-    --accent-2: #3b82f6;
-    --ok: #10b981;
+    --bg: #050912; --surface: #0d1526; --surface-2: #142038;
+    --border: rgba(148,163,184,0.16); --text: #f8fafc; --muted: #94a3b8;
+    --accent: #38bdf8; --ok: #10b981;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { scroll-behavior: smooth; }
   body {
-    background:
-      radial-gradient(900px 520px at 50% -10%, rgba(14,165,233,0.18), transparent 65%),
-      radial-gradient(600px 400px at 85% 20%, rgba(37,99,235,0.12), transparent 60%),
-      var(--bg);
+    background: radial-gradient(900px 520px at 50% -10%, rgba(14,165,233,0.2), transparent 65%),
+                radial-gradient(700px 420px at 85% 25%, rgba(37,99,235,0.14), transparent 60%), var(--bg);
     color: var(--text);
-    font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
     line-height: 1.6;
   }
   a { color: var(--accent); text-decoration: none; }
   .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
-
-  /* Navbar */
-  nav {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 18px 0; border-bottom: 1px solid rgba(255,255,255,0.06);
-  }
-  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: #fff; letter-spacing: -0.3px; }
-  .logo-icon {
-    width: 30px; height: 30px; border-radius: 9px;
-    background: linear-gradient(135deg, #0ea5e9, #1e3a8a);
-    display: grid; place-items: center; font-size: 13px; color: #fff;
-    box-shadow: 0 4px 16px rgba(14,165,233,0.4);
-  }
-  .nav-right { display: flex; align-items: center; gap: 22px; }
-  .nav-links { display: flex; gap: 22px; font-size: 14px; }
-  .nav-links a { color: var(--muted); transition: color 0.15s; }
-  .nav-links a:hover { color: #fff; }
-  .lang-toggle {
-    display: flex; background: var(--surface); border: 1px solid var(--border);
-    border-radius: 8px; overflow: hidden;
-  }
-  .lang-toggle button {
-    border: none; background: transparent; color: var(--muted);
-    padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
-  }
-  .lang-toggle button.active { background: rgba(56,189,248,0.18); color: var(--accent); }
-
-  /* Hero */
-  .hero { text-align: center; padding: 72px 0 44px; }
-  .pill {
-    display: inline-flex; align-items: center; gap: 8px;
-    padding: 6px 14px; border-radius: 99px; font-size: 12.5px; font-weight: 600;
-    background: rgba(56,189,248,0.1); color: #7dd3fc;
-    border: 1px solid rgba(56,189,248,0.28); margin-bottom: 22px;
-  }
-  h1 {
-    font-size: clamp(36px, 5.2vw, 58px); font-weight: 800; letter-spacing: -1.4px;
-    line-height: 1.08; max-width: 860px; margin: 0 auto 18px;
-    background: linear-gradient(180deg, #ffffff 35%, #94a3b8 100%);
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-  }
-  .lead { font-size: 17.5px; color: var(--muted); max-width: 680px; margin: 0 auto 32px; }
-
+  nav { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; border-bottom: 1px solid rgba(255,255,255,0.07); }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: #fff; }
+  .logo-dot { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg,#38bdf8,#1d4ed8); display: grid; place-items: center; font-size: 13px; box-shadow: 0 4px 16px rgba(56,189,248,0.4); }
+  .nav-right { display: flex; align-items: center; gap: 20px; }
+  .nav-links { display: flex; gap: 20px; font-size: 14px; }
+  .nav-links a { color: var(--muted); } .nav-links a:hover { color: #fff; }
+  .lang-toggle { display: flex; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .lang-toggle button { border: none; background: transparent; color: var(--muted); padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .lang-toggle button.active { background: rgba(56,189,248,0.2); color: var(--accent); }
+  .hero { text-align: center; padding: 68px 0 40px; }
+  .pill { display: inline-flex; padding: 6px 14px; border-radius: 99px; font-size: 12.5px; font-weight: 600; background: rgba(56,189,248,0.12); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.3); margin-bottom: 20px; }
+  h1 { font-size: clamp(36px,5.2vw,58px); font-weight: 800; letter-spacing: -1.4px; line-height: 1.08; max-width: 860px; margin: 0 auto 18px; background: linear-gradient(180deg,#fff 35%,#94a3b8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .lead { font-size: 17.5px; color: var(--muted); max-width: 700px; margin: 0 auto 30px; }
   .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-  .btn {
-    display: inline-flex; align-items: center; gap: 9px;
-    padding: 13px 24px; border-radius: 12px; font-weight: 600; font-size: 15px;
-    transition: transform 0.15s, filter 0.15s, border-color 0.15s;
-  }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 13px 24px; border-radius: 12px; font-weight: 600; font-size: 15px; transition: transform .15s, filter .15s; }
   .btn:hover { transform: translateY(-1px); filter: brightness(1.08); }
-  .btn-primary {
-    background: linear-gradient(135deg, #0284c7, #2563eb); color: #fff;
-    box-shadow: 0 12px 32px rgba(37,99,235,0.38);
-  }
-  .btn-secondary {
-    background: var(--surface); color: #e2e8f0; border: 1px solid var(--border);
-  }
-  .meta-line { margin-top: 16px; font-size: 12.5px; color: var(--muted); }
-
-  /* App Window Preview Mockup */
-  .mockup-wrap {
-    margin: 44px auto 20px; max-width: 980px;
-    border-radius: 16px; overflow: hidden;
-    border: 1px solid rgba(148,163,184,0.22);
-    background: #080c14;
-    box-shadow: 0 30px 80px rgba(0,0,0,0.65), 0 0 0 1px rgba(56,189,248,0.12);
-  }
-  .mock-titlebar {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 10px 16px; background: #0c121e; border-bottom: 1px solid var(--border);
-    font-size: 12px; color: var(--muted);
-  }
-  .mock-dots { display: flex; gap: 7px; }
-  .mock-dots span { width: 10px; height: 10px; border-radius: 50%; background: #334155; }
-  .mock-body {
-    display: grid; grid-template-columns: 58px 1fr 240px; min-height: 360px;
-  }
-  .mock-rail {
-    background: #0c121e; border-right: 1px solid var(--border);
-    display: flex; flex-direction: column; align-items: center; padding: 14px 0; gap: 14px;
-  }
-  .mock-ico {
-    width: 34px; height: 34px; border-radius: 9px; background: rgba(255,255,255,0.04);
-    display: grid; place-items: center; font-size: 14px; color: var(--muted);
-  }
-  .mock-ico.on { background: rgba(56,189,248,0.16); color: var(--accent); }
-  .mock-stage {
-    position: relative; display: flex; flex-direction: column; justify-content: space-between;
-    background:
-      radial-gradient(circle at 45% 40%, rgba(14,165,233,0.16), transparent 55%),
-      linear-gradient(135deg, #07101f 0%, #04070d 100%);
-    padding: 20px;
-  }
-  .mock-live-badge {
-    align-self: flex-start; font-size: 11px; font-weight: 700;
-    padding: 4px 10px; border-radius: 99px;
-    background: rgba(16,185,129,0.16); color: #34d399; border: 1px solid rgba(16,185,129,0.35);
-  }
-  .mock-osd {
-    display: flex; align-items: center; justify-content: space-between;
-    background: rgba(12,18,30,0.86); backdrop-filter: blur(8px);
-    border: 1px solid var(--border); border-radius: 11px; padding: 10px 14px;
-    font-size: 12px;
-  }
-  .mock-drawer {
-    background: #101827; border-left: 1px solid var(--border);
-    padding: 14px; display: flex; flex-direction: column; gap: 8px; text-align: left;
-  }
-  .mock-ch {
-    padding: 8px 10px; border-radius: 8px; background: #162033;
-    border: 1px solid var(--border); font-size: 12px;
-  }
-  .mock-ch.active { border-color: var(--accent); background: rgba(56,189,248,0.12); }
-
-  /* Sections */
-  section { padding: 56px 0; }
-  h2 { font-size: 28px; font-weight: 700; letter-spacing: -0.5px; text-align: center; margin-bottom: 10px; }
-  .sec-sub { text-align: center; color: var(--muted); max-width: 640px; margin: 0 auto 34px; font-size: 15px; }
-
-  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
-  .card {
-    background: var(--surface); border: 1px solid var(--border);
-    border-radius: 14px; padding: 22px;
-    transition: border-color 0.15s;
-  }
-  .card:hover { border-color: rgba(56,189,248,0.35); }
-  .card h3 { font-size: 16px; margin-bottom: 7px; color: #f8fafc; }
-  .card p { font-size: 13.5px; color: var(--muted); }
-  .kicker {
-    display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.4px;
-    color: var(--accent); margin-bottom: 8px; text-transform: uppercase;
-  }
-
-  .regions-strip {
-    display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 12px;
-  }
-  .reg-pill {
-    padding: 7px 14px; border-radius: 99px; font-size: 13px;
-    background: var(--surface); border: 1px solid var(--border); color: #cbd5e1;
-  }
-
-  table {
-    width: 100%; border-collapse: collapse; background: var(--surface);
-    border: 1px solid var(--border); border-radius: 14px; overflow: hidden; font-size: 13.5px;
-  }
-  th, td { padding: 14px 16px; text-align: left; border-bottom: 1px solid var(--border); }
-  th { background: var(--surface-2); color: #cbd5e1; font-weight: 600; }
-  td { color: var(--muted); }
-  td strong { color: #f8fafc; }
-
-  footer {
-    border-top: 1px solid var(--border); padding: 34px 0 50px;
-    text-align: center; color: var(--muted); font-size: 13px; margin-top: 24px;
-  }
-
-  @media (max-width: 760px) {
-    .mock-body { grid-template-columns: 1fr; }
-    .mock-rail, .mock-drawer { display: none; }
-    .nav-links { display: none; }
-  }
+  .btn-primary { background: linear-gradient(180deg,#38bdf8,#0284c7 48%,#1d4ed8); color: #fff; box-shadow: 0 12px 32px rgba(37,99,235,0.4); }
+  .btn-secondary { background: var(--surface); color: #e2e8f0; border: 1px solid var(--border); }
+  .meta { margin-top: 16px; font-size: 12.5px; color: var(--muted); }
+  section { padding: 54px 0; }
+  h2 { font-size: 28px; font-weight: 700; text-align: center; margin-bottom: 10px; }
+  .sec-sub { text-align: center; color: var(--muted); max-width: 650px; margin: 0 auto 32px; font-size: 15px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(295px,1fr)); gap: 16px; }
+  .card { background: linear-gradient(180deg,#142038,#0c1425); border: 1px solid rgba(59,91,140,0.4); border-radius: 14px; padding: 22px; }
+  .card h3 { font-size: 16px; margin-bottom: 7px; } .card p { font-size: 13.5px; color: var(--muted); }
+  .kicker { font-size: 11px; font-weight: 700; color: var(--accent); margin-bottom: 8px; display: inline-block; letter-spacing: .4px; }
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; font-size: 13.5px; }
+  th, td { padding: 13px 16px; text-align: left; border-bottom: 1px solid var(--border); }
+  th { background: var(--surface-2); color: #cbd5e1; } td { color: var(--muted); } td strong { color: #f8fafc; }
+  footer { border-top: 1px solid var(--border); padding: 34px 0 50px; text-align: center; color: var(--muted); font-size: 13px; margin-top: 24px; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <nav>
-    <div class="logo"><div class="logo-icon">▶</div>WinDvb</div>
+    <div class="logo"><div class="logo-dot">▶</div>WinDvb</div>
     <div class="nav-right">
       <div class="nav-links">
         <a href="#features" data-i18n="navFeat">Features</a>
-        <a href="#regions" data-i18n="navReg">Regions</a>
         <a href="#hardware" data-i18n="navHw">Hardware</a>
+        <a href="#privacy" data-i18n="navPriv">Privacy</a>
         <a href="#install" data-i18n="navInst">Install</a>
         <a href="https://github.com/virutas7/WinDvb">GitHub</a>
       </div>
@@ -212,215 +74,70 @@
   </nav>
 
   <div class="hero">
-    <div class="pill" data-i18n="pill">v2.2.2 · Native Windows (.NET 8) · Open Source WinUSB</div>
-    <h1 data-i18n="h1">Modern Digital TV Player for Windows USB Tuners</h1>
+    <div class="pill" data-i18n="pill">v3.0.0 · 100% Native WPF + Embedded LibVLC · Open Source WinUSB</div>
+    <h1 data-i18n="h1">Real Native Digital TV on Windows — No Browser Wrapper</h1>
     <p class="lead" data-i18n="lead">
-      Watch, scan, and record live DVB-T, DVB-T2, and DVB-C broadcasts natively on Windows 10/11 over WinUSB. Built-in MPEG-TS player, regional channel scanner, DVR library, and 60+ supported USB dongles.
+      WinDvb 3.0 replaces WebView2 with a glossy native WPF interface and embedded LibVLC playback — decoding H.264, MPEG-2, and Dolby E-AC-3 directly over WinUSB with verified RTL-SDR Blog V4 support.
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="https://github.com/virutas7/WinDvb/releases/download/v2.2.2/WinDvb-Setup-2.2.2.exe" data-i18n="dlSetup">
-        ⬇ Download Windows Installer (.exe)
-      </a>
-      <a class="btn btn-secondary" href="https://github.com/virutas7/WinDvb/releases/download/v2.2.2/WinDvb-2.2.2-win-x64.zip" data-i18n="dlZip">
-        Portable Build (.zip)
-      </a>
-      <a class="btn btn-secondary" href="https://github.com/virutas7/WinDvb" data-i18n="srcBtn">
-        Source Code
-      </a>
+      <a class="btn btn-primary" href="https://github.com/virutas7/WinDvb/releases/download/v3.0.0/WinDvb-Setup-3.0.0.exe" data-i18n="dlSetup">⬇ Download Windows Installer (.exe)</a>
+      <a class="btn btn-secondary" href="https://github.com/virutas7/WinDvb/releases/download/v3.0.0/WinDvb-3.0.0-win-x64.zip" data-i18n="dlZip">Portable Build (.zip)</a>
+      <a class="btn btn-secondary" href="https://github.com/virutas7/WinDvb" data-i18n="srcBtn">Source Code</a>
     </div>
-    <div class="meta-line" data-i18n="meta">Windows 10 &amp; 11 (x64) · Native C# / WPF · Zero Java · No Admin Required · GPL-3.0</div>
-
-    <!-- App Preview Mockup -->
-    <div class="mockup-wrap">
-      <div class="mock-titlebar">
-        <div class="mock-dots"><span></span><span></span><span></span></div>
-        <div>WinDvb 2.2.2 — Live TV</div>
-        <div>EN / ES</div>
-      </div>
-      <div class="mock-body">
-        <div class="mock-rail">
-          <div class="mock-ico on">📺</div>
-          <div class="mock-ico">🔍</div>
-          <div class="mock-ico">⏺</div>
-          <div class="mock-ico">📡</div>
-          <div class="mock-ico" style="margin-top:auto;">⚙</div>
-        </div>
-        <div class="mock-stage">
-          <div class="mock-live-badge">● LIVE · 21.4 dB SNR · 19.9 Mbps</div>
-          <div style="text-align:center; padding:44px 0;">
-            <div style="font-size:28px; font-weight:700; letter-spacing:-0.5px;">Full HD 1080p MPEG-TS</div>
-            <div style="font-size:13px; color:var(--muted); margin-top:4px;">Direct WinUSB Bulk Transfer · Built-in Player &amp; VLC / Kodi M3U Stream</div>
-          </div>
-          <div class="mock-osd">
-            <div><strong>BBC ONE HD</strong> <span style="color:var(--muted); margin-left:8px;">538 MHz · DVB-T2 · 64-QAM</span></div>
-            <div style="color:var(--accent);">▶ &nbsp; ● REC &nbsp; VLC &nbsp; PiP &nbsp; ⛶</div>
-          </div>
-        </div>
-        <div class="mock-drawer">
-          <div style="font-size:12px; font-weight:700; color:var(--muted);">CHANNEL GUIDE</div>
-          <div class="mock-ch active"><strong>BBC ONE HD</strong><div style="font-size:11px; color:var(--muted);">538 MHz · ★</div></div>
-          <div class="mock-ch"><strong>ITV1 HD</strong><div style="font-size:11px; color:var(--muted);">538 MHz</div></div>
-          <div class="mock-ch"><strong>Das Erste HD</strong><div style="font-size:11px; color:var(--muted);">506 MHz</div></div>
-          <div class="mock-ch"><strong>France 2 HD</strong><div style="font-size:11px; color:var(--muted);">586 MHz</div></div>
-          <div class="mock-ch"><strong>La 1 HD</strong><div style="font-size:11px; color:var(--muted);">482 MHz</div></div>
-        </div>
-      </div>
-    </div>
+    <div class="meta">Windows 10 &amp; 11 (x64) · .NET 8 WPF + LibVLC 3.0.24 · Zero Java · Zero Admin · GPL-3.0</div>
   </div>
 
   <section id="features">
-    <h2 data-i18n="featTitle">Designed like a real TV application</h2>
-    <p class="sec-sub" data-i18n="featSub">Clean TV-first experience on the surface, full hardware-level WinUSB engineering underneath.</p>
+    <h2 data-i18n="featTitle">What's New in WinDvb 3.0.0</h2>
+    <p class="sec-sub" data-i18n="featSub">Completely redesigned from the inside out for speed, codec compatibility, and real RF reliability.</p>
     <div class="grid-3">
-      <div class="card">
-        <span class="kicker">LIVE TV &amp; STREAMING</span>
-        <h3 data-i18n="f1t">Built-in MPEG-TS Player</h3>
-        <p data-i18n="f1p">Watch broadcasts directly inside WinDvb with Picture-in-Picture and fullscreen, or stream any channel to VLC, MPV, or Kodi via /stream.ts and M3U playlists.</p>
-      </div>
-      <div class="card">
-        <span class="kicker">WORLDWIDE SCANNER</span>
-        <h3 data-i18n="f2t">Regional Broadcast Presets</h3>
-        <p data-i18n="f2p">One-click channel scanning for Europe (8 MHz), UK Freeview, Germany DVB-T2, France TNT, Spain TDT, Italy DTT, Australia (7 MHz VHF+UHF), Taiwan (6 MHz), and DVB-C Cable.</p>
-      </div>
-      <div class="card">
-        <span class="kicker">DVR LIBRARY</span>
-        <h3 data-i18n="f3t">Lossless .TS Recordings</h3>
-        <p data-i18n="f3p">Record live TV with a single click and manage, play, or delete your recordings right from the built-in DVR library.</p>
-      </div>
-      <div class="card">
-        <span class="kicker">SIGNAL &amp; ANTENNA</span>
-        <h3 data-i18n="f4t">Real-Time RF Diagnostics</h3>
-        <p data-i18n="f4p">Clean signal strength &amp; quality meters, 60-second SNR graph, TPS modulation readout, BER counter, and automatic quarter-wave antenna calculator.</p>
-      </div>
-      <div class="card">
-        <span class="kicker">60+ USB TUNERS</span>
-        <h3 data-i18n="f5t">Pure User-Mode WinUSB</h3>
-        <p data-i18n="f5p">Ports the full AndroidDvbDriver USB stack to Windows with bundled demodulator firmwares — including verified native support for the RTL-SDR Blog V4.</p>
-      </div>
-      <div class="card">
-        <span class="kicker">NATIVE WINDOWS</span>
-        <h3 data-i18n="f6t">Clean GUI Installer</h3>
-        <p data-i18n="f6p">Fast .NET 8 WPF app with proper Start Menu &amp; Desktop shortcuts, bilingual EN/ES interface, and standard Windows Add/Remove Programs uninstaller.</p>
-      </div>
-    </div>
-  </section>
-
-  <section id="regions">
-    <h2 data-i18n="regTitle">Built for international broadcasts</h2>
-    <p class="sec-sub" data-i18n="regSub">Automatic channel plans for 6 MHz, 7 MHz, and 8 MHz VHF/UHF terrestrial and cable standards.</p>
-    <div class="regions-strip">
-      <span class="reg-pill">🇬🇧 UK Freeview (8 MHz)</span>
-      <span class="reg-pill">🇩🇪 Germany DVB-T2</span>
-      <span class="reg-pill">🇫🇷 France TNT</span>
-      <span class="reg-pill">🇪🇸 Spain TDT</span>
-      <span class="reg-pill">🇮🇹 Italy DTT</span>
-      <span class="reg-pill">🇪🇺 Europe UHF (Ch 21–60)</span>
-      <span class="reg-pill">🇦🇺 Australia (7 MHz VHF+UHF)</span>
-      <span class="reg-pill">🇹🇼 Taiwan / 6 MHz</span>
-      <span class="reg-pill">📡 Europe Cable (DVB-C)</span>
+      <div class="card"><span class="kicker">EMBEDDED LIBVLC</span><h3 data-i18n="f1t">Full Broadcast Codec Support</h3><p data-i18n="f1p">H.264, MPEG-2, HEVC, MP2, AAC, AC-3, and E-AC-3 Dolby Digital Plus play natively inside WinDvb with audio track selection and DXVA2/D3D11VA acceleration.</p></div>
+      <div class="card"><span class="kicker">NATIVE WPF + SETUP GUIDE</span><h3 data-i18n="f2t">Fluid Desktop UI &amp; Wizard</h3><p data-i18n="f2p">Glossy dark media-center theme with smooth transitions, keyboard shortcuts (Space, M, F, R, PgUp/PgDn), and a 5-step animated onboarding guide.</p></div>
+      <div class="card"><span class="kicker">BLOG V4 &amp; RF FIXES</span><h3 data-i18n="f3t">Rock-Solid Silicon Bring-Up</h3><p data-i18n="f3p">Fixed cold-boot EEPROM detection (28.8 MHz TCXO), R828D PLL locking, non-blocking Channel-backed streaming, EIT Now/Next titles, and Bias-T 0V OFF safety.</p></div>
+      <div class="card"><span class="kicker">WORLDWIDE SCANNER</span><h3 data-i18n="f4t">International Broadcast Plans</h3><p data-i18n="f4p">Europe UHF (Ch 21–60), UK Freeview, Germany DVB-T2, France TNT, Spain TDT, Italy DTT, Australia (7 MHz VHF+UHF), Taiwan (6 MHz), and DVB-C Cable.</p></div>
+      <div class="card"><span class="kicker">DVR LIBRARY</span><h3 data-i18n="f5t">In-App .TS Playback &amp; Record</h3><p data-i18n="f5p">Capture lossless MPEG-TS recordings to Videos\WinDvb and play or manage them right inside the built-in LibVLC player.</p></div>
+      <div class="card"><span class="kicker">AUTO-UPDATER</span><h3 data-i18n="f6t">Background Update Checks</h3><p data-i18n="f6p">Quietly checks GitHub Releases on startup and offers 1-click installer updates without interrupting live playback.</p></div>
     </div>
   </section>
 
   <section id="hardware">
     <h2 data-i18n="hwTitle">Supported USB Hardware</h2>
-    <p class="sec-sub" data-i18n="hwSub">Works directly over Microsoft WinUSB with zero proprietary kernel drivers.</p>
+    <p class="sec-sub" data-i18n="hwSub">Honest compatibility matrix over pure user-mode Microsoft WinUSB.</p>
     <table>
-      <thead>
-        <tr><th>Device Family</th><th>Demodulator / Tuner</th><th>Standards</th><th>Driver</th></tr>
-      </thead>
+      <thead><tr><th>Device Family</th><th>Chipset / Tuner</th><th>Standards</th><th>Status</th></tr></thead>
       <tbody>
-        <tr><td><strong>RTL2832U / RTL2832P</strong></td><td>R820T, R820T2, R828D, FC0012, FC0013, E4000</td><td>DVB-T</td><td>Native WinUSB</td></tr>
-        <tr><td><strong>RTL-SDR Blog V4</strong></td><td>RTL2832U + R828D (28.8 MHz TCXO, Bias-T 0V safe)</td><td>DVB-T</td><td style="color:#34d399;">Hardware-verified</td></tr>
-        <tr><td><strong>Astrometa</strong></td><td>RTL2832P + MN88473 / CXD2837ER</td><td>DVB-T / T2 / C</td><td>Firmware bundled</td></tr>
-        <tr><td><strong>MyGica / Geniatech</strong></td><td>T230, T230C, T230C2, PT362 (Si2168 + Si2157)</td><td>DVB-T / T2 / C</td><td>Firmware bundled</td></tr>
-        <tr><td><strong>Afatech / ITE</strong></td><td>AF9035, IT9135, IT9303</td><td>DVB-T</td><td>Firmware bundled</td></tr>
+        <tr><td><strong>RTL-SDR Blog V4</strong></td><td>RTL2832U + R828D (28.8 MHz TCXO, Bias-T 0V OFF)</td><td>DVB-T</td><td style="color:#34d399;">Hardware-verified</td></tr>
+        <tr><td><strong>RTL2832U / P</strong></td><td>R820T, R820T2, R828D, FC0012/13, E4000</td><td>DVB-T</td><td>Supported</td></tr>
+        <tr><td><strong>Astrometa</strong></td><td>RTL2832P + MN88473 / CXD2837ER</td><td>DVB-T / T2 / C</td><td style="color:#fbbf24;">Experimental</td></tr>
+        <tr><td><strong>MyGica / Geniatech</strong></td><td>T230, T230C, T230C2, PT362 (Si2168)</td><td>DVB-T / T2 / C</td><td style="color:#fbbf24;">Experimental (WIP)</td></tr>
+        <tr><td><strong>AF9035 / IT9135</strong></td><td>Afatech / ITE USB DVB-T</td><td>DVB-T</td><td style="color:#fbbf24;">Experimental (WIP)</td></tr>
       </tbody>
     </table>
   </section>
 
+  <section id="privacy">
+    <h2 data-i18n="privTitle">Privacy-First, Opt-In Diagnostics</h2>
+    <p class="sec-sub" data-i18n="privSub">Telemetry is strictly OFF by default. If you choose to opt in, WinDvb only sends anonymous technical RF data (OS, USB VID:PID, frequency, SNR/BER, and scrubbed error traces) via an offline-first queue. Never collects IP addresses, usernames, or video/audio content.</p>
+  </section>
+
   <section id="install">
-    <h2 data-i18n="instTitle">Up and running in 2 minutes</h2>
-    <p class="sec-sub" data-i18n="instSub">Bind WinUSB once with Zadig, then run the Windows installer.</p>
+    <h2 data-i18n="instTitle">Up and Running in 2 Minutes</h2>
     <div class="grid-3">
-      <div class="card">
-        <span class="kicker">STEP 1</span>
-        <h3 data-i18n="s1t">Install WinUSB via Zadig</h3>
-        <p data-i18n="s1p">Open <a href="https://zadig.akeo.ie/" target="_blank">Zadig</a> → Options → List All Devices → select your USB tuner (Interface 0) → choose <b>WinUSB</b> → click Replace Driver.</p>
-      </div>
-      <div class="card">
-        <span class="kicker">STEP 2</span>
-        <h3 data-i18n="s2t">Run WinDvb-Setup-2.2.2.exe</h3>
-        <p data-i18n="s2p">Installs cleanly in your user profile in seconds — no administrator UAC prompts and no Java required.</p>
-      </div>
-      <div class="card">
-        <span class="kicker">STEP 3</span>
-        <h3 data-i18n="s3t">Scan &amp; Watch</h3>
-        <p data-i18n="s3p">Click Connect, pick your region in the Channel Scan tab, and enjoy live TV, favorites, and lossless DVR recording.</p>
-      </div>
+      <div class="card"><span class="kicker">STEP 1</span><h3>Install WinUSB via Zadig</h3><p>Open <a href="https://zadig.akeo.ie/" target="_blank">Zadig</a> → Options → List All Devices → select Interface 0 → choose <b>WinUSB</b> → Replace Driver.</p></div>
+      <div class="card"><span class="kicker">STEP 2</span><h3>Run WinDvb-Setup-3.0.0.exe</h3><p>Animated installer sets up WinDvb and embedded LibVLC in seconds with no admin UAC prompt.</p></div>
+      <div class="card"><span class="kicker">STEP 3</span><h3>Follow the Setup Guide</h3><p>Automatic live WinUSB check, region picker, and instant TV playback inside WinDvb.</p></div>
     </div>
   </section>
 
-  <footer>
-    WinDvb · Open Source (GPL-3.0) by <a href="https://github.com/virutas7">virutas7</a> · USB driver architecture ported from <a href="https://github.com/signalwareltd/AndroidDvbDriver">AndroidDvbDriver</a>.
-  </footer>
+  <footer>WinDvb 3.0.0 · Open Source GPL-3.0 by <a href="https://github.com/virutas7">virutas7</a> · Inspired by <a href="https://github.com/signalwareltd/AndroidDvbDriver">AndroidDvbDriver</a>.</footer>
 </div>
-
 <script>
 const TXT = {
-  en: {
-    navFeat:'Features', navReg:'Regions', navHw:'Hardware', navInst:'Install',
-    pill:'v2.2.2 · Native Windows (.NET 8) · Open Source WinUSB',
-    h1:'Modern Digital TV Player for Windows USB Tuners',
-    lead:'Watch, scan, and record live DVB-T, DVB-T2, and DVB-C broadcasts natively on Windows 10/11 over WinUSB. Built-in MPEG-TS player, regional channel scanner, DVR library, and 60+ supported USB dongles.',
-    dlSetup:'⬇ Download Windows Installer (.exe)', dlZip:'Portable Build (.zip)', srcBtn:'Source Code',
-    meta:'Windows 10 & 11 (x64) · Native C# / WPF · Zero Java · No Admin Required · GPL-3.0',
-    featTitle:'Designed like a real TV application',
-    featSub:'Clean TV-first experience on the surface, full hardware-level WinUSB engineering underneath.',
-    f1t:'Built-in MPEG-TS Player', f1p:'Watch broadcasts directly inside WinDvb with Picture-in-Picture and fullscreen, or stream any channel to VLC, MPV, or Kodi via /stream.ts and M3U playlists.',
-    f2t:'Regional Broadcast Presets', f2p:'One-click channel scanning for Europe (8 MHz), UK Freeview, Germany DVB-T2, France TNT, Spain TDT, Italy DTT, Australia (7 MHz VHF+UHF), Taiwan (6 MHz), and DVB-C Cable.',
-    f3t:'Lossless .TS Recordings', f3p:'Record live TV with a single click and manage, play, or delete your recordings right from the built-in DVR library.',
-    f4t:'Real-Time RF Diagnostics', f4p:'Clean signal strength & quality meters, 60-second SNR graph, TPS modulation readout, BER counter, and automatic quarter-wave antenna calculator.',
-    f5t:'Pure User-Mode WinUSB', f5p:'Ports the full AndroidDvbDriver USB stack to Windows with bundled demodulator firmwares — including verified native support for the RTL-SDR Blog V4.',
-    f6t:'Clean GUI Installer', f6p:'Fast .NET 8 WPF app with proper Start Menu & Desktop shortcuts, bilingual EN/ES interface, and standard Windows Add/Remove Programs uninstaller.',
-    regTitle:'Built for international broadcasts', regSub:'Automatic channel plans for 6 MHz, 7 MHz, and 8 MHz VHF/UHF terrestrial and cable standards.',
-    hwTitle:'Supported USB Hardware', hwSub:'Works directly over Microsoft WinUSB with zero proprietary kernel drivers.',
-    instTitle:'Up and running in 2 minutes', instSub:'Bind WinUSB once with Zadig, then run the Windows installer.',
-    s1t:'Install WinUSB via Zadig', s2t:'Run WinDvb-Setup-2.2.2.exe', s3t:'Scan & Watch',
-    s2p:'Installs cleanly in your user profile in seconds — no administrator UAC prompts and no Java required.',
-    s3p:'Click Connect, pick your region in the Channel Scan tab, and enjoy live TV, favorites, and lossless DVR recording.'
-  },
-  es: {
-    navFeat:'Funciones', navReg:'Regiones', navHw:'Hardware', navInst:'Instalación',
-    pill:'v2.2.2 · Nativo Windows (.NET 8) · WinUSB Open Source',
-    h1:'Reproductor Moderno de TV Digital para Windows',
-    lead:'Ve, escanea y graba televisión DVB-T, DVB-T2 y DVB-C de forma nativa en Windows 10/11 sobre WinUSB. Reproductor integrado, escáner regional, biblioteca DVR y más de 60 receptores USB compatibles.',
-    dlSetup:'⬇ Descargar Instalador Windows (.exe)', dlZip:'Versión Portable (.zip)', srcBtn:'Código Fuente',
-    meta:'Windows 10 y 11 (x64) · C# / WPF Nativo · Sin Java · Sin Admin · GPL-3.0',
-    featTitle:'Diseñado como un programa de TV de verdad',
-    featSub:'Interfaz limpia orientada a la televisión por fuera, ingeniería WinUSB de bajo nivel por dentro.',
-    f1t:'Reproductor MPEG-TS integrado', f1p:'Ve la televisión directamente dentro de WinDvb con PiP y pantalla completa, o reproduce cualquier canal en VLC, MPV o Kodi mediante /stream.ts y listas M3U.',
-    f2t:'Perfiles internacionales', f2p:'Escaneo en 1 clic para Europa (8 MHz), Reino Unido, Alemania DVB-T2, Francia TNT, España TDT, Italia DTT, Australia (7 MHz VHF+UHF), Taiwán (6 MHz) y Cable DVB-C.',
-    f3t:'Grabaciones DVR sin pérdida', f3p:'Graba emisiones en directo en formato .TS con un clic y gestiona, reproduce o borra tus grabaciones desde la pestaña DVR.',
-    f4t:'Diagnóstico RF en tiempo real', f4p:'Medidores de fuerza y calidad, gráfica SNR de 60 segundos, modulación TPS, contador BER y calculadora automática de antena λ/4.',
-    f5t:'WinUSB puro en modo usuario', f5p:'Porta toda la arquitectura USB de AndroidDvbDriver a Windows con firmwares incluidos — incluyendo soporte nativo verificado para RTL-SDR Blog V4.',
-    f6t:'Instalador gráfico limpio', f6p:'Aplicación .NET 8 rápida con accesos directos en Escritorio/Menú Inicio, interfaz bilingüe EN/ES y desinstalador estándar de Windows.',
-    regTitle:'Listo para emisiones internacionales', regSub:'Planes de canales automáticos para estándares terrestres y de cable de 6, 7 y 8 MHz.',
-    hwTitle:'Hardware USB compatible', hwSub:'Funciona directamente sobre Microsoft WinUSB sin drivers de kernel propietarios.',
-    instTitle:'Listo en 2 minutos', instSub:'Vincula WinUSB una vez con Zadig y ejecuta el instalador.',
-    s1t:'Instala WinUSB con Zadig', s2t:'Ejecuta WinDvb-Setup-2.2.2.exe', s3t:'Escanea y disfruta',
-    s2p:'Se instala en tu perfil de usuario en segundos — sin permisos de administrador ni Java.',
-    s3p:'Pulsa Conectar, elige tu país en el escáner y disfruta de TV en directo, favoritos y grabaciones DVR.'
-  }
+  en: { navFeat:'Features', navHw:'Hardware', navPriv:'Privacy', navInst:'Install', pill:'v3.0.0 · 100% Native WPF + Embedded LibVLC · Open Source WinUSB', h1:'Real Native Digital TV on Windows — No Browser Wrapper', lead:'WinDvb 3.0 replaces WebView2 with a glossy native WPF interface and embedded LibVLC playback — decoding H.264, MPEG-2, and Dolby E-AC-3 directly over WinUSB with verified RTL-SDR Blog V4 support.', dlSetup:'⬇ Download Windows Installer (.exe)', dlZip:'Portable Build (.zip)', srcBtn:'Source Code', featTitle:"What's New in WinDvb 3.0.0", featSub:'Completely redesigned from the inside out for speed, codec compatibility, and real RF reliability.', f1t:'Full Broadcast Codec Support', f1p:'H.264, MPEG-2, HEVC, MP2, AAC, AC-3, and E-AC-3 Dolby Digital Plus play natively inside WinDvb with audio track selection and DXVA2/D3D11VA acceleration.', f2t:'Fluid Desktop UI & Wizard', f2p:'Glossy dark media-center theme with smooth transitions, keyboard shortcuts (Space, M, F, R, PgUp/PgDn), and a 5-step animated onboarding guide.', f3t:'Rock-Solid Silicon Bring-Up', f3p:'Fixed cold-boot EEPROM detection (28.8 MHz TCXO), R828D PLL locking, non-blocking Channel-backed streaming, EIT Now/Next titles, and Bias-T 0V OFF safety.', f4t:'International Broadcast Plans', f4p:'Europe UHF (Ch 21–60), UK Freeview, Germany DVB-T2, France TNT, Spain TDT, Italy DTT, Australia (7 MHz VHF+UHF), Taiwan (6 MHz), and DVB-C Cable.', f5t:'In-App .TS Playback & Record', f5p:'Capture lossless MPEG-TS recordings to Videos\\WinDvb and play or manage them right inside the built-in LibVLC player.', f6t:'Background Update Checks', f6p:'Quietly checks GitHub Releases on startup and offers 1-click installer updates without interrupting live playback.', hwTitle:'Supported USB Hardware', hwSub:'Honest compatibility matrix over pure user-mode Microsoft WinUSB.', privTitle:'Privacy-First, Opt-In Diagnostics', privSub:'Telemetry is strictly OFF by default. If you choose to opt in, WinDvb only sends anonymous technical RF data (OS, USB VID:PID, frequency, SNR/BER, and scrubbed error traces) via an offline-first queue. Never collects IP addresses, usernames, or video/audio content.', instTitle:'Up and Running in 2 Minutes' },
+  es: { navFeat:'Funciones', navHw:'Hardware', navPriv:'Privacidad', navInst:'Instalación', pill:'v3.0.0 · 100% WPF Nativo + LibVLC Integrado · WinUSB Open Source', h1:'Televisión Digital nativa real en Windows — sin navegador', lead:'WinDvb 3.0 sustituye WebView2 por una interfaz nativa WPF con LibVLC integrado — decodificando H.264, MPEG-2 y Dolby E-AC-3 directamente sobre WinUSB con soporte verificado para RTL-SDR Blog V4.', dlSetup:'⬇ Descargar Instalador Windows (.exe)', dlZip:'Versión Portable (.zip)', srcBtn:'Código Fuente', featTitle:'Novedades de WinDvb 3.0.0', featSub:'Rediseñado por completo por dentro y por fuera para ofrecer velocidad, códecs reales y estabilidad RF.', f1t:'Soporte completo de códecs TDT', f1p:'H.264, MPEG-2, HEVC, MP2, AAC, AC-3 y Dolby E-AC-3 se reproducen de forma nativa dentro de WinDvb con selector de pista de audio y aceleración por hardware.', f2t:'Interfaz fluida y guía inicial', f2p:'Estética oscura moderna con transiciones suaves, atajos de teclado (Espacio, M, F, R, RePág/AvPág) y asistente animado de 5 pasos.', f3t:'Bring-up de silicio arreglado', f3p:'Corregida la detección EEPROM en frío (TCXO 28,8 MHz), el PLL del R828D, streaming no bloqueante con Channel, títulos EIT y seguridad Bias-T 0V OFF.', f4t:'Escáner internacional', f4p:'Europa UHF (Ch 21–60), Reino Unido, Alemania DVB-T2, Francia TNT, España TDT, Italia DTT, Australia (7 MHz VHF+UHF), Taiwán (6 MHz) y Cable DVB-C.', f5t:'DVR y reproducción interna', f5p:'Graba emisiones .TS sin pérdida en Vídeos\\WinDvb y reprodúcelas directamente dentro de WinDvb.', f6t:'Actualizador automático', f6p:'Comprueba nuevas versiones en GitHub Releases en segundo plano y ofrece actualización en 1 clic.', hwTitle:'Hardware USB compatible', hwSub:'Matriz honesta de compatibilidad sobre Microsoft WinUSB.', privTitle:'Privacidad primero: diagnóstico opcional', privSub:'La telemetría está DESACTIVADA por defecto. Si decides activarla, solo envía datos técnicos anónimos (OS, VID:PID, frecuencia, SNR/BER y errores sin rutas personales). Nunca recoge IP, usuario ni vídeo/audio.', instTitle:'Listo en 2 minutos' }
 };
-function setLang(l) {
-  document.getElementById('bEn').classList.toggle('active', l === 'en');
-  document.getElementById('bEs').classList.toggle('active', l === 'es');
-  document.querySelectorAll('[data-i18n]').forEach(el => {
-    const k = el.getAttribute('data-i18n');
-    if (TXT[l][k]) el.textContent = TXT[l][k];
-  });
-}
-if ((navigator.language || '').toLowerCase().startsWith('es')) setLang('es');
+function setLang(l){ document.getElementById('bEn').classList.toggle('active',l==='en'); document.getElementById('bEs').classList.toggle('active',l==='es'); document.querySelectorAll('[data-i18n]').forEach(el=>{ const k=el.getAttribute('data-i18n'); if(TXT[l][k]) el.textContent=TXT[l][k]; }); }
+if ((navigator.language||'').toLowerCase().startsWith('es')) setLang('es');
 </script>
 </body>
 </html>

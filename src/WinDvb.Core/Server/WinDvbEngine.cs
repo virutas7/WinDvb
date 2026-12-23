@@ -3,21 +3,86 @@ using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 using WinDvb.Core.Drivers;
+using WinDvb.Core.Services;
 using WinDvb.Core.Ts;
 using WinDvb.Core.Usb;
 
 namespace WinDvb.Core.Server;
 
+public sealed class RecordingItem
+{
+    public string File { get; set; } = "";
+    public string FullPath { get; set; } = "";
+    public double SizeMb { get; set; }
+    public string Date { get; set; } = "";
+}
+
+public sealed class WinDvbStatusSnapshot
+{
+    public string AppVersion { get; init; } = "3.0.0";
+    public bool Open { get; init; }
+    public string DeviceName { get; init; } = "";
+    public string DebugInfo { get; init; } = "";
+    public bool IsBlogV4 { get; init; }
+    public bool IsExperimental { get; init; }
+    public bool BiasTeeOff { get; init; } = true;
+    public long FreqHz { get; init; }
+    public int BandwidthHz { get; init; }
+    public string DeliverySystem { get; init; } = "DVBT";
+    public int VgaCode { get; init; }
+    public bool NotchEnabled { get; init; }
+    public bool PllLocked { get; init; }
+    public int FsmStage { get; init; }
+    public bool HasSignal { get; init; }
+    public bool HasCarrier { get; init; }
+    public bool HasViterbi { get; init; }
+    public bool HasSync { get; init; }
+    public bool HasLock { get; init; }
+    public double SnrDb { get; init; }
+    public int RfStrengthPct { get; init; }
+    public int Ber { get; init; }
+    public int Dagc { get; init; }
+    public int IfAgc { get; init; }
+    public string Constellation { get; init; } = "—";
+    public string FftMode { get; init; } = "—";
+    public string GuardInterval { get; init; } = "—";
+    public string CodeRate { get; init; } = "—";
+    public double BitrateMbps { get; init; }
+    public long ValidTsPackets { get; init; }
+    public long SyncErrors { get; init; }
+    public int ActiveSid { get; init; }
+    public int VideoPid { get; init; }
+    public int AudioPid { get; init; }
+    public int AudioType { get; init; }
+    public string NowPlayingTitle { get; init; } = "";
+    public bool Recording { get; init; }
+    public string RecordingFile { get; init; } = "";
+    public double RecordingMb { get; init; }
+    public int RecordingSec { get; init; }
+    public bool Scanning { get; init; }
+    public int ScanPct { get; init; }
+    public string ScanText { get; init; } = "";
+    public int ScanFound { get; init; }
+    public double QuarterWaveCm { get; init; }
+    public string AdviceCode { get; init; } = "no_device";
+    public List<SavedChannel> LiveServices { get; init; } = [];
+}
+
 /// <summary>
-/// Full native WinDvb runtime engine: manages WinUSB devices, 1 Hz telemetry, UHF scanner,
-/// saved channels/favorites, TS recorder, and local HTTP streaming server (/stream.ts, /playlist.m3u, /api/*).
+/// Full native WinDvb 3.0 runtime engine: manages WinUSB devices, 1 Hz telemetry,
+/// regional UHF/VHF/DVB-C scanner, saved channels/favorites, lossless TS recorder,
+/// non-blocking Channel-backed HTTP streaming server (/stream.ts, /playlist.m3u, /api/*),
+/// and optional opt-in TelemetryService integration.
 /// </summary>
 public sealed class WinDvbEngine : IDisposable
 {
+    public const string CurrentVersion = "3.0.0";
+
     private sealed class StreamClient
     {
-        public required Stream Output { get; init; }
+        public required Channel<byte[]> Queue { get; init; }
         public int RequestedSid { get; set; }
         public bool Spts { get; init; }
         public bool IncludeAc3 { get; init; }
@@ -34,6 +99,7 @@ public sealed class WinDvbEngine : IDisposable
     private readonly List<SavedChannel> _savedChannels;
 
     private IDvbDevice? _device;
+    private WinUsbDeviceInfo? _deviceInfo;
     private Thread? _pumpThread;
     private CancellationTokenSource? _pumpCts;
     private CancellationTokenSource? _scanCts;
@@ -61,75 +127,71 @@ public sealed class WinDvbEngine : IDisposable
 
     public int Port { get; }
     public string BaseUrl => $"http://127.0.0.1:{Port}/";
+    public TelemetryService? Telemetry { get; set; }
 
-    public WinDvbEngine(int port = 8765)
+    public WinDvbEngine(int port = 8765, TelemetryService? telemetry = null)
     {
         Port = port;
+        Telemetry = telemetry;
         _savedChannels = ChannelStore.Load();
     }
 
-    public void StartServer(string uiHtmlPath)
+    public string GetCurrentStreamUrl(int sid = 0) =>
+        sid > 0 ? $"{BaseUrl}stream.ts?sid={sid}" : $"{BaseUrl}stream.ts";
+
+    public void StartServer()
     {
+        if (_http != null) return;
         _http = new HttpListener();
         _http.Prefixes.Add(BaseUrl);
         _http.Start();
-        _httpThread = new Thread(() => ServeLoop(uiHtmlPath)) { IsBackground = true, Name = "WinDvb-HTTP" };
+        _httpThread = new Thread(ServeLoop) { IsBackground = true, Name = "WinDvb-HTTP" };
         _httpThread.Start();
     }
 
-    private void ServeLoop(string uiHtmlPath)
+    private void ServeLoop()
     {
         while (_http != null && _http.IsListening)
         {
             try
             {
                 var ctx = _http.GetContext();
-                ThreadPool.QueueUserWorkItem(_ => HandleRequest(ctx, uiHtmlPath));
+                _ = Task.Run(() => HandleRequestAsync(ctx));
             }
             catch { break; }
         }
     }
 
-    private void HandleRequest(HttpListenerContext ctx, string uiHtmlPath)
+    private async Task HandleRequestAsync(HttpListenerContext ctx)
     {
         string path = ctx.Request.Url?.AbsolutePath ?? "/";
         try
         {
-            if (path == "/" || path == "/index.html")
-            {
-                byte[] html = File.ReadAllBytes(uiHtmlPath);
-                ctx.Response.ContentType = "text/html; charset=utf-8";
-                ctx.Response.ContentLength64 = html.Length;
-                ctx.Response.OutputStream.Write(html, 0, html.Length);
-                ctx.Response.Close();
-                return;
-            }
-
             if (path == "/stream.ts")
             {
-                HandleStream(ctx);
+                await HandleStreamAsync(ctx).ConfigureAwait(false);
                 return;
             }
 
             if (path == "/playlist.m3u")
             {
                 var sb = new StringBuilder("#EXTM3U\n");
-                sb.AppendLine("#EXTINF:-1,WinDvb Live Multiplex (Current Frequency)");
+                sb.AppendLine("#EXTINF:-1,WinDvb Live Multiplex");
                 sb.AppendLine($"{BaseUrl}stream.ts");
-                foreach (var ch in _savedChannels)
+                lock (_savedChannels)
                 {
-                    sb.AppendLine($"#EXTINF:-1 group-title=\"{ch.Group}\",{ch.Name}");
-                    sb.AppendLine($"{BaseUrl}stream.ts?freq={ch.FrequencyHz / 1_000_000L}");
+                    foreach (var ch in _savedChannels)
+                    {
+                        sb.AppendLine($"#EXTINF:-1 group-title=\"{ch.Group}\",{ch.Name}");
+                        sb.AppendLine($"{BaseUrl}stream.ts?freq={ch.FrequencyHz / 1_000_000L}&sid={ch.ServiceId}");
+                    }
                 }
                 WriteText(ctx, 200, "audio/x-mpegurl", sb.ToString());
                 return;
             }
 
             if (path == "/api/devices")
-            {
-                var devs = DvbDeviceRegistry.DiscoverDevices();
-                WriteJson(ctx, 200, devs);
-            }
+                WriteJson(ctx, 200, DvbDeviceRegistry.DiscoverDevices());
             else if (path == "/api/open")
             {
                 int idx = int.TryParse(ctx.Request.QueryString["index"], out int i) ? i : 0;
@@ -143,7 +205,7 @@ public sealed class WinDvbEngine : IDisposable
             }
             else if (path == "/api/tune")
             {
-                long freq = long.TryParse(ctx.Request.QueryString["freq"], out long f) ? f : 586;
+                long freq = long.TryParse(ctx.Request.QueryString["freq"], out long f) ? f : 538;
                 if (freq < 2000) freq *= 1_000_000L;
                 int bw = int.TryParse(ctx.Request.QueryString["bw"], out int b) ? b : 8;
                 if (bw < 100) bw *= 1_000_000;
@@ -153,38 +215,30 @@ public sealed class WinDvbEngine : IDisposable
             }
             else if (path == "/api/options")
             {
-                if (int.TryParse(ctx.Request.QueryString["vga"], out int v)) _blogV4VgaCode = Math.Clamp(v, 0, 15);
-                if (bool.TryParse(ctx.Request.QueryString["notch"], out bool n)) _blogV4NotchEnabled = n;
-                lock (_devLock) _device?.SetBlogV4Options(_blogV4VgaCode, _blogV4NotchEnabled);
+                int vga = int.TryParse(ctx.Request.QueryString["vga"], out int v) ? v : _blogV4VgaCode;
+                bool notch = bool.TryParse(ctx.Request.QueryString["notch"], out bool n) ? n : _blogV4NotchEnabled;
+                SetBlogV4Options(vga, notch);
                 WriteJson(ctx, 200, new { ok = true, vga = _blogV4VgaCode, notch = _blogV4NotchEnabled });
             }
             else if (path == "/api/status")
-            {
-                WriteJson(ctx, 200, BuildStatusSnapshot());
-            }
+                WriteJson(ctx, 200, GetStatusSnapshot(), camelCase: true);
             else if (path == "/api/channels")
-            {
-                lock (_savedChannels) WriteJson(ctx, 200, _savedChannels);
-            }
+                WriteJson(ctx, 200, GetSavedChannels());
             else if (path == "/api/channels/fav")
             {
                 int sid = int.TryParse(ctx.Request.QueryString["sid"], out int s) ? s : 0;
                 long freq = long.TryParse(ctx.Request.QueryString["freq"], out long f) ? f : 0;
-                lock (_savedChannels)
-                {
-                    var ch = _savedChannels.FirstOrDefault(c => c.ServiceId == sid && (freq == 0 || c.FrequencyHz == freq));
-                    if (ch != null) { ch.Favorite = !ch.Favorite; ChannelStore.Save(_savedChannels); }
-                }
+                ToggleFavorite(sid, freq);
                 WriteJson(ctx, 200, new { ok = true });
             }
             else if (path == "/api/channels/clear")
             {
-                lock (_savedChannels) { _savedChannels.Clear(); ChannelStore.Save(_savedChannels); }
+                ClearChannels();
                 WriteJson(ctx, 200, new { ok = true });
             }
             else if (path == "/api/scan/start")
             {
-                string region = ctx.Request.QueryString["region"] ?? "custom";
+                string region = ctx.Request.QueryString["region"] ?? "eu";
                 int sCh = int.TryParse(ctx.Request.QueryString["start"], out int a) ? a : 21;
                 int eCh = int.TryParse(ctx.Request.QueryString["end"], out int b) ? b : 48;
                 int bwMhz = int.TryParse(ctx.Request.QueryString["bw"], out int bw) ? bw : 8;
@@ -198,19 +252,14 @@ public sealed class WinDvbEngine : IDisposable
                 WriteJson(ctx, 200, new { ok = true });
             }
             else if (path == "/api/record/start")
-            {
-                string file = StartRecording();
-                WriteJson(ctx, 200, new { ok = true, file });
-            }
+                WriteJson(ctx, 200, new { ok = true, file = StartRecording() });
             else if (path == "/api/record/stop")
             {
                 StopRecording();
                 WriteJson(ctx, 200, new { ok = true });
             }
             else if (path == "/api/recordings")
-            {
-                WriteJson(ctx, 200, ListRecordings());
-            }
+                WriteJson(ctx, 200, GetRecordings(), camelCase: true);
             else if (path == "/api/recordings/open")
             {
                 string name = Path.GetFileName(ctx.Request.QueryString["file"] ?? "");
@@ -221,31 +270,25 @@ public sealed class WinDvbEngine : IDisposable
             }
             else if (path == "/api/recordings/delete")
             {
-                string name = Path.GetFileName(ctx.Request.QueryString["file"] ?? "");
-                string full = Path.Combine(GetRecordingsDir(), name);
-                if (!string.IsNullOrEmpty(name) && File.Exists(full))
-                    File.Delete(full);
+                DeleteRecording(ctx.Request.QueryString["file"] ?? "");
                 WriteJson(ctx, 200, new { ok = true });
             }
             else if (path == "/api/open-recordings")
             {
-                string dir = GetRecordingsDir();
-                Directory.CreateDirectory(dir);
-                Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
+                OpenRecordingsFolder();
                 WriteJson(ctx, 200, new { ok = true });
             }
             else
-            {
                 WriteText(ctx, 404, "text/plain", "Not found");
-            }
         }
         catch (Exception ex)
         {
+            Telemetry?.RecordError($"http:{path}", ex);
             try { WriteJson(ctx, 500, new { ok = false, error = ex.Message }); } catch { }
         }
     }
 
-    private void HandleStream(HttpListenerContext ctx)
+    private async Task HandleStreamAsync(HttpListenerContext ctx)
     {
         if (long.TryParse(ctx.Request.QueryString["freq"], out long freqMhz) && freqMhz >= 48 && freqMhz <= 900)
         {
@@ -265,24 +308,44 @@ public sealed class WinDvbEngine : IDisposable
         ctx.Response.Headers.Add("Cache-Control", "no-cache");
         ctx.Response.Headers.Add("Access-Control-Allow-Origin", "*");
 
-        var id = Guid.NewGuid();
-        _streamClients[id] = new StreamClient
+        var channel = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(48)
         {
-            Output = ctx.Response.OutputStream,
+            FullMode = BoundedChannelFullMode.DropOldest,
+            SingleReader = true,
+            SingleWriter = false
+        });
+
+        var id = Guid.NewGuid();
+        var client = new StreamClient
+        {
+            Queue = channel,
             RequestedSid = reqSid,
             Spts = spts,
             IncludeAc3 = includeAc3
         };
+        _streamClients[id] = client;
+
         try
         {
-            while (_streamClients.ContainsKey(id)) Thread.Sleep(400);
+            var output = ctx.Response.OutputStream;
+            await foreach (var chunk in channel.Reader.ReadAllAsync().ConfigureAwait(false))
+            {
+                await output.WriteAsync(chunk).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            // Client disconnected or response closed
         }
         finally
         {
             _streamClients.TryRemove(id, out _);
+            channel.Writer.TryComplete();
             try { ctx.Response.Close(); } catch { }
         }
     }
+
+    public List<WinUsbDeviceInfo> DiscoverDevices() => DvbDeviceRegistry.DiscoverDevices();
 
     public void OpenDevice(int index)
     {
@@ -291,12 +354,49 @@ public sealed class WinDvbEngine : IDisposable
         if (devs.Count == 0)
             throw new IOException("No WinUSB DVB-T/T2/C dongle found. Use Zadig to bind WinUSB to your device.");
         var chosen = devs[Math.Clamp(index, 0, devs.Count - 1)];
-        var dev = DvbDeviceRegistry.CreateDevice(chosen);
-        dev.Open();
-        dev.SetBlogV4Options(_blogV4VgaCode, _blogV4NotchEnabled);
+        try
+        {
+            var dev = DvbDeviceRegistry.CreateDevice(chosen);
+            dev.Open();
+            dev.SetBlogV4Options(_blogV4VgaCode, _blogV4NotchEnabled);
 
-        lock (_devLock) _device = dev;
-        StartPump();
+            lock (_devLock)
+            {
+                _device = dev;
+                _deviceInfo = chosen;
+            }
+            Telemetry?.RecordDeviceOpen(true, chosen.DriverFamily, chosen.VendorId, chosen.ProductId, dev.IsRtlSdrBlogV4, dev.IsExperimental);
+            StartPump();
+        }
+        catch (Exception ex)
+        {
+            Telemetry?.RecordDeviceOpen(false, chosen.DriverFamily, chosen.VendorId, chosen.ProductId, chosen.IsRtlSdrBlogV4, chosen.IsExperimental, ex.Message);
+            throw;
+        }
+    }
+
+    public void OpenDeviceByInfo(WinUsbDeviceInfo chosen)
+    {
+        CloseDevice();
+        try
+        {
+            var dev = DvbDeviceRegistry.CreateDevice(chosen);
+            dev.Open();
+            dev.SetBlogV4Options(_blogV4VgaCode, _blogV4NotchEnabled);
+
+            lock (_devLock)
+            {
+                _device = dev;
+                _deviceInfo = chosen;
+            }
+            Telemetry?.RecordDeviceOpen(true, chosen.DriverFamily, chosen.VendorId, chosen.ProductId, dev.IsRtlSdrBlogV4, dev.IsExperimental);
+            StartPump();
+        }
+        catch (Exception ex)
+        {
+            Telemetry?.RecordDeviceOpen(false, chosen.DriverFamily, chosen.VendorId, chosen.ProductId, chosen.IsRtlSdrBlogV4, chosen.IsExperimental, ex.Message);
+            throw;
+        }
     }
 
     public void CloseDevice()
@@ -309,17 +409,26 @@ public sealed class WinDvbEngine : IDisposable
 
         foreach (var kv in _streamClients)
         {
-            _streamClients.TryRemove(kv.Key, out var c);
-            try { c?.Output.Close(); } catch { }
+            if (_streamClients.TryRemove(kv.Key, out var c))
+                c.Queue.Writer.TryComplete();
         }
 
         lock (_devLock)
         {
             _device?.Dispose();
             _device = null;
+            _deviceInfo = null;
         }
         _lastTel = new DvbTelemetry();
         _bitrateMbps = 0;
+    }
+
+    public void SetBlogV4Options(int vgaCode, bool notchEnabled)
+    {
+        _blogV4VgaCode = Math.Clamp(vgaCode, 0, 15);
+        _blogV4NotchEnabled = notchEnabled;
+        lock (_devLock)
+            _device?.SetBlogV4Options(_blogV4VgaCode, _blogV4NotchEnabled);
     }
 
     public void Tune(long freqHz, int bwHz, DeliverySystem sys)
@@ -338,6 +447,14 @@ public sealed class WinDvbEngine : IDisposable
                 _currentSys = sys;
                 _ts.Reset(freqHz, bwHz, sys.ToString());
             }
+        }
+        catch (Exception ex)
+        {
+            Telemetry?.RecordTuneSample(
+                freqHz, bwHz, sys.ToString(),
+                _device?.IsRtlSdrBlogV4 ?? false, _blogV4VgaCode, _blogV4NotchEnabled,
+                false, 0, false, 0, 0, 0, 0, "—", "—", "—", 0, ex.Message);
+            throw;
         }
         finally
         {
@@ -376,7 +493,8 @@ public sealed class WinDvbEngine : IDisposable
                     {
                         lock (_devLock)
                         {
-                            if (_device != null && !_tuning) _lastTel = _device.ReadTelemetry();
+                            if (_device != null && !_tuning)
+                                _lastTel = _device.ReadTelemetry();
                         }
                     }
                     catch { }
@@ -400,7 +518,7 @@ public sealed class WinDvbEngine : IDisposable
                                 try { rec.Write(aligned, 0, alignedLen); _recordBytes += alignedLen; } catch { }
                             }
 
-                            ForwardToClients(aligned, alignedLen);
+                            EnqueueForClients(aligned, alignedLen);
                         }
                     }
                     else if (err == 121)
@@ -425,7 +543,7 @@ public sealed class WinDvbEngine : IDisposable
         _pumpThread.Start();
     }
 
-    private void ForwardToClients(byte[] aligned, int alignedLen)
+    private void EnqueueForClients(byte[] aligned, int alignedLen)
     {
         if (_streamClients.IsEmpty) return;
         int nowTick = Environment.TickCount;
@@ -433,59 +551,91 @@ public sealed class WinDvbEngine : IDisposable
         foreach (var kv in _streamClients)
         {
             var client = kv.Value;
-            try
+            if (!client.Spts)
             {
-                if (!client.Spts)
+                byte[] copy = new byte[alignedLen];
+                Array.Copy(aligned, 0, copy, 0, alignedLen);
+                client.Queue.Writer.TryWrite(copy);
+                continue;
+            }
+
+            var prog = _ts.GetProgram(client.RequestedSid);
+            if (prog == null || !prog.HasVideo) continue;
+
+            if (client.ActiveSid != prog.ServiceId)
+            {
+                client.ActiveSid = prog.ServiceId;
+                client.SentPsi = false;
+            }
+
+            bool isAc3 = prog.AudioType is 0x06 or 0x81 or 0x87;
+            bool keepAudio = prog.AudioPid > 0 && (client.IncludeAc3 || !isAc3);
+
+            bool emitPsi = !client.SentPsi || unchecked(nowTick - client.LastPatSentAt) >= 250;
+            int outLen = 0;
+            byte[]? temp = null;
+
+            for (int off = 0; off + 188 <= alignedLen; off += 188)
+            {
+                int pid = ((aligned[off + 1] & 0x1F) << 8) | aligned[off + 2];
+                if (pid == prog.VideoPid || pid == prog.PcrPid || (keepAudio && pid == prog.AudioPid))
                 {
-                    // Raw MPTS passthrough for VLC / Kodi / MPV
-                    client.Output.Write(aligned, 0, alignedLen);
-                    continue;
-                }
-
-                // Single-Program TS (SPTS) filter for Chromium / mpegts.js
-                var prog = _ts.GetProgram(client.RequestedSid);
-                if (prog == null || !prog.HasVideo) continue;
-
-                if (client.ActiveSid != prog.ServiceId)
-                {
-                    client.ActiveSid = prog.ServiceId;
-                    client.SentPsi = false;
-                }
-
-                bool isAc3 = prog.AudioType is 0x06 or 0x81 or 0x87;
-                bool keepAudio = prog.AudioPid > 0 && (client.IncludeAc3 || !isAc3);
-
-                // Emit clean single-program PAT + PMT at start and every ~250 ms
-                if (!client.SentPsi || unchecked(nowTick - client.LastPatSentAt) >= 250)
-                {
-                    byte[] pat = _ts.BuildSingleProgramPat(prog.ServiceId, prog.PmtPid, client.PatCc++);
-                    byte[] pmt = MpegTsEngine.BuildMinimalPmt(prog, client.IncludeAc3, client.PmtCc++);
-                    client.Output.Write(pat, 0, 188);
-                    client.Output.Write(pmt, 0, 188);
-                    client.LastPatSentAt = nowTick;
-                    client.SentPsi = true;
-                }
-
-                // Copy only this program's video, PCR, and allowed audio PIDs
-                byte[]? outBuf = null;
-                int outLen = 0;
-                for (int off = 0; off + 188 <= alignedLen; off += 188)
-                {
-                    int pid = ((aligned[off + 1] & 0x1F) << 8) | aligned[off + 2];
-                    if (pid == prog.VideoPid || pid == prog.PcrPid || (keepAudio && pid == prog.AudioPid))
+                    temp ??= new byte[alignedLen + (emitPsi ? 376 : 0)];
+                    if (emitPsi && outLen == 0)
                     {
-                        outBuf ??= new byte[alignedLen];
-                        Array.Copy(aligned, off, outBuf, outLen, 188);
-                        outLen += 188;
+                        byte[] pat = _ts.BuildSingleProgramPat(prog.ServiceId, prog.PmtPid, client.PatCc++);
+                        byte[] pmt = MpegTsEngine.BuildMinimalPmt(prog, client.IncludeAc3, client.PmtCc++);
+                        Array.Copy(pat, 0, temp, 0, 188);
+                        Array.Copy(pmt, 0, temp, 188, 188);
+                        outLen = 376;
+                        client.LastPatSentAt = nowTick;
+                        client.SentPsi = true;
+                        emitPsi = false;
                     }
+                    Array.Copy(aligned, off, temp, outLen, 188);
+                    outLen += 188;
                 }
-                if (outBuf != null && outLen > 0)
-                    client.Output.Write(outBuf, 0, outLen);
             }
-            catch
+
+            if (temp != null && outLen > 0)
             {
-                _streamClients.TryRemove(kv.Key, out _);
+                if (outLen == temp.Length)
+                    client.Queue.Writer.TryWrite(temp);
+                else
+                {
+                    byte[] trimmed = new byte[outLen];
+                    Array.Copy(temp, 0, trimmed, 0, outLen);
+                    client.Queue.Writer.TryWrite(trimmed);
+                }
             }
+        }
+    }
+
+    public List<SavedChannel> GetSavedChannels()
+    {
+        lock (_savedChannels)
+            return _savedChannels.ToList();
+    }
+
+    public void ToggleFavorite(int sid, long freqHz)
+    {
+        lock (_savedChannels)
+        {
+            var ch = _savedChannels.FirstOrDefault(c => c.ServiceId == sid && (freqHz == 0 || c.FrequencyHz == freqHz));
+            if (ch != null)
+            {
+                ch.Favorite = !ch.Favorite;
+                ChannelStore.Save(_savedChannels);
+            }
+        }
+    }
+
+    public void ClearChannels()
+    {
+        lock (_savedChannels)
+        {
+            _savedChannels.Clear();
+            ChannelStore.Save(_savedChannels);
         }
     }
 
@@ -508,14 +658,14 @@ public sealed class WinDvbEngine : IDisposable
         }
     }
 
-    private static List<(string Label, long FreqHz, int BwHz, DeliverySystem Sys)> BuildScanPlan(
+    public static List<(string Label, long FreqHz, int BwHz, DeliverySystem Sys)> BuildScanPlan(
         string region, int startCh, int endCh, int bwMhz, DeliverySystem sys)
     {
         var list = new List<(string, long, int, DeliverySystem)>();
         switch (region.ToLowerInvariant())
         {
             case "au":
-                long[] auVhf = { 177_500_000, 184_500_000, 191_500_000, 198_500_000, 205_500_000, 212_500_000, 219_500_000, 226_500_000 };
+                long[] auVhf = [177_500_000, 184_500_000, 191_500_000, 198_500_000, 205_500_000, 212_500_000, 219_500_000, 226_500_000];
                 for (int i = 0; i < auVhf.Length; i++) list.Add(($"VHF {6 + i}", auVhf[i], 7_000_000, DeliverySystem.DVBT));
                 for (int ch = 28; ch <= 51; ch++) list.Add(($"UHF {ch}", 529_500_000L + (ch - 28L) * 7_000_000L, 7_000_000, DeliverySystem.DVBT));
                 break;
@@ -546,7 +696,7 @@ public sealed class WinDvbEngine : IDisposable
         return list;
     }
 
-    public void StartRegionScan(string region, int startCh, int endCh, int bwMhz, DeliverySystem sys)
+    public void StartRegionScan(string region, int startCh = 21, int endCh = 48, int bwMhz = 8, DeliverySystem sys = DeliverySystem.DVBT)
     {
         if (_scanning) return;
         lock (_devLock) { if (_device == null) OpenDevice(0); }
@@ -559,49 +709,63 @@ public sealed class WinDvbEngine : IDisposable
         var plan = BuildScanPlan(region, startCh, endCh, bwMhz, sys);
         Task.Run(() =>
         {
+            var sw = Stopwatch.StartNew();
+            int lockedMuxes = 0;
+            int scannedCount = 0;
+            int beforeCount;
+            lock (_savedChannels) beforeCount = _savedChannels.Count;
+
             try
             {
                 int total = Math.Max(1, plan.Count);
-                int beforeCount;
-                lock (_savedChannels) beforeCount = _savedChannels.Count;
-
                 for (int i = 0; i < plan.Count && !ct.IsCancellationRequested; i++)
                 {
                     var (label, freqHz, bwHz, dsys) = plan[i];
                     _scanPct = (i * 100) / total;
                     _scanText = $"{label} ({freqHz / 1_000_000.0:0.#} MHz)...";
+                    scannedCount++;
                     try
                     {
                         Tune(freqHz, bwHz, dsys);
                         bool locked = false;
-                        // Give the demodulator time to settle on the new frequency, then poll directly
+                        DvbTelemetry lastT = new();
                         for (int w = 0; w < 8 && !ct.IsCancellationRequested; w++)
                         {
                             Thread.Sleep(250);
-                            DvbTelemetry t;
                             lock (_devLock)
                             {
-                                t = _device != null ? _device.ReadTelemetry() : new DvbTelemetry();
-                                _lastTel = t;
+                                lastT = _device != null ? _device.ReadTelemetry() : new DvbTelemetry();
+                                _lastTel = lastT;
                             }
-                            if (t.HasLock) { locked = true; break; }
+                            if (lastT.HasLock) { locked = true; break; }
                         }
                         if (locked)
                         {
-                            _scanText = $"{label} ({freqHz / 1_000_000.0:0.#} MHz) — LOCK {_lastTel.SnrDb:F1} dB";
+                            lockedMuxes++;
+                            _scanText = $"{label} ({freqHz / 1_000_000.0:0.#} MHz) — LOCK {lastT.SnrDb:F1} dB";
                             Thread.Sleep(2600);
                             MergeLiveServices();
                             lock (_savedChannels) _scanFound = Math.Max(0, _savedChannels.Count - beforeCount);
                         }
+                        Telemetry?.RecordTuneSample(
+                            freqHz, bwHz, dsys.ToString(),
+                            _device?.IsRtlSdrBlogV4 ?? false, _blogV4VgaCode, _blogV4NotchEnabled,
+                            lastT.PllLocked, lastT.FsmStage, locked,
+                            lastT.SnrDb, lastT.Ber, lastT.DagcVal, lastT.IfAgcVal,
+                            lastT.Constellation, lastT.FftMode, lastT.CodeRate,
+                            _ts.GetLiveServices().Count);
                     }
                     catch (Exception ex)
                     {
-                        _scanText = $"{label} err: {ex.Message}";
-                        Thread.Sleep(200);
+                        _scanText = $"{label}: {ex.Message}";
+                        Thread.Sleep(180);
                     }
                 }
                 _scanPct = 100;
-                lock (_savedChannels) _scanText = $"Done · {_savedChannels.Count} channels";
+                int totalSaved;
+                lock (_savedChannels) totalSaved = _savedChannels.Count;
+                _scanText = $"Done · {totalSaved} channels";
+                Telemetry?.RecordScanSummary(region, scannedCount, lockedMuxes, Math.Max(0, totalSaved - beforeCount), sw.ElapsedMilliseconds);
             }
             finally { _scanning = false; }
         }, ct);
@@ -613,24 +777,40 @@ public sealed class WinDvbEngine : IDisposable
         _scanning = false;
     }
 
-    private static List<object> ListRecordings()
+    public static string GetRecordingsDir() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "WinDvb");
+
+    public List<RecordingItem> GetRecordings()
     {
         string dir = GetRecordingsDir();
-        if (!Directory.Exists(dir)) return new List<object>();
+        if (!Directory.Exists(dir)) return [];
         return Directory.GetFiles(dir, "*.ts")
             .Select(f => new FileInfo(f))
             .OrderByDescending(fi => fi.LastWriteTimeUtc)
-            .Select(fi => (object)new
+            .Select(fi => new RecordingItem
             {
-                file = fi.Name,
-                sizeMb = Math.Round(fi.Length / (1024.0 * 1024.0), 2),
-                date = fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm")
+                File = fi.Name,
+                FullPath = fi.FullName,
+                SizeMb = Math.Round(fi.Length / (1024.0 * 1024.0), 2),
+                Date = fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm")
             })
             .ToList();
     }
 
-    private static string GetRecordingsDir() =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "WinDvb");
+    public void DeleteRecording(string fileName)
+    {
+        string safe = Path.GetFileName(fileName);
+        if (string.IsNullOrEmpty(safe)) return;
+        string full = Path.Combine(GetRecordingsDir(), safe);
+        if (File.Exists(full)) File.Delete(full);
+    }
+
+    public void OpenRecordingsFolder()
+    {
+        string dir = GetRecordingsDir();
+        Directory.CreateDirectory(dir);
+        Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
+    }
 
     public string StartRecording()
     {
@@ -653,13 +833,13 @@ public sealed class WinDvbEngine : IDisposable
         _recordFile = "";
     }
 
-    private object BuildStatusSnapshot()
+    public WinDvbStatusSnapshot GetStatusSnapshot()
     {
         IDvbDevice? dev;
         lock (_devLock) dev = _device;
         var tel = _lastTel;
         double freqMhz = _currentFreqHz / 1_000_000.0;
-        double quarterWaveCm = Math.Round((299.792 / freqMhz) * 25.0, 1);
+        double quarterWaveCm = Math.Round((299.792 / Math.Max(1.0, freqMhz)) * 25.0, 1);
 
         string adviceCode;
         if (dev == null) adviceCode = "no_device";
@@ -669,56 +849,64 @@ public sealed class WinDvbEngine : IDisposable
         else adviceCode = "searching";
 
         var defaultProg = _ts.GetProgram(0);
-        return new
+        int activeSid = defaultProg?.ServiceId ?? 0;
+
+        return new WinDvbStatusSnapshot
         {
-            open = dev != null,
-            deviceName = dev?.DeviceName ?? "",
-            debugInfo = dev?.DebugInfo ?? "",
-            isBlogV4 = dev?.IsRtlSdrBlogV4 ?? false,
-            biasTeeOff = dev?.BiasTeeSafelyOff ?? true,
-            freqHz = _currentFreqHz,
-            bandwidthHz = _currentBwHz,
-            deliverySystem = _currentSys.ToString(),
-            vgaCode = _blogV4VgaCode,
-            notchEnabled = _blogV4NotchEnabled,
-            pllLocked = tel.PllLocked,
-            fsmStage = tel.FsmStage,
-            hasSignal = tel.HasSignal,
-            hasCarrier = tel.HasCarrier,
-            hasViterbi = tel.HasViterbi,
-            hasSync = tel.HasSync,
-            hasLock = tel.HasLock,
-            snrDb = Math.Round(tel.SnrDb, 1),
-            rfStrengthPct = tel.RfStrengthPct,
-            ber = tel.Ber,
-            dagc = tel.DagcVal,
-            ifAgc = tel.IfAgcVal,
-            constellation = tel.Constellation,
-            fftMode = tel.FftMode,
-            guardInterval = tel.GuardInterval,
-            codeRate = tel.CodeRate,
-            bitrateMbps = Math.Round(_bitrateMbps, 2),
-            validTsPackets = _ts.TotalPackets,
-            activeSid = defaultProg?.ServiceId ?? 0,
-            videoPid = defaultProg?.VideoPid ?? 0,
-            audioType = defaultProg?.AudioType ?? 0,
-            recording = _recordFs != null,
-            recordingFile = _recordFile,
-            recordingMb = Math.Round(_recordBytes / (1024.0 * 1024.0), 2),
-            recordingSec = _recordFs != null ? (int)(DateTime.Now - _recordStart).TotalSeconds : 0,
-            scanning = _scanning,
-            scanPct = _scanPct,
-            scanText = _scanText,
-            scanFound = _scanFound,
-            quarterWaveCm,
-            adviceCode,
-            liveServices = _ts.GetLiveServices()
+            AppVersion = CurrentVersion,
+            Open = dev != null,
+            DeviceName = dev?.DeviceName ?? "",
+            DebugInfo = dev?.DebugInfo ?? "",
+            IsBlogV4 = dev?.IsRtlSdrBlogV4 ?? false,
+            IsExperimental = dev?.IsExperimental ?? false,
+            BiasTeeOff = dev?.BiasTeeSafelyOff ?? true,
+            FreqHz = _currentFreqHz,
+            BandwidthHz = _currentBwHz,
+            DeliverySystem = _currentSys.ToString(),
+            VgaCode = _blogV4VgaCode,
+            NotchEnabled = _blogV4NotchEnabled,
+            PllLocked = tel.PllLocked,
+            FsmStage = tel.FsmStage,
+            HasSignal = tel.HasSignal,
+            HasCarrier = tel.HasCarrier,
+            HasViterbi = tel.HasViterbi,
+            HasSync = tel.HasSync,
+            HasLock = tel.HasLock,
+            SnrDb = Math.Round(tel.SnrDb, 1),
+            RfStrengthPct = tel.RfStrengthPct,
+            Ber = tel.Ber,
+            Dagc = tel.DagcVal,
+            IfAgc = tel.IfAgcVal,
+            Constellation = tel.Constellation,
+            FftMode = tel.FftMode,
+            GuardInterval = tel.GuardInterval,
+            CodeRate = tel.CodeRate,
+            BitrateMbps = Math.Round(_bitrateMbps, 2),
+            ValidTsPackets = _ts.TotalPackets,
+            SyncErrors = _ts.SyncErrors,
+            ActiveSid = activeSid,
+            VideoPid = defaultProg?.VideoPid ?? 0,
+            AudioPid = defaultProg?.AudioPid ?? 0,
+            AudioType = defaultProg?.AudioType ?? 0,
+            NowPlayingTitle = _ts.GetNowPlaying(activeSid),
+            Recording = _recordFs != null,
+            RecordingFile = _recordFile,
+            RecordingMb = Math.Round(_recordBytes / (1024.0 * 1024.0), 2),
+            RecordingSec = _recordFs != null ? (int)(DateTime.Now - _recordStart).TotalSeconds : 0,
+            Scanning = _scanning,
+            ScanPct = _scanPct,
+            ScanText = _scanText,
+            ScanFound = _scanFound,
+            QuarterWaveCm = quarterWaveCm,
+            AdviceCode = adviceCode,
+            LiveServices = _ts.GetLiveServices()
         };
     }
 
-    private static void WriteJson(HttpListenerContext ctx, int status, object obj)
+    private static void WriteJson(HttpListenerContext ctx, int status, object obj, bool camelCase = false)
     {
-        string json = JsonSerializer.Serialize(obj);
+        var opts = camelCase ? new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase } : null;
+        string json = JsonSerializer.Serialize(obj, opts);
         WriteText(ctx, status, "application/json", json);
     }
 

@@ -1,0 +1,163 @@
+using System.ComponentModel;
+
+namespace WinDvb.App.Localization;
+
+public sealed class Strings : INotifyPropertyChanged
+{
+    public static Strings Instance { get; } = new();
+
+    private string _lang = "en";
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public string Language
+    {
+        get => _lang;
+        set
+        {
+            string normalized = value == "es" ? "es" : "en";
+            if (_lang == normalized) return;
+            _lang = normalized;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+        }
+    }
+
+    private bool IsEs => _lang == "es";
+
+    public string Connect => IsEs ? "Conectar" : "Connect";
+    public string Disconnect => IsEs ? "Desconectar" : "Disconnect";
+    public string Refresh => IsEs ? "Actualizar" : "Refresh";
+    public string Zadig => "Zadig";
+    public string BiasSafe => IsEs ? "Bias-T 0V OFF" : "Bias-T 0V OFF";
+    public string UpdateAvailable => IsEs ? "Actualización disponible" : "Update available";
+
+    // Nav
+    public string NavLive => IsEs ? "TV Directo" : "Live TV";
+    public string NavScan => IsEs ? "Escáner" : "Scan";
+    public string NavDvr => "DVR";
+    public string NavSignal => IsEs ? "Señal RF" : "Signal";
+    public string NavSettings => IsEs ? "Ajustes" : "Settings";
+
+    // Live TV
+    public string StandbyTitle => IsEs ? "Listo para ver Televisión Digital" : "Ready to watch Digital TV";
+    public string StandbySub => IsEs
+        ? "Conecta un sintonizador USB DVB-T/T2 con driver WinUSB, escanea tu región o pulsa un canal guardado. Reproductor nativo LibVLC integrado (H.264, MPEG-2 y Dolby E-AC-3)."
+        : "Connect a WinUSB DVB-T/T2 tuner, scan your region, or click any saved channel. Native LibVLC engine built in (H.264, MPEG-2, and Dolby E-AC-3).";
+    public string BufferingTitle => IsEs ? "Sincronizando señal de vídeo..." : "Buffering live broadcast...";
+    public string BufferingSub => IsEs
+        ? "Esperando tabla PAT/PMT y fotograma clave en LibVLC nativo..."
+        : "Waiting for PAT/PMT and keyframe in native LibVLC...";
+    public string WatchStream => IsEs ? "Ver directo" : "Watch Live";
+    public string ScanChannels => IsEs ? "Buscar canales" : "Scan Channels";
+    public string OpenExternalVlc => IsEs ? "VLC externo" : "External VLC";
+    public string Record => IsEs ? "Grabar" : "Record";
+    public string StopRecord => IsEs ? "Detener" : "Stop Rec";
+    public string Fullscreen => IsEs ? "Pantalla completa" : "Fullscreen";
+    public string AudioTrack => IsEs ? "Audio" : "Audio";
+    public string ChannelGuide => IsEs ? "Guía de canales" : "Channel Guide";
+    public string SearchHint => IsEs ? "Buscar canal..." : "Search channels...";
+    public string FilterAll => IsEs ? "Todos" : "All";
+    public string FilterFav => IsEs ? "★ Favs" : "★ Favs";
+    public string FilterTv => "TV";
+    public string FilterRadio => "Radio";
+    public string DirectTune => IsEs ? "SINTONÍA DIRECTA" : "DIRECT TUNE";
+    public string TuneBtn => IsEs ? "Ir" : "Tune";
+    public string NoChannels => IsEs
+        ? "No hay canales en esta vista. Usa Escáner o sintoniza un múltiplex con señal."
+        : "No channels found in this view. Open Scan or tune an active multiplex.";
+    public string NoDevices => IsEs
+        ? "Ningún sintonizador WinUSB detectado (instalar con Zadig)"
+        : "No WinUSB tuner detected (install with Zadig)";
+    public string ShortcutsTip => IsEs
+        ? "Atajos: Espacio Play/Stop · M Silenciar · F Pantalla completa · R Grabar · RePág/AvPág Zapping"
+        : "Shortcuts: Space Play/Stop · M Mute · F Fullscreen · R Record · PgUp/PgDn Zap";
+
+    // Scan
+    public string ScanTitle => IsEs ? "Escáner de canales" : "Channel Scan";
+    public string ScanDesc => IsEs
+        ? "Elige tu país o estándar de emisión para buscar y guardar canales de TV y Radio automáticamente."
+        : "Select your country or broadcast standard to automatically scan and save available TV & Radio channels.";
+    public string StartScan => IsEs ? "Iniciar escaneo" : "Start Regional Scan";
+    public string StopScan => IsEs ? "Detener" : "Stop";
+    public string ClearChannels => IsEs ? "Borrar canales" : "Clear Saved Channels";
+    public string ScanIdle => IsEs ? "Listo para escanear" : "Ready to scan";
+    public string ExperimentalNote => IsEs
+        ? "Nota: Los sintonizadores RTL2832U / RTL-SDR Blog V4 están verificados en hardware real. AF9035 y CXUSB (MyGica T230) figuran como experimentales en esta versión."
+        : "Note: RTL2832U / RTL-SDR Blog V4 tuners are hardware-verified. AF9035 and CXUSB (MyGica T230) are currently experimental in this release.";
+
+    // DVR
+    public string DvrTitle => IsEs ? "Grabaciones (DVR)" : "Recordings (DVR)";
+    public string DvrDesc => IsEs
+        ? "Capturas MPEG-TS sin pérdida en tu carpeta Vídeos\\WinDvb. Reprodúcelas directamente dentro de WinDvb."
+        : "Lossless MPEG-TS recordings saved in Videos\\WinDvb. Play them directly inside WinDvb.";
+    public string OpenFolder => IsEs ? "Abrir carpeta" : "Open Folder";
+    public string PlayInApp => IsEs ? "Reproducir" : "Play";
+    public string Delete => IsEs ? "Borrar" : "Delete";
+    public string NoRecordings => IsEs
+        ? "Todavía no hay grabaciones. Pulsa Grabar en TV Directo para capturar un múltiplex completo."
+        : "No recordings yet. Press Record in Live TV to capture lossless MPEG-TS video.";
+
+    // Signal
+    public string SignalTitle => IsEs ? "Señal y Laboratorio RF" : "Signal & RF Studio";
+    public string SignalDesc => IsEs
+        ? "Telemetría en tiempo real del demodulador, osciloscopio SNR de 60 s y calculadora de antena λ/4."
+        : "Real-time demodulator telemetry, 60-second SNR oscilloscope, and λ/4 dipole calculator.";
+    public string ReceptionStatus => IsEs ? "Estado de recepción" : "Reception Status";
+    public string SigStrength => IsEs ? "Fuerza de señal (DAGC)" : "Signal Strength (DAGC)";
+    public string SigQuality => IsEs ? "Calidad (SNR)" : "Signal Quality (SNR)";
+    public string DipoleCalc => IsEs ? "Calculadora de antena (λ/4)" : "Quarter-Wave Antenna (λ/4)";
+    public string EachElement => IsEs ? "Cada varilla (λ/4)" : "Each Element (λ/4)";
+    public string TotalSpan => IsEs ? "Dipolo completo" : "Full Dipole Span";
+    public string Oscilloscope => IsEs ? "Osciloscopio SNR (últimos 60 s · línea verde = 15 dB)" : "SNR Oscilloscope (60s · green line = 15 dB lock)";
+    public string DemodTel => IsEs ? "Telemetría del demodulador" : "Demodulator Telemetry";
+
+    // Settings
+    public string SettingsTitle => IsEs ? "Ajustes y Configuración" : "Settings & Hardware";
+    public string SettingsDesc => IsEs
+        ? "Idioma, decodificación de vídeo, actualizaciones automáticas, diagnóstico opcional y stream HTTP."
+        : "Language, video decoding, automatic updates, optional diagnostics, and HTTP stream server.";
+    public string GeneralCard => IsEs ? "General y Reproducción" : "General & Playback";
+    public string LangLabel => IsEs ? "Idioma de la interfaz" : "Interface language";
+    public string DefaultRegionLabel => IsEs ? "Región predeterminada" : "Default broadcast region";
+    public string HwDecodeLabel => IsEs ? "Aceleración por hardware (DXVA2 / D3D11VA)" : "Hardware video decoding (DXVA2 / D3D11VA)";
+    public string DeinterlaceLabel => IsEs ? "Desentrelazado" : "Deinterlace mode";
+    public string RunWizard => IsEs ? "Abrir guía inicial" : "Open Setup Guide";
+
+    public string UpdatesCard => IsEs ? "Actualizaciones automáticas" : "Automatic Updates";
+    public string AutoUpdateCheck => IsEs ? "Buscar nuevas versiones al iniciar (GitHub Releases)" : "Check for updates automatically on startup";
+    public string CheckNow => IsEs ? "Buscar ahora" : "Check Now";
+    public string InstallUpdate => IsEs ? "Instalar actualización" : "Download & Install";
+
+    public string TelemetryCard => IsEs ? "Diagnóstico y telemetría anónima (Opcional)" : "Anonymous RF Diagnostics (Optional Opt-In)";
+    public string TelemetryToggle => IsEs ? "Enviar métricas RF y reportes de error anónimos en segundo plano" : "Share anonymous RF metrics & crash reports in background";
+    public string TelemetryDesc => IsEs
+        ? "Desactivado por defecto. Si lo activas, WinDvb guarda una cola offline y envía solo metadatos técnicos (OS, VID:PID, frecuencia, SNR, BER y errores sin rutas de usuario). Nunca envía IP, nombre de PC ni vídeo/audio."
+        : "Off by default. When enabled, WinDvb queues technical metadata offline (OS, VID:PID, frequency, SNR, BER, and sanitized crash traces) to help fix bugs and map DVB reliability. Never sends IP, usernames, or video/audio.";
+    public string OpenTelemetryLog => IsEs ? "Ver cola local" : "Open Local Queue";
+    public string PendingEventsLabel => IsEs ? "Eventos en cola offline:" : "Queued offline events:";
+
+    public string StreamCard => IsEs ? "Servidor HTTP Local (VLC / Kodi / MPV)" : "Local HTTP Stream (VLC / Kodi / MPV)";
+    public string CopyUrl => IsEs ? "Copiar URL" : "Copy URL";
+    public string ExportM3u => IsEs ? "Exportar .M3U" : "Export .M3U";
+    public string V4CardTitle => "RTL-SDR Blog V4 — R828D Hardware Tuning";
+    public string VgaLabel => IsEs ? "Ganancia VGA (reg 0x0C)" : "R828D VGA Gain (reg 0x0C)";
+    public string NotchLabel => IsEs ? "Filtro Notch UHF Broadcast (reg 0x17)" : "UHF Broadcast Notch Filter (reg 0x17)";
+
+    public string FormatAdvice(string code, double snrDb, int ber, long freqHz, double qcm) => code switch
+    {
+        "excellent" => IsEs
+            ? $"Señal excelente ({snrDb:F1} dB · BER {ber}). Reproducción fluida y lista para grabar DVR."
+            : $"Excellent signal ({snrDb:F1} dB · BER {ber}). Ready for smooth Live TV & DVR recording.",
+        "marginal" => IsEs
+            ? $"Señal al límite ({snrDb:F1} dB). Orienta la antena (~{qcm:F1} cm/varilla) o acércala a una ventana/toma de pared."
+            : $"Marginal signal ({snrDb:F1} dB). Adjust antenna orientation (~{qcm:F1} cm/element) or move closer to a window/wall socket.",
+        "no_rf" => IsEs
+            ? $"Sin señal RF útil en {freqHz / 1_000_000.0:0.#} MHz (DAGC saturado). Revisa antena y frecuencia regional."
+            : $"No usable RF signal at {freqHz / 1_000_000.0:0.#} MHz (DAGC saturated). Check antenna and regional frequency.",
+        "searching" => IsEs
+            ? $"Buscando portadora OFDM en {freqHz / 1_000_000.0:0.#} MHz..."
+            : $"Searching for OFDM carrier at {freqHz / 1_000_000.0:0.#} MHz...",
+        _ => IsEs
+            ? "Conecta tu receptor USB DVB-T/T2 con driver WinUSB (Zadig) y pulsa Conectar."
+            : "Connect your USB DVB-T/T2 tuner with the WinUSB driver (Zadig) and click Connect."
+    };
+}

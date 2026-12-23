@@ -94,9 +94,11 @@ public static class DvbDeviceRegistry
                 }
             }
 
+            bool isExperimental = match.Family != "RTL2832";
             string displayName = isBlogV4
                 ? "RTL-SDR Blog V4 (RTL2832U + R828D)"
                 : (string.IsNullOrWhiteSpace(prod) ? match.Name : $"{match.Name} ({prod})");
+            if (isExperimental) displayName += " [Experimental]";
 
             found.Add(new WinUsbDeviceInfo
             {
@@ -108,7 +110,8 @@ public static class DvbDeviceRegistry
                 SerialNumber = serial,
                 DriverFamily = match.Family,
                 DisplayName = displayName,
-                IsRtlSdrBlogV4 = isBlogV4
+                IsRtlSdrBlogV4 = isBlogV4,
+                IsExperimental = isExperimental
             });
         }
         return found;

@@ -1,0 +1,8 @@
+name = "windvb-telemetry"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+GITHUB_OWNER = "virutas7"
+GITHUB_REPO = "WinDvb-Telemetry"
+GITHUB_BRANCH = "main"

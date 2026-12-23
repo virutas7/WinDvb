@@ -188,14 +188,13 @@ public sealed class R82xxTuner
         WriteReg(0x15, sdm & 0xFF);
 
         byte[] lockData = new byte[3];
-        // Retry with progressively higher VCO current: min-current V4 setting can fail to lock in upper UHF when warm
-        int[] vcoSteps = _isBlogV4 ? [0x00, 0x80, 0x60, 0xA0, 0xC0, 0xE0] : [0x80, 0x60, 0xA0, 0xC0];
-        for (int i = 0; i < vcoSteps.Length; i++)
+        for (int i = 0; i < 3; i++)
         {
-            if (i > 0) WriteRegMask(0x12, _isBlogV4 ? (vcoSteps[i] | 0x06) : vcoSteps[i], _isBlogV4 ? 0xe7 : 0xe0);
             Thread.Sleep(15);
             lockData = ReadRegs(0x00, 3);
             if ((lockData[2] & 0x40) != 0) break;
+            // On Blog V4 keep max VCO current (0x06); on standard R82xx bump VCO current bitfield
+            if (i == 0) WriteRegMask(0x12, _isBlogV4 ? 0x06 : 0x60, _isBlogV4 ? 0xe7 : 0xe0);
         }
 
         HasLock = (lockData[2] & 0x40) != 0;
@@ -211,7 +210,8 @@ public sealed class R82xxTuner
         else if (bwMhz == 7) { ifKhz = 4570; filtCalLo = 63000; hpCor = 0x2a; }
         else { ifKhz = 4570; filtCalLo = 68500; hpCor = 0x0b; }
 
-        Array.Copy(InitRegs, 0, _regs, 0, InitRegs.Length);
+        if (_currentBwMhz == 0)
+            Array.Copy(InitRegs, 0, _regs, 0, InitRegs.Length);
         WriteRegMask(0x0c, 0x00, 0x0f);
         WriteRegMask(0x13, VER_NUM, 0x3f);
         WriteRegMask(0x1d, 0x00, 0x38);
