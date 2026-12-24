@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 260" width="1200" height="260">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090d16"/>
+      <stop offset="55%" stop-color="#0f1726"/>
+      <stop offset="100%" stop-color="#0a1220"/>
+    </linearGradient>
+    <radialGradient id="glowCyan" cx="18%" cy="20%" r="55%">
+      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowGreen" cx="85%" cy="80%" r="50%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="barGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#67e8f9"/>
+      <stop offset="60%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.35"/>
+    </linearGradient>
+    <linearGradient id="barGreen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#059669" stop-opacity="0.4"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#22d3ee" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Card frame -->
+  <rect x="1" y="1" width="1198" height="258" rx="18" fill="url(#bg)" stroke="#24324a" stroke-width="2"/>
+  <rect x="1" y="1" width="1198" height="258" rx="18" fill="url(#grid)"/>
+  <rect x="1" y="1" width="1198" height="258" rx="18" fill="url(#glowCyan)"/>
+  <rect x="1" y="1" width="1198" height="258" rx="18" fill="url(#glowGreen)"/>
+
+  <!-- Left RF Icon Emblem -->
+  <g transform="translate(56, 54)">
+    <rect x="0" y="0" width="150" height="150" rx="28" fill="#0b101b" stroke="#22d3ee" stroke-opacity="0.7" stroke-width="2.5"/>
+    <line x1="18" y1="86" x2="132" y2="86" stroke="#22d3ee" stroke-opacity="0.16" stroke-width="1"/>
+    <line x1="75" y1="22" x2="75" y2="124" stroke="#22d3ee" stroke-opacity="0.16" stroke-width="1"/>
+    <!-- RF arcs -->
+    <path d="M 55 34 A 24 24 0 0 0 55 66" fill="none" stroke="#67e8f9" stroke-width="4" stroke-linecap="round"/>
+    <path d="M 95 34 A 24 24 0 0 1 95 66" fill="none" stroke="#67e8f9" stroke-width="4" stroke-linecap="round"/>
+    <path d="M 42 24 A 38 38 0 0 0 42 76" fill="none" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M 108 24 A 38 38 0 0 1 108 76" fill="none" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="3.2" stroke-linecap="round"/>
+    <circle cx="75" cy="50" r="8" fill="#10b981"/>
+    <!-- Spectrum bars -->
+    <rect x="26" y="108" width="9" height="18" rx="2" fill="url(#barGrad)"/>
+    <rect x="39" y="98" width="9" height="28" rx="2" fill="url(#barGrad)"/>
+    <rect x="52" y="88" width="9" height="38" rx="2" fill="url(#barGrad)"/>
+    <rect x="65" y="94" width="9" height="32" rx="2" fill="url(#barGrad)"/>
+    <rect x="78" y="80" width="9" height="46" rx="2" fill="url(#barGreen)"/>
+    <rect x="91" y="90" width="9" height="36" rx="2" fill="url(#barGrad)"/>
+    <rect x="104" y="96" width="9" height="30" rx="2" fill="url(#barGrad)"/>
+    <rect x="117" y="109" width="9" height="17" rx="2" fill="url(#barGrad)"/>
+  </g>
+
+  <!-- Title & Tagline -->
+  <g transform="translate(238, 72)">
+    <text x="0" y="42" font-family="Segoe UI, system-ui, -apple-system, sans-serif" font-size="54" font-weight="800" fill="#f8fafc" letter-spacing="-1">WinDvb</text>
+    <rect x="216" y="8" width="76" height="28" rx="14" fill="#13293d" stroke="#22d3ee" stroke-width="1.2"/>
+    <text x="254" y="27" text-anchor="middle" font-family="Consolas, monospace" font-size="14" font-weight="700" fill="#67e8f9">v3.3.1</text>
+
+    <text x="0" y="80" font-family="Segoe UI, system-ui, sans-serif" font-size="21" font-weight="500" fill="#cbd5e1">Native Windows DVB-T TV · FM Stereo RDS · DAB/DAB+ Radio Studio</text>
+    <text x="0" y="110" font-family="Consolas, monospace" font-size="13.5" fill="#94a3b8">.NET 8 WPF  ·  Embedded LibVLC  ·  Direct WinUSB  ·  RTL-SDR Blog V4 Verified</text>
+
+    <!-- Status Pills -->
+    <g transform="translate(0, 128)">
+      <rect x="0" y="0" width="142" height="26" rx="6" fill="#0d2822" stroke="#10b981" stroke-opacity="0.6" stroke-width="1"/>
+      <text x="71" y="17" text-anchor="middle" font-family="Consolas, monospace" font-size="12" font-weight="700" fill="#34d399">BIAS-T 0V SAFE</text>
+
+      <rect x="152" y="0" width="138" height="26" rx="6" fill="#13253b" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="221" y="17" text-anchor="middle" font-family="Consolas, monospace" font-size="12" font-weight="700" fill="#67e8f9">ZERO-HTTP RAM</text>
+
+      <rect x="300" y="0" width="152" height="26" rx="6" fill="#2b2110" stroke="#f59e0b" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="376" y="17" text-anchor="middle" font-family="Consolas, monospace" font-size="12" font-weight="700" fill="#fbbf24">VIBECODED FOR FUN</text>
+    </g>
+  </g>
+
+  <!-- Right decorative live OFDM spectrum -->
+  <g transform="translate(960, 56)" opacity="0.85">
+    <rect x="0" y="0" width="190" height="148" rx="12" fill="#080c14" stroke="#1e2b42" stroke-width="1.2"/>
+    <text x="14" y="22" font-family="Consolas, monospace" font-size="10.5" fill="#64748b">RF SPECTRUM · LIVE</text>
+    <circle cx="172" cy="18" r="4" fill="#10b981"/>
+    <g transform="translate(14, 130)">
+      <rect x="0" y="-22" width="8" height="22" rx="2" fill="url(#barGrad)"/>
+      <rect x="12" y="-34" width="8" height="34" rx="2" fill="url(#barGrad)"/>
+      <rect x="24" y="-54" width="8" height="54" rx="2" fill="url(#barGrad)"/>
+      <rect x="36" y="-68" width="8" height="68" rx="2" fill="url(#barGrad)"/>
+      <rect x="48" y="-76" width="8" height="76" rx="2" fill="url(#barGreen)"/>
+      <rect x="60" y="-72" width="8" height="72" rx="2" fill="url(#barGreen)"/>
+      <rect x="72" y="-82" width="8" height="82" rx="2" fill="url(#barGreen)"/>
+      <rect x="84" y="-74" width="8" height="74" rx="2" fill="url(#barGreen)"/>
+      <rect x="96" y="-64" width="8" height="64" rx="2" fill="url(#barGrad)"/>
+      <rect x="108" y="-70" width="8" height="70" rx="2" fill="url(#barGrad)"/>
+      <rect x="120" y="-52" width="8" height="52" rx="2" fill="url(#barGrad)"/>
+      <rect x="132" y="-36" width="8" height="36" rx="2" fill="url(#barGrad)"/>
+      <rect x="144" y="-24" width="8" height="24" rx="2" fill="url(#barGrad)"/>
+      <rect x="156" y="-16" width="8" height="16" rx="2" fill="url(#barGrad)"/>
+    </g>
+  </g>
+</svg>

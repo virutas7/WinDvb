@@ -3,15 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>WinDvb 3.3 — Native Windows DVB-T TV, FM Stereo RDS &amp; DAB/DAB+ Studio</title>
+<title>WinDvb 3.3.1 — Native Windows DVB-T TV, FM Stereo RDS &amp; DAB/DAB+ Studio</title>
 <meta name="description" content="Watch live DVB-T TV, listen to FM Stereo with full IEC 62106 RDS, and scan Band III DAB/DAB+ natively on Windows 10/11 over WinUSB — including RTL-SDR Blog V4.">
 <link rel="icon" type="image/png" href="icon.png">
 <style>
   :root {
-    --bg: #0a0d13;
-    --panel: #121722;
-    --card: #161d2b;
-    --border: #253045;
+    --bg: #080b11;
+    --panel: #101622;
+    --card: #141c2b;
+    --border: #233047;
+    --border-bright: #33486b;
     --cyan: #22d3ee;
     --blue: #0ea5e9;
     --emerald: #10b981;
@@ -20,96 +21,152 @@
     --muted: #94a3b8;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
   body {
     min-height: 100vh;
     color: var(--text);
     font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-    line-height: 1.55;
+    line-height: 1.6;
     background:
-      radial-gradient(900px 420px at 15% -5%, rgba(34, 211, 238, 0.12), transparent 60%),
-      radial-gradient(800px 420px at 88% 0%, rgba(16, 185, 129, 0.09), transparent 58%),
+      radial-gradient(960px 460px at 14% -8%, rgba(34, 211, 238, 0.14), transparent 60%),
+      radial-gradient(860px 460px at 88% 4%, rgba(16, 185, 129, 0.10), transparent 58%),
       var(--bg);
+  }
+  body::before {
+    content: "";
+    position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background-image:
+      linear-gradient(rgba(34, 211, 238, 0.028) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(34, 211, 238, 0.028) 1px, transparent 1px);
+    background-size: 40px 40px;
   }
   a { color: var(--cyan); text-decoration: none; }
   a:hover { text-decoration: underline; }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 22px; }
+  .wrap { max-width: 1140px; margin: 0 auto; padding: 0 22px; position: relative; z-index: 1; }
 
+  /* Sticky Studio Nav */
   nav {
-    margin-top: 18px;
-    padding: 12px 18px;
+    position: sticky; top: 14px; z-index: 40;
+    margin-top: 16px;
+    padding: 11px 18px;
     display: flex; align-items: center; justify-content: space-between;
-    border-radius: 12px;
-    border: 1px solid var(--border);
-    background: rgba(18, 23, 34, 0.92);
+    border-radius: 13px;
+    border: 1px solid rgba(51, 72, 107, 0.65);
+    background: rgba(14, 20, 32, 0.86);
+    backdrop-filter: blur(12px);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
   }
-  .logo { display: flex; align-items: center; gap: 11px; font-weight: 700; font-size: 18px; color: #fff; }
-  .logo img { width: 32px; height: 32px; border-radius: 7px; }
-  .ver-pill { font-size: 11px; font-weight: 700; color: #67e8f9; background: rgba(34,211,238,0.12); border: 1px solid rgba(34,211,238,0.35); padding: 2px 8px; border-radius: 99px; }
-  .nav-right { display: flex; align-items: center; gap: 16px; }
-  .nav-links { display: flex; gap: 16px; font-size: 13.5px; font-weight: 600; }
-  .nav-links a { color: #cbd5e1; }
-  .nav-links a:hover { color: var(--cyan); }
-  .lang-toggle { display: flex; border-radius: 7px; overflow: hidden; border: 1px solid var(--border); background: #0c1018; }
+  .logo { display: flex; align-items: center; gap: 11px; font-weight: 800; font-size: 18px; color: #fff; letter-spacing: -0.02em; }
+  .logo img { width: 32px; height: 32px; border-radius: 8px; }
+  .ver-pill { font-family: Consolas, monospace; font-size: 11px; font-weight: 700; color: #67e8f9; background: rgba(34,211,238,0.12); border: 1px solid rgba(34,211,238,0.38); padding: 2px 8px; border-radius: 99px; }
+  .nav-right { display: flex; align-items: center; gap: 18px; }
+  .nav-links { display: flex; gap: 18px; font-size: 13.5px; font-weight: 600; }
+  .nav-links a { color: #cbd5e1; transition: color .15s; }
+  .nav-links a:hover { color: var(--cyan); text-decoration: none; }
+  .lang-toggle { display: flex; border-radius: 7px; overflow: hidden; border: 1px solid var(--border); background: #0a0e16; }
   .lang-toggle button { border: none; background: transparent; color: var(--muted); padding: 5px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
   .lang-toggle button.active { background: #16324a; color: #67e8f9; }
 
+  /* Hero */
   .hero {
-    margin-top: 28px;
-    padding: 46px 32px 40px;
-    border-radius: 16px;
+    margin-top: 26px;
+    padding: 50px 34px 40px;
+    border-radius: 18px;
     border: 1px solid var(--border);
-    background: linear-gradient(180deg, #141b29 0%, #0f141f 100%);
+    background: linear-gradient(180deg, rgba(22, 31, 48, 0.82) 0%, rgba(12, 17, 27, 0.94) 100%);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
     text-align: center;
   }
+  .kicker-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 18px; }
   .kicker {
-    display: inline-block; font-family: Consolas, monospace; font-size: 12px; font-weight: 700;
-    color: var(--emerald); background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.35);
-    padding: 4px 12px; border-radius: 99px; margin-bottom: 16px;
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: Consolas, monospace; font-size: 11.5px; font-weight: 700;
+    padding: 4px 12px; border-radius: 99px;
   }
-  h1 { font-size: clamp(28px, 4.4vw, 44px); font-weight: 800; letter-spacing: -0.02em; margin-bottom: 14px; }
-  .hero p { max-width: 740px; margin: 0 auto 24px; color: var(--muted); font-size: 16px; }
-  .cta-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-bottom: 24px; }
+  .k-green { color: #34d399; background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.35); }
+  .k-amber { color: #fbbf24; background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.35); }
+  h1 {
+    font-size: clamp(30px, 4.6vw, 48px); font-weight: 800; letter-spacing: -0.025em; line-height: 1.12;
+    margin-bottom: 16px;
+    background: linear-gradient(180deg, #ffffff 20%, #bae6fd 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .hero p { max-width: 740px; margin: 0 auto 26px; color: var(--muted); font-size: 16.5px; }
+  .cta-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-bottom: 28px; }
   .btn {
     display: inline-flex; align-items: center; gap: 8px;
-    padding: 12px 22px; border-radius: 9px; font-weight: 700; font-size: 14px; text-decoration: none;
+    padding: 13px 24px; border-radius: 10px; font-weight: 700; font-size: 14px; text-decoration: none;
+    transition: transform .12s ease, border-color .15s ease, filter .15s ease;
   }
-  .btn-primary { background: linear-gradient(135deg, #22d3ee, #0ea5e9); color: #04121b; }
-  .btn-primary:hover { filter: brightness(1.08); text-decoration: none; }
-  .btn-secondary { background: #1a2233; color: var(--text); border: 1px solid #2e3b52; }
-  .btn-secondary:hover { border-color: var(--cyan); text-decoration: none; }
+  .btn:hover { transform: translateY(-1px); text-decoration: none; }
+  .btn-primary { background: linear-gradient(135deg, #22d3ee, #0284c7); color: #04121b; box-shadow: 0 8px 24px rgba(14, 165, 233, 0.30); }
+  .btn-primary:hover { filter: brightness(1.08); }
+  .btn-secondary { background: #182132; color: var(--text); border: 1px solid var(--border-bright); }
+  .btn-secondary:hover { border-color: var(--cyan); }
 
-  .telemetry-strip {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px;
-    margin-top: 12px; text-align: left;
-  }
-  .metric {
-    background: #0b0f17; border: 1px solid #212c40; border-radius: 9px; padding: 11px 14px;
-  }
-  .metric .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-  .metric .v { font-family: Consolas, monospace; font-size: 15px; font-weight: 700; color: var(--cyan); margin-top: 3px; }
+  .telemetry-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; text-align: left; }
+  .metric { background: #0a0e16; border: 1px solid #1e2a3e; border-radius: 10px; padding: 12px 15px; }
+  .metric .k { font-family: Consolas, monospace; font-size: 10.5px; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em; }
+  .metric .v { font-family: Consolas, monospace; font-size: 14.5px; font-weight: 700; color: var(--cyan); margin-top: 3px; }
   .metric .v.green { color: var(--emerald); }
   .metric .v.amber { color: var(--amber); }
 
-  .section-title { font-size: 22px; font-weight: 700; margin: 38px 0 14px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
-  .card {
-    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px;
+  /* Section headings */
+  .sec-head { display: flex; justify-content: space-between; align-items: baseline; margin: 46px 0 16px; flex-wrap: wrap; gap: 8px; }
+  .sec-head h2 { font-size: 23px; font-weight: 800; letter-spacing: -0.015em; }
+  .sec-head span { font-size: 13px; color: var(--muted); }
+
+  /* Gallery */
+  .gallery { display: grid; grid-template-columns: 1fr; gap: 18px; }
+  .shot-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+    transition: border-color .18s ease, transform .18s ease; cursor: zoom-in;
   }
-  .card h3 { font-size: 15.5px; margin-bottom: 7px; color: #fff; }
+  .shot-card:hover { border-color: var(--cyan); transform: translateY(-2px); }
+  .shot-card img { width: 100%; display: block; border-bottom: 1px solid var(--border); }
+  .shot-cap { padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12.5px; color: var(--muted); flex-wrap: wrap; }
+  .shot-cap strong { color: var(--text); font-size: 13.5px; }
+  @media (min-width: 820px) { .gallery-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; } }
+
+  /* Feature & Quick-start Grids */
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 15px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 13px; padding: 20px; }
+  .card h3 { font-size: 16px; margin-bottom: 7px; color: #fff; }
   .card p { font-size: 13.5px; color: var(--muted); }
-  .tag { display: inline-block; font-size: 10.5px; font-weight: 700; font-family: Consolas, monospace; padding: 2px 7px; border-radius: 5px; margin-bottom: 8px; }
+  .tag { display: inline-block; font-size: 10.5px; font-weight: 700; font-family: Consolas, monospace; padding: 2px 8px; border-radius: 5px; margin-bottom: 10px; }
   .tag-cyan { background: rgba(34,211,238,0.12); color: #67e8f9; border: 1px solid rgba(34,211,238,0.3); }
   .tag-green { background: rgba(16,185,129,0.12); color: #34d399; border: 1px solid rgba(16,185,129,0.3); }
   .tag-amber { background: rgba(245,158,11,0.12); color: #fbbf24; border: 1px solid rgba(245,158,11,0.3); }
 
-  .gallery { display: grid; grid-template-columns: 1fr; gap: 18px; margin-top: 14px; }
-  .shot-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
-  .shot-card img { width: 100%; display: block; border-bottom: 1px solid var(--border); }
-  .shot-cap { padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); }
-  .shot-cap strong { color: var(--text); }
-  @media (min-width: 820px) { .gallery-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } }
+  /* Hardware table */
+  .table-wrap { overflow-x: auto; background: var(--card); border: 1px solid var(--border); border-radius: 13px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { padding: 13px 16px; text-align: left; border-bottom: 1px solid rgba(35,48,71,0.7); }
+  th { font-family: Consolas, monospace; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; color: #94a3b8; background: #0d121d; }
+  tr:last-child td { border-bottom: none; }
+  .st-ok { color: #34d399; font-weight: 700; }
+  .st-exp { color: #fbbf24; font-weight: 600; }
 
-  footer { margin: 44px 0 28px; text-align: center; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--border); padding-top: 20px; }
+  /* Vibecoded Community Banner */
+  .community-box {
+    margin-top: 38px; padding: 24px 26px; border-radius: 14px;
+    border: 1px solid rgba(34, 211, 238, 0.32);
+    background: linear-gradient(135deg, rgba(19, 41, 61, 0.55) 0%, rgba(16, 22, 34, 0.9) 100%);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px;
+  }
+  .community-box h3 { font-size: 18px; margin-bottom: 5px; }
+  .community-box p { font-size: 13.5px; color: #cbd5e1; max-width: 680px; }
+
+  /* Lightbox */
+  .lightbox {
+    position: fixed; inset: 0; z-index: 100; background: rgba(4, 7, 12, 0.92);
+    display: none; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out;
+  }
+  .lightbox.open { display: flex; }
+  .lightbox img { max-width: 96vw; max-height: 92vh; border-radius: 12px; border: 1px solid var(--cyan); box-shadow: 0 24px 70px rgba(0,0,0,0.8); }
+
+  footer { margin: 48px 0 30px; text-align: center; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--border); padding-top: 22px; }
+  @media (max-width: 680px) { .nav-links { display: none; } }
 </style>
 </head>
 <body>
@@ -122,8 +179,10 @@
     </div>
     <div class="nav-right">
       <div class="nav-links">
+        <a href="#screenshots" data-en="Showcase" data-es="Capturas">Showcase</a>
         <a href="#features" data-en="Features" data-es="Funciones">Features</a>
-        <a href="https://github.com/virutas7/WinDvb/releases/latest" data-en="Releases" data-es="Descargas">Releases</a>
+        <a href="#hardware" data-en="Hardware" data-es="Hardware">Hardware</a>
+        <a href="https://github.com/virutas7/WinDvb/blob/main/AGENTS.md">AGENTS.md</a>
         <a href="https://github.com/virutas7/WinDvb">GitHub</a>
       </div>
       <div class="lang-toggle">
@@ -134,28 +193,34 @@
   </nav>
 
   <section class="hero">
-    <div class="kicker" data-en="NEW IN 3.3.1 · RADIO STUDIO: FM STEREO RDS + DAB/DAB+" data-es="NOVEDAD EN 3.3.1 · RADIO STUDIO: FM ESTÉREO RDS + DAB/DAB+">NEW IN 3.3.1 · RADIO STUDIO: FM STEREO RDS + DAB/DAB+</div>
+    <div class="kicker-row">
+      <span class="kicker k-green" data-en="RTL-SDR BLOG V4 HARDWARE-VERIFIED" data-es="VERIFICADO EN RTL-SDR BLOG V4">RTL-SDR BLOG V4 HARDWARE-VERIFIED</span>
+      <span class="kicker k-amber" data-en="VIBECODED FOR FUN · OPEN SOURCE" data-es="VIBECODED POR ENTRETENIMIENTO · OPEN SOURCE">VIBECODED FOR FUN · OPEN SOURCE</span>
+    </div>
     <h1 data-en="Native Windows DVB-T TV &amp; FM/DAB+ Radio Studio" data-es="Estudio Nativo de TDT DVB-T y Radio FM/DAB+ para Windows">Native Windows DVB-T TV &amp; FM/DAB+ Radio Studio</h1>
-    <p data-en="100% native C# (.NET 8 + WPF) + embedded LibVLC + direct Microsoft WinUSB drivers. Watch hardware-demodulated DVB-T TV, decode FM Stereo + full IEC 62106 RDS, and scan Band III DAB/DAB+ (welle.io Mode I) — including hardware-verified RTL-SDR Blog V4 support."
-       data-es="100% nativo en C# (.NET 8 + WPF) + LibVLC integrado + drivers WinUSB directos. Ve TDT DVB-T por hardware, escucha FM Estéreo con decodificador RDS completo y escanea DAB/DAB+ Banda III (arquitectura welle.io) — con soporte verificado para RTL-SDR Blog V4.">
-      100% native C# (.NET 8 + WPF) + embedded LibVLC + direct Microsoft WinUSB drivers. Watch hardware-demodulated DVB-T TV, decode FM Stereo + full IEC 62106 RDS, and scan Band III DAB/DAB+ (welle.io Mode I) — including hardware-verified RTL-SDR Blog V4 support.
+    <p data-en="100% native C# (.NET 8 + WPF) + embedded LibVLC + direct Microsoft WinUSB drivers. Watch hardware-demodulated DVB-T TV, decode FM Stereo + full IEC 62106 RDS, and scan Band III DAB/DAB+ (welle.io Mode I) — zero WebView, zero Java."
+       data-es="100% nativo en C# (.NET 8 + WPF) + LibVLC integrado + drivers WinUSB directos. Ve TDT DVB-T por hardware, escucha FM Estéreo con decodificador RDS completo y escanea DAB/DAB+ Banda III (arquitectura welle.io) — cero WebView, cero Java.">
+      100% native C# (.NET 8 + WPF) + embedded LibVLC + direct Microsoft WinUSB drivers. Watch hardware-demodulated DVB-T TV, decode FM Stereo + full IEC 62106 RDS, and scan Band III DAB/DAB+ (welle.io Mode I) — zero WebView, zero Java.
     </p>
     <div class="cta-row">
       <a class="btn btn-primary" href="https://github.com/virutas7/WinDvb/releases/download/v3.3.1/WinDvb-Setup-3.3.1.exe" data-en="Download Setup v3.3.1 (x64)" data-es="Descargar Instalador v3.3.1 (x64)">Download Setup v3.3.1 (x64)</a>
       <a class="btn btn-secondary" href="https://github.com/virutas7/WinDvb/releases/download/v3.3.1/WinDvb-3.3.1-win-x64.zip" data-en="Portable ZIP (x64)" data-es="ZIP Portable (x64)">Portable ZIP (x64)</a>
-      <a class="btn btn-secondary" href="https://github.com/virutas7/WinDvb" data-en="Source Code" data-es="Código Fuente">Source Code</a>
+      <a class="btn btn-secondary" href="https://github.com/virutas7/WinDvb" data-en="View on GitHub" data-es="Ver en GitHub">View on GitHub</a>
     </div>
     <div class="telemetry-strip">
       <div class="metric"><div class="k">TV ENGINE</div><div class="v">DVB-T · Zero-HTTP RAM</div></div>
-      <div class="metric"><div class="k">FM RADIO</div><div class="v green">WBFM Stereo + Full RDS</div></div>
-      <div class="metric"><div class="k">DIGITAL RADIO</div><div class="v amber">DAB / DAB+ Band III</div></div>
+      <div class="metric"><div class="k">FM RADIO</div><div class="v green">WBFM Stereo + 1-Bit FEC RDS</div></div>
+      <div class="metric"><div class="k">DIGITAL RADIO</div><div class="v amber">DAB / DAB+ Band III (5A–13F)</div></div>
       <div class="metric"><div class="k">HARDWARE SAFETY</div><div class="v green">Blog V4 · Bias-T 0V OFF</div></div>
     </div>
   </section>
 
-  <h2 id="screenshots" class="section-title" data-en="Interface Showcase" data-es="Capturas de la Interfaz">Interface Showcase</h2>
+  <div id="screenshots" class="sec-head">
+    <h2 data-en="Interface Showcase" data-es="Capturas de la Interfaz">Interface Showcase</h2>
+    <span data-en="Click any screenshot to zoom" data-es="Haz clic en cualquier captura para ampliar">Click any screenshot to zoom</span>
+  </div>
   <div class="gallery">
-    <div class="shot-card">
+    <div class="shot-card" onclick="openLightbox('screenshots/live-tv.png')">
       <img src="screenshots/live-tv.png" alt="WinDvb 3.3.1 Live TV and Channel Guide" loading="lazy">
       <div class="shot-cap">
         <strong data-en="Live Digital TV &amp; Channel Guide" data-es="TDT en Directo y Guía de Canales">Live Digital TV &amp; Channel Guide</strong>
@@ -163,14 +228,14 @@
       </div>
     </div>
     <div class="gallery-2">
-      <div class="shot-card">
+      <div class="shot-card" onclick="openLightbox('screenshots/radio-fm.png')">
         <img src="screenshots/radio-fm.png" alt="WinDvb 3.3.1 Radio Studio FM Stereo RDS" loading="lazy">
         <div class="shot-cap">
           <strong data-en="Radio Studio — FM Stereo + RDS" data-es="Radio Studio — FM Estéreo + RDS">Radio Studio — FM Stereo + RDS</strong>
           <span>960 kHz IQ · Smart AGC · IEC 62106 RDS</span>
         </div>
       </div>
-      <div class="shot-card">
+      <div class="shot-card" onclick="openLightbox('screenshots/radio-dab.png')">
         <img src="screenshots/radio-dab.png" alt="WinDvb 3.3.1 Radio Studio DAB/DAB+" loading="lazy">
         <div class="shot-cap">
           <strong data-en="Radio Studio — Band III DAB/DAB+" data-es="Radio Studio — DAB/DAB+ Banda III">Radio Studio — Band III DAB/DAB+</strong>
@@ -180,14 +245,17 @@
     </div>
   </div>
 
-  <h2 id="features" class="section-title" data-en="What's inside WinDvb 3.3.1" data-es="Qué incluye WinDvb 3.3.1">What's inside WinDvb 3.3.1</h2>
+  <div id="features" class="sec-head">
+    <h2 data-en="What's inside WinDvb 3.3.1" data-es="Qué incluye WinDvb 3.3.1">What's inside WinDvb 3.3.1</h2>
+    <span data-en="One native WinUSB app for TV, Radio &amp; RF diagnostics" data-es="Una sola app nativa WinUSB para TV, Radio y diagnóstico RF">One native WinUSB app for TV, Radio &amp; RF diagnostics</span>
+  </div>
   <div class="grid">
     <div class="card">
       <span class="tag tag-green">FM STEREO + RDS</span>
       <h3 data-en="Wideband FM Receiver &amp; IEC 62106 RDS" data-es="Receptor FM Estéreo y RDS Completo">Wideband FM Receiver &amp; IEC 62106 RDS</h3>
-      <p data-en="Exact 960 kHz IQ baseband, 19 kHz stereo pilot PLL, 50/75 µs de-emphasis, Manchester matched-filter RDS decoder (PI, PS, RadioText, PTY, TP/TA, CT, AF), Smart RF AGC, FM band scanner, and persistent saved presets."
-         data-es="Banda base IQ a 960 kHz exactos, PLL piloto estéreo 19 kHz, de-énfasis 50/75 µs, RDS completo (PI, PS, RadioText, PTY, TP/TA, CT, AF), AGC inteligente, escáner FM y emisoras guardadas.">
-        Exact 960 kHz IQ baseband, 19 kHz stereo pilot PLL, 50/75 µs de-emphasis, Manchester matched-filter RDS decoder (PI, PS, RadioText, PTY, TP/TA, CT, AF), Smart RF AGC, FM band scanner, and persistent saved presets.
+      <p data-en="Exact 960 kHz IQ baseband, 2-thread zero-stutter USB/DSP pipeline, 19 kHz stereo pilot PLL, 50/75 µs de-emphasis, Manchester matched-filter RDS with 1-bit FEC (PI, PS, RadioText, PTY, TP/TA, CT, AF), Smart AGC, and persistent presets."
+         data-es="Banda base IQ a 960 kHz exactos, pipeline 2-hilos sin tirones, PLL piloto 19 kHz, de-énfasis 50/75 µs, RDS con FEC de 1 bit (PI, PS, RadioText, PTY, TP/TA, CT, AF), AGC inteligente y emisoras guardadas.">
+        Exact 960 kHz IQ baseband, 2-thread zero-stutter USB/DSP pipeline, 19 kHz stereo pilot PLL, 50/75 µs de-emphasis, Manchester matched-filter RDS with 1-bit FEC (PI, PS, RadioText, PTY, TP/TA, CT, AF), Smart AGC, and persistent presets.
       </p>
     </div>
     <div class="card">
@@ -201,26 +269,71 @@
     <div class="card">
       <span class="tag tag-cyan">LIVE TV + RF LAB</span>
       <h3 data-en="Hardware DVB-T + RTL-SDR Blog V4" data-es="TDT DVB-T por Hardware + Blog V4">Hardware DVB-T + RTL-SDR Blog V4</h3>
-      <p data-en="Hardware-verified RTL-SDR Blog V4 support (28.8 MHz shared XTAL, GPIO5 RF switch, Bias-T strictly 0V OFF), GPU DXVA2/D3D11VA decoding, UHF spectrum sweep, PID inspector, and lossless .TS recording."
-         data-es="Soporte verificado para RTL-SDR Blog V4 (cristal 28.8 MHz, switch GPIO5, Bias-T siempre 0V OFF), decodificación GPU, barrido UHF, inspector PID y grabación .TS sin pérdida.">
-        Hardware-verified RTL-SDR Blog V4 support (28.8 MHz shared XTAL, GPIO5 RF switch, Bias-T strictly 0V OFF), GPU DXVA2/D3D11VA decoding, UHF spectrum sweep, PID inspector, and lossless .TS recording.
+      <p data-en="Hardware-verified RTL-SDR Blog V4 support (28.8 MHz shared XTAL, GPIO5 RF switch, Bias-T strictly 0V OFF), GPU DXVA2/D3D11VA decoding, UHF spectrum sweep, PID inspector, 10-band EQ, and lossless .TS recording."
+         data-es="Soporte verificado para RTL-SDR Blog V4 (cristal 28.8 MHz, switch GPIO5, Bias-T siempre 0V OFF), decodificación GPU, barrido UHF, inspector PID, ecualizador 10 bandas y grabación .TS sin pérdida.">
+        Hardware-verified RTL-SDR Blog V4 support (28.8 MHz shared XTAL, GPIO5 RF switch, Bias-T strictly 0V OFF), GPU DXVA2/D3D11VA decoding, UHF spectrum sweep, PID inspector, 10-band EQ, and lossless .TS recording.
       </p>
     </div>
   </div>
 
+  <div id="hardware" class="sec-head">
+    <h2 data-en="Supported USB Tuners" data-es="Sintonizadores USB Soportados">Supported USB Tuners</h2>
+    <span data-en="RTL2832U hardware demodulator is DVB-T only (not DVB-T2)" data-es="El demodulador hardware del RTL2832U es solo DVB-T (no DVB-T2)">RTL2832U hardware demodulator is DVB-T only (not DVB-T2)</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Device Family</th>
+          <th>Chipsets / Tuners</th>
+          <th>Standards</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>RTL-SDR Blog V4</strong></td><td>RTL2832U + R828D (28.8 MHz TCXO, Bias-T 0V OFF)</td><td>DVB-T · FM RDS · DAB/DAB+</td><td class="st-ok">Hardware-verified</td></tr>
+        <tr><td><strong>RTL2832U / RTL2832P</strong></td><td>R820T, R820T2, R828D, FC0012/13, E4000</td><td>DVB-T · FM RDS · DAB/DAB+</td><td class="st-ok">Supported (WinUSB)</td></tr>
+        <tr><td><strong>Astrometa</strong></td><td>RTL2832P + MN88473 / CXD2837ER</td><td>DVB-T / T2 / C</td><td class="st-exp">Experimental</td></tr>
+        <tr><td><strong>MyGica / Geniatech</strong></td><td>T230, T230C, T230C2, PT362</td><td>DVB-T / T2 / C</td><td class="st-exp">Experimental</td></tr>
+        <tr><td><strong>AF9035 / IT9135 / IT9303</strong></td><td>Afatech / ITE USB DVB-T</td><td>DVB-T</td><td class="st-exp">Experimental</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="community-box">
+    <div>
+      <h3 data-en="Built for Fun · Vibecoded with AI · Come Experiment!" data-es="Hecho por Puro Entretenimiento · Vibecoded con IA · ¡Ven a Experimentar!">Built for Fun · Vibecoded with AI · Come Experiment!</h3>
+      <p data-en="WinDvb is a hobby RF project vibecoded with AI coding agents and verified on real hardware. Fork it, poke at the registers, or point your own coding agent at AGENTS.md to add DAB+ audio, EPG, or support for more dongles."
+         data-es="WinDvb es un proyecto hobby de cacharreo RF vibecoded con agentes de IA y probado en hardware real. Haz fork, toquetea registros o usa tu propio agente con AGENTS.md para añadir audio DAB+, EPG o nuevos pinchos.">
+        WinDvb is a hobby RF project vibecoded with AI coding agents and verified on real hardware. Fork it, poke at the registers, or point your own coding agent at AGENTS.md to add DAB+ audio, EPG, or support for more dongles.
+      </p>
+    </div>
+    <a class="btn btn-secondary" href="https://github.com/virutas7/WinDvb/blob/main/AGENTS.md" data-en="Read AGENTS.md →" data-es="Leer AGENTS.md →">Read AGENTS.md →</a>
+  </div>
+
   <footer>
-    <p style="margin-bottom:8px; color:#cbd5e1;" data-en="Built purely for fun &amp; RF tinkering — vibecoded with AI and tested on real hardware. Fork it, break it, and experiment freely!" data-es="Hecho por puro entretenimiento y cacharreo RF — vibecoded con IA y probado sobre hardware real. ¡Haz fork, trastea, experimenta y rómpelo sin miedo!">
-      Built purely for fun &amp; RF tinkering — vibecoded with AI and tested on real hardware. Fork it, break it, and experiment freely!
-    </p>
-    WinDvb v3.3.1 · Open Source (GPL-3.0) · <a href="https://github.com/virutas7/WinDvb/blob/main/AGENTS.md">AGENTS.md</a> · Built by <a href="https://github.com/virutas7">virutas7</a>
+    WinDvb v3.3.1 · Open Source (GPL-3.0) · <a href="https://github.com/virutas7/WinDvb/blob/main/AGENTS.md">AGENTS.md</a> · <a href="https://github.com/signalwareltd/AndroidDvbDriver/pull/84">Android PR #84</a> · Built for fun by <a href="https://github.com/virutas7">virutas7</a>
   </footer>
 </div>
+
+<div id="lightbox" class="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="Screenshot preview">
+</div>
+
 <script>
 function setLang(l) {
   document.getElementById('btnEn').classList.toggle('active', l === 'en');
   document.getElementById('btnEs').classList.toggle('active', l === 'es');
   document.querySelectorAll('[data-en]').forEach(el => { el.textContent = el.getAttribute('data-' + l); });
 }
+function openLightbox(src) {
+  document.getElementById('lightboxImg').src = src;
+  document.getElementById('lightbox').classList.add('open');
+}
+function closeLightbox() {
+  document.getElementById('lightbox').classList.remove('open');
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLightbox(); });
 </script>
 </body>
 </html>

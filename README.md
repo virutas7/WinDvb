@@ -1,61 +1,71 @@
 <div align="center">
 
-<img src="docs/icon.png" alt="WinDvb Icon" width="96" height="96" />
+<img src="docs/banner.svg" alt="WinDvb — Native Windows DVB-T TV, FM Stereo RDS & DAB/DAB+ Radio Studio" width="100%" />
 
-# WinDvb
-
-**Native Windows DVB-T TV, FM Stereo RDS & DAB/DAB+ Radio Studio**  
-*Direct Microsoft WinUSB drivers · Zero WebView · Zero Java · Hardware-verified RTL-SDR Blog V4 support*
+<br/><br/>
 
 [![Release](https://img.shields.io/github/v/release/virutas7/WinDvb?style=for-the-badge&color=22d3ee&labelColor=0f172a)](https://github.com/virutas7/WinDvb/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/virutas7/WinDvb/total?style=for-the-badge&color=10b981&labelColor=0f172a)](https://github.com/virutas7/WinDvb/releases)
 [![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0ea5e9?style=for-the-badge&labelColor=0f172a)](https://virutas7.github.io/WinDvb/)
 [![License](https://img.shields.io/badge/License-GPL--3.0-f59e0b?style=for-the-badge&labelColor=0f172a)](LICENSE)
 
-[**Download Installer (v3.3.1)**](https://github.com/virutas7/WinDvb/releases/download/v3.3.1/WinDvb-Setup-3.3.1.exe) · [**Portable ZIP**](https://github.com/virutas7/WinDvb/releases/download/v3.3.1/WinDvb-3.3.1-win-x64.zip) · [**Official Website**](https://virutas7.github.io/WinDvb/) · [**Android PR #84**](https://github.com/signalwareltd/AndroidDvbDriver/pull/84)
+[**Download Installer (v3.3.1)**](https://github.com/virutas7/WinDvb/releases/download/v3.3.1/WinDvb-Setup-3.3.1.exe) &nbsp;·&nbsp; [**Portable ZIP**](https://github.com/virutas7/WinDvb/releases/download/v3.3.1/WinDvb-3.3.1-win-x64.zip) &nbsp;·&nbsp; [**Official Website**](https://virutas7.github.io/WinDvb/) &nbsp;·&nbsp; [**AGENTS.md**](AGENTS.md) &nbsp;·&nbsp; [**Android PR #84**](https://github.com/signalwareltd/AndroidDvbDriver/pull/84)
 
 </div>
 
 ---
 
-## Built for Fun (Vibecoded & Open to Experimentation)
-
-> **Full transparency:** WinDvb is a hobby project built **purely for fun, curiosity, and RF tinkering** — **vibecoded** using AI coding agents and tested hands-on against real hardware (an RTL-SDR Blog V4 on a balcony dipole and indoors).
->
-> It's not trying to be commercial enterprise software. You're warmly invited to **download it, break it, fork it, poke at the registers, or throw your own AI agent at it** to add new features or support other dongles! Check out [**`AGENTS.md`**](AGENTS.md) for the full architecture, hardware safety rules (like keeping Bias-T strictly off), build commands, and fun ideas to hack on.
+> [!NOTE]
+> **Built for fun, vibecoded & open to experimentation:** WinDvb is a hobby open-source project created purely for entertainment, curiosity, and RF tinkering — **vibecoded** using AI coding agents and empirically tested on real USB hardware (an RTL-SDR Blog V4). It isn't trying to be corporate software: feel free to **download it, fork it, break it, inspect the registers, or point your own AI coding agent at [`AGENTS.md`](AGENTS.md)** to hack on new features or test other dongles!
 
 ---
 
-## Screenshots
+## Interface Showcase
 
-### Live TV & Channel Guide (DVB-T Hardware Demodulator)
-![WinDvb 3.3.1 Live TV and Channel Guide](docs/screenshots/live-tv.png)
+<p align="center">
+  <img src="docs/screenshots/live-tv.png" alt="WinDvb 3.3.1 Live Digital TV & Channel Guide" width="100%" />
+  <br/>
+  <sub><b>Live Digital TV &amp; Channel Guide</b> — Native DVB-T hardware demodulator, zero-HTTP RAM MPEG-TS pipe to LibVLC, DXVA2/D3D11VA GPU decoding</sub>
+</p>
 
-### Radio Studio — WBFM Stereo + IEC 62106 RDS
-![WinDvb 3.3.1 Radio Studio FM Stereo RDS](docs/screenshots/radio-fm.png)
-
-### Radio Studio — Band III DAB / DAB+ (Mode I OFDM · `welle.io` Architecture)
-![WinDvb 3.3.1 Radio Studio DAB/DAB+](docs/screenshots/radio-dab.png)
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/radio-fm.png" alt="WinDvb 3.3.1 Radio Studio FM Stereo RDS" width="100%" />
+      <br/>
+      <sub><b>Radio Studio — WBFM Stereo + IEC 62106 RDS</b><br/>960 kHz IQ · 19 kHz Pilot PLL · 1-bit FEC RDS · Smart AGC</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/radio-dab.png" alt="WinDvb 3.3.1 Radio Studio DAB/DAB+" width="100%" />
+      <br/>
+      <sub><b>Radio Studio — Band III DAB / DAB+</b><br/>5A–13F · Mode I OFDM 2048-FFT · Viterbi FIC (<code>welle.io</code>)</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
-## Why WinDvb?
+## Architecture at a Glance
 
-Most RTL-SDR owners — especially **RTL-SDR Blog V4** users — are told their dongle cannot receive native DVB-T television because standard Windows BDA drivers don't support the V4's custom R828D wiring (`28.8 MHz` shared TCXO, `GPIO5` RF switch, notch filter, and Bias-T safety).
-
-**WinDvb** talks directly to your USB tuner over **Microsoft WinUSB** in pure **C# (.NET 8 + WPF)** and switches seamlessly between **hardware DVB-T demodulation** and **SDR IQ baseband** for **FM Stereo RDS** and **DAB/DAB+** — all inside one lightweight native desktop app with **embedded LibVLC 3.0.24** (zero local HTTP server by default, zero WebView2, zero Java).
+```mermaid
+flowchart LR
+    USB["USB Tuner\n(RTL-SDR Blog V4 / RTL2832U)"] -->|"Microsoft WinUSB\n(Bias-T 0V OFF)"| DRV["Rtl2832Device + R82xxTuner"]
+    DRV -->|"Hardware DVB-T\n188-byte MPEG-TS"| VLC["LiveTsPipeStream\n(Zero-HTTP RAM) -> LibVLC"]
+    DRV -->|"SDR IQ 960 kHz\n2-Thread Channel"| FM["FmDemodulator + RdsDecoder\n-> WinMM 48 kHz Stereo"]
+    DRV -->|"SDR IQ 2.048 MS/s\nMode I OFDM"| DAB["DabOfdmEngine + DabFicDecoder\n(welle.io Architecture)"]
+```
 
 ---
 
 ## Key Features (`v3.3.1`)
 
-| Module | Capabilities |
+| Module | Highlights |
 | :--- | :--- |
-| **Live Digital TV (DVB-T)** | Hardware RTL2832U demodulator, zero-HTTP RAM MPEG-TS streaming to embedded LibVLC, DXVA2/D3D11VA GPU hardware decoding ON by default, multi-audio & subtitle tracks, lossless `.TS` DVR recording, Channel Guide & favorites. |
-| **FM Radio + Full RDS** | Exact `960 kHz` IQ baseband (zero drift on `28.8 MHz` XTAL), 2-thread zero-stutter USB/DSP pipeline, 19 kHz stereo pilot PLL, 50/75 µs de-emphasis, linear-phase 57 kHz Manchester matched-filter **IEC 62106 RDS** with 1-bit FEC (**PI, PS, RadioText, PTY, TP/TA, CT, AF**), Smart RF AGC + manual gain (`0.0–49.6 dB`), auto-scanner (`87.5–108.0 MHz`), and persistent presets. |
-| **DAB / DAB+ (Band III)** | Modeled on `AlbrechtL/welle.io`: complete 38-channel Band III plan (`5A–13F`, `174.928–239.200 MHz`), `2.048 MS/s` Mode I OFDM (`2048`-FFT, NULL-symbol sync & SNR, cyclic-prefix frequency offset), 64-state Rate-1/4 Viterbi FIC decoder, CRC-16-CCITT, FIG `0/1`/`0/2`/`1/0`/`1/1` ensemble/service parser, and 1-click engine self-test. |
-| **Signal & RF Lab** | Live SNR oscilloscope, PLL/Signal/Carrier/Viterbi/Sync LEDs, half-wave dipole length calculator, UHF Spectrum Sweep (Ch 21–60), live MPEG-TS PID Inspector, 10-band LibVLC Audio Equalizer, and live picture/lip-sync tweaks. |
-| **Hardware Safety** | **Bias-T (`GPIO0`) is strictly locked to 0V OFF** in code with a hardware safety interlock so passive antennas and dongles are never at risk. |
+| **Live Digital TV (DVB-T)** | Hardware RTL2832U demodulator, zero-HTTP RAM MPEG-TS streaming into embedded **LibVLC 3.0.24**, DXVA2/D3D11VA GPU decoding ON by default, multi-audio & subtitles, lossless `.TS` DVR recording, Channel Guide & favorites. |
+| **FM Radio + Full RDS** | Exact `960 kHz` IQ baseband (`28.8 MHz / 30` → 0 Hz drift), decoupled 2-thread zero-stutter USB/DSP pipeline, 19 kHz stereo pilot PLL, 50/75 µs de-emphasis, linear-phase 57 kHz Manchester matched-filter **IEC 62106 RDS** with 1-bit CRC-10 FEC (**PI, PS, RadioText, PTY, TP/TA, CT, AF**), Smart RF AGC + manual gain (`0.0–49.6 dB`), auto-scanner (`87.5–108.0 MHz`), and persistent presets. |
+| **DAB / DAB+ (Band III)** | Modeled on `AlbrechtL/welle.io`: complete 38-channel Band III table (`5A–13F`, `174.928–239.200 MHz`), `2.048 MS/s` Mode I OFDM (`2048`-FFT, NULL-symbol sync & SNR, cyclic-prefix frequency offset), 64-state Rate-1/4 Viterbi FIC decoder, CRC-16-CCITT, FIG `0/1`/`0/2`/`1/0`/`1/1` ensemble/service parser, and 1-click self-test. |
+| **Signal & RF Lab** | Live SNR oscilloscope, PLL/Signal/Carrier/Viterbi/Sync LEDs, half-wave dipole calculator, UHF Spectrum Sweep (Ch 21–60), live MPEG-TS PID Inspector, 10-band LibVLC Audio Equalizer, and live picture/lip-sync tweaks. |
+| **Hardware Safety** | **Bias-T (`GPIO0`) is locked to 0V OFF** with a hard code interlock so passive antennas and dongles are always safe. |
 
 ---
 
@@ -69,25 +79,50 @@ Most RTL-SDR owners — especially **RTL-SDR Blog V4** users — are told their 
 | **MyGica / Geniatech** | T230, T230C, T230C2, PT362 (Si2168 + Si2157) | DVB-T / T2 / C | Experimental |
 | **AF9035 / IT9135 / IT9303** | Afatech / ITE USB DVB-T | DVB-T | Experimental |
 
-> **Hardware Note:** The Realtek RTL2832U's built-in hardware demodulator supports **DVB-T only** (not DVB-T2). FM Radio and DAB/DAB+ run in native SDR IQ mode over the exact same WinUSB driver.
+> [!IMPORTANT]
+> The Realtek RTL2832U's built-in hardware demodulator supports **DVB-T only** (not DVB-T2). FM Radio and DAB/DAB+ run in native SDR IQ mode over the exact same WinUSB driver — no driver swapping required.
 
 ---
 
-## Quick Start (3 Steps)
+## Quick Start
 
 1. **Install WinDvb:** Download and run [**`WinDvb-Setup-3.3.1.exe`**](https://github.com/virutas7/WinDvb/releases/download/v3.3.1/WinDvb-Setup-3.3.1.exe) (or extract the portable [**`WinDvb-3.3.1-win-x64.zip`**](https://github.com/virutas7/WinDvb/releases/download/v3.3.1/WinDvb-3.3.1-win-x64.zip)).
 2. **Bind WinUSB once per dongle:** Use the installer's built-in **WinUSB Assistant** (or [Zadig](https://zadig.akeo.ie/) → `Options` → `List All Devices` → select `Bulk-In, Interface (Interface 0)` → **WinUSB** → **Replace Driver**).
-3. **Connect & Scan:** Click **Connect**, scan your region for **DVB-T TV**, or open **Radio → Auto-Scan FM / DAB+**!
+3. **Connect & Explore:** Click **Connect**, scan your region for **DVB-T TV**, or open **Radio → Auto-Scan FM / DAB+**.
+
+<details>
+<summary><b>Under the Hood: Why the RTL-SDR Blog V4 Works Here</b></summary>
+
+Standard Windows BDA and legacy DVB-T drivers fail on the RTL-SDR Blog V4 because its R828D tuner is wired differently from stock 16 MHz R828D dongles. WinDvb handles the V4 directly over WinUSB by:
+- Reading the 24C02 EEPROM *after* power-up (avoiding cold-boot misidentification) and running the R828D on its shared `28.8 MHz` TCXO (`XTAL_HIGH_CAP_0P`) without generic `xtalCheck()`.
+- Driving `GPIO5` HIGH for VHF/UHF routing (bypassing the HF upconverter) while keeping `GPIO0` (Bias-T) strictly `0V OFF`.
+- Selecting `airCable1In` (`0x60` `< 250 MHz`, `0x00` `>= 250 MHz`), keeping the notch filter (`reg 0x17`) OFF inside FM and DAB bands, and configuring R828D VGA/IFAGC cleanly.
+
+</details>
+
+<details>
+<summary><b>Keyboard Shortcuts</b></summary>
+
+- `Space` — Play / Stop live TV
+- `M` — Mute / Unmute
+- `F` / `Esc` — Toggle / Exit Fullscreen
+- `R` — Start / Stop lossless `.TS` Recording
+- `S` — Take PNG Snapshot
+- `PgUp` / `PgDn` — Zap Previous / Next Channel
+- `Ctrl+1..6` — Switch tabs
+
+</details>
 
 ---
 
 ## Privacy & Anonymous Diagnostics
 
-WinDvb collects anonymous technical diagnostics (install/startup timings, RF SNR/lock metrics, FM/DAB scan diagnostics, and scrubbed crash traces) to help fix driver and reception issues across regions. It **never** collects IP addresses, usernames, hostnames, screenshots, or media content, and can be disabled anytime in **Settings → Advanced Diagnostics**.
+WinDvb queues anonymous technical diagnostics (install/startup timings, RF SNR/lock metrics, FM/DAB scan diagnostics, and scrubbed crash traces) to help spot driver and reception issues across regions. It **never** collects IP addresses, usernames, hostnames, screenshots, or media streams, and can be disabled anytime in **Settings → Advanced Diagnostics**.
 
 ---
 
-## License
+## Contributing & License
 
-Licensed under the **GNU General Public License v3.0 (GPL-3.0)**.  
-Built with ❤️ by [**virutas7**](https://github.com/virutas7).
+Want to add DAB+ MSC audio playback, test another USB tuner, or experiment with new DSP ideas? Read [**`AGENTS.md`**](AGENTS.md) and open a PR or issue!
+
+Licensed under the **GNU General Public License v3.0 (GPL-3.0)** · Built for fun by [**virutas7**](https://github.com/virutas7).
