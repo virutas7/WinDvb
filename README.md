@@ -18,6 +18,14 @@
 
 ---
 
+## Built for Fun (Vibecoded & Open to Experimentation)
+
+> **Full transparency:** WinDvb is a hobby project built **purely for fun, curiosity, and RF tinkering** — **vibecoded** using AI coding agents and tested hands-on against real hardware (an RTL-SDR Blog V4 on a balcony dipole and indoors).
+>
+> It's not trying to be commercial enterprise software. You're warmly invited to **download it, break it, fork it, poke at the registers, or throw your own AI agent at it** to add new features or support other dongles! Check out [**`AGENTS.md`**](AGENTS.md) for the full architecture, hardware safety rules (like keeping Bias-T strictly off), build commands, and fun ideas to hack on.
+
+---
+
 ## Screenshots
 
 ### Live TV & Channel Guide (DVB-T Hardware Demodulator)
