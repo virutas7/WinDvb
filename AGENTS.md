@@ -52,7 +52,9 @@ WinDvb/
 │   ├── WinDvb.Core/                 # Hardware drivers, DSP, TS engine, services (net8.0-windows)
 │   │   ├── Usb/
 │   │   │   ├── WinUsbDevice.cs      # Direct winusb.dll / setupapi.dll P/Invoke
-│   │   │   └── LibUsbKDevice.cs     # Direct libusbK.dll P/Invoke (Isoch + Bulk for TM6010)
+│   │   │   ├── LibUsbKDevice.cs     # Direct libusbK.dll P/Invoke (Isoch + Bulk for TM6010)
+│   │   │   └── UsbDriverInstaller.cs # Built-in 1-click WinUSB & libusbK INF/CAT/Sign installer
+│   │   ├── DriverPayload/           # Signed libusbK.sys + libusbK.dll (148 KB embedded)
 │   │   ├── Drivers/
 │   │   │   ├── DvbDeviceRegistry.cs # Fast VID/PID pre-filtered WinUSB + libusbK discovery
 │   │   │   ├── DvbTypes.cs          # IDvbDevice, DvbTelemetry, DeliverySystem
@@ -64,7 +66,8 @@ WinDvb/
 │   │   │   ├── Af9035/              # Beta AF9035 / IT9135 (AF9033 + IT913x, checksum self-test)
 │   │   │   └── Tm6010/              # Full Hauppauge HVR-900H (TM6010 + XC3028L + ZL10353)
 │   │   ├── Analog/
-│   │   │   └── AnalogEngine.cs      # TM6010 HW color TV + RTL2832 AM envelope beta
+│   │   │   ├── AnalogEngine.cs      # TM6010 HW color TV + RTL2832 HSync-locked envelope beta
+│   │   │   └── DirectShowAnalogHelper.cs # Pure COM ICreateDevEnum for EasyCAP/EM28xx/CX231xx
 │   │   ├── Radio/
 │   │   │   ├── RadioModels.cs       # SavedFmStation, SavedDabService, RadioStore, snapshots
 │   │   │   ├── WinMmAudioOut.cs     # Native winmm.dll 48 kHz 16-bit stereo PCM (16-buffer ring)
@@ -85,8 +88,9 @@ WinDvb/
 │   ├── WinDvb.App/                  # Native WPF UI (net8.0-windows, LibVLCSharp.WPF)
 │   │   ├── Themes/DarkStudioTheme.xaml  # Modern RF Studio theme + custom dark ComboBox template
 │   │   ├── MainWindow.xaml(.cs)     # Live TV, Scan, DVR, Signal, RF Lab, Settings
-│   │   ├── MainWindow.Analog.cs     # Analog TV Studio (WriteableBitmap Bgra32 + HW controls)
-│   │   ├── MainWindow.Radio.cs      # Radio Studio (FM RDS + DAB/DAB+ + ISDB-T 1-Seg)
+│   │   ├── MainWindow.Analog.cs     # Analog TV Studio (WriteableBitmap + DirectShow/UVC dshow://)
+│   │   ├── MainWindow.Radio.cs      # Radio Studio (FM RDS + HVR-900H HW FM + DAB+ + ISDB-T 1-Seg)
+│   │   ├── DriverInstallWindow.xaml # Built-in 1-click UAC USB Driver Installer (zero Zadig)
 │   │   ├── OnboardingWindow.xaml    # Animated 4-step first-run setup guide
 │   │   └── Localization/Strings.cs  # Runtime EN/ES localization
 │   └── WinDvb.Installer/            # Elevated single-file WPF installer + WinUSB/Zadig assistant

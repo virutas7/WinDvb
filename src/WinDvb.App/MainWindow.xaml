@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
         xmlns:loc="clr-namespace:WinDvb.App.Localization"
-        Title="WinDvb 4.0.0"
+        Title="WinDvb 4.1.0"
         Icon="windvb.ico"
         Width="1400" Height="860"
         MinWidth="1080" MinHeight="700"
@@ -38,7 +38,7 @@
                     <Image Source="windvb.ico" Width="28" Height="28" Margin="0,0,9,0"/>
                     <TextBlock Text="WinDvb" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"/>
                     <Border Background="#1822D3EE" BorderBrush="#5522D3EE" BorderThickness="1" CornerRadius="8" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="4.0" FontSize="10.5" FontWeight="Bold" Foreground="#67E8F9"/>
+                        <TextBlock Text="4.1" FontSize="10.5" FontWeight="Bold" Foreground="#67E8F9"/>
                     </Border>
                 </StackPanel>
 
@@ -762,7 +762,7 @@
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <Button Style="{StaticResource PrimaryButton}" Content="{Binding CheckNow}" Margin="0,0,10,0" Click="OnCheckUpdatesNow"/>
                                 <Button x:Name="BtnInstallUpdate" Style="{StaticResource DarkButton}" Content="{Binding InstallUpdate}" Visibility="Collapsed" Margin="0,0,12,0" Click="OnInstallUpdate"/>
-                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v3.2.0" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
+                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v4.1.0" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -815,12 +815,12 @@
                         <StackPanel>
                             <TextBlock Text="Open-Source Credits &amp; Attributions (GPL-3.0)" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
                             <TextBlock FontSize="12" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" LineHeight="19">
-                                WinDvb v4.0.0 is built for learning &amp; RF experimentation with inspiration and ports from:&#x0a;
+                                WinDvb v4.1.0 is built for learning &amp; RF experimentation with inspiration and ports from:&#x0a;
                                 • signalwareltd/AndroidDvbDriver (RTL2832U, CXUSB Si2168/Si2157, AF9035/IT9135)&#x0a;
                                 • osmocom/rtl-sdr &amp; rtlsdrblog/rtl-sdr-blog (Blog V4 28.8 MHz R828D tuning)&#x0a;
                                 • AlbrechtL/welle.io (DAB / DAB+ Mode I OFDM &amp; FIC architecture)&#x0a;
-                                • LinuxTV v4l-dvb (tm6000, xc2028, zl10353, si2168, af9035 references)&#x0a;
-                                • VideoLAN LibVLCSharp · libusbK · Zadig (libwdi) · AlexandreRouma/SDRPlusPlus UI inspiration
+                                • LinuxTV v4l-dvb (tm6000, em28xx, cx231xx, xc2028, zl10353, si2168, af9035)&#x0a;
+                                • VideoLAN LibVLCSharp · libusbK · libwdi INF/CAT design · SDRPlusPlus UI inspiration
                             </TextBlock>
                         </StackPanel>
                     </Border>
@@ -1234,8 +1234,8 @@
                         Background="#28F59E0B" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="10"
                         Padding="14,9" Margin="0,0,0,12">
                     <DockPanel>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource DarkButton}" Content="Open Zadig" Padding="10,4" Margin="12,0,0,0" Click="OnOpenZadig"/>
-                        <TextBlock x:Name="TxtAnalogBanner" Text="TM6010 requires libusbK driver in Zadig." Foreground="#FCD34D" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="⚡ Auto-Install Driver" Padding="12,5" Margin="12,0,0,0" Click="OnOpenZadig"/>
+                        <TextBlock x:Name="TxtAnalogBanner" Text="TM6010 requires libusbK — click Auto-Install Driver (no Zadig needed)." Foreground="#FCD34D" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
                     </DockPanel>
                 </Border>
 
@@ -1285,8 +1285,9 @@
 
                     <Border Background="#05080F" BorderBrush="#233454" BorderThickness="1" CornerRadius="12" ClipToBounds="True">
                         <Grid>
+                            <vlc:VideoView x:Name="VlcAnalogView" Visibility="Collapsed"/>
                             <Image x:Name="ImgAnalogVideo" Stretch="Uniform" RenderOptions.BitmapScalingMode="LowQuality"/>
-                            <TextBlock x:Name="TxtAnalogStandby" Text="Analog TV ready (Hauppauge HVR-900H / TM6010 hardware color · RTL2832U envelope beta).&#x0a;Press Start to begin capture."
+                            <TextBlock x:Name="TxtAnalogStandby" Text="Analog TV ready (Hauppauge HVR-900H / TM6010 · DirectShow/UVC Capture · RTL2832U beta).&#x0a;Press Start to begin capture."
                                        Foreground="{StaticResource TextMuted}" FontSize="13.5" TextAlignment="Center"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Grid>
@@ -1297,6 +1298,42 @@
                 <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource GlassCard}" Padding="14">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel>
+                            <!-- Capture Mode Switcher -->
+                            <Border Background="#0B1322" BorderBrush="#263859" BorderThickness="1" CornerRadius="8" Padding="3" Margin="0,0,0,12">
+                                <UniformGrid Columns="2">
+                                    <RadioButton x:Name="RbAnalogRf" Style="{StaticResource PillRadio}" Content="RF Tuner" GroupName="AnalogMode" IsChecked="True" Checked="OnAnalogSourceModeChanged" HorizontalContentAlignment="Center"/>
+                                    <RadioButton x:Name="RbAnalogDshow" Style="{StaticResource PillRadio}" Content="DirectShow / UVC" GroupName="AnalogMode" Checked="OnAnalogSourceModeChanged" HorizontalContentAlignment="Center"/>
+                                </UniformGrid>
+                            </Border>
+
+                            <!-- DirectShow / UVC Panel (EasyCAP, EM28xx, CX231xx, USB-Live2, VHS-to-USB) -->
+                            <StackPanel x:Name="PanelAnalogDshow" Visibility="Collapsed" Margin="0,0,0,12">
+                                <TextBlock Text="Universal Capture (No driver swap needed)" FontSize="11.5" FontWeight="SemiBold" Foreground="#67E8F9" Margin="0,0,0,6"/>
+                                <TextBlock Text="EasyCAP · MacroSilicon MS210x · Hauppauge USB-Live2 · EM28xx · CX231xx · VHS/AV-to-USB" FontSize="10.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                                <DockPanel Margin="0,0,0,4">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource DarkButton}" Content="↻" Padding="8,2" FontSize="11" Click="OnRefreshDshowClick"/>
+                                    <TextBlock Text="Video Device" FontSize="11.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <ComboBox x:Name="CmbDshowVideo" Margin="0,0,0,10"/>
+
+                                <TextBlock Text="Audio Device" FontSize="11.5" Foreground="{StaticResource TextMuted}" Margin="0,0,0,4"/>
+                                <ComboBox x:Name="CmbDshowAudio" Margin="0,0,0,12"/>
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Style="{StaticResource PrimaryButton}" Content="▶ Start Capture" Click="OnDshowStartClick"/>
+                                    <Button Grid.Column="2" Style="{StaticResource DangerButton}" Content="■ Stop" Padding="14,6" Click="OnDshowStopClick"/>
+                                </Grid>
+                                <Button Style="{StaticResource DarkButton}" Content="📷 Local PNG Snapshot" Padding="10,6" Click="OnAnalogSnapshotClick" Margin="0,0,0,8"/>
+                            </StackPanel>
+
+                            <!-- RF Tuner Panel (TM6010 HW Color / RTL2832 Envelope Beta) -->
+                            <StackPanel x:Name="PanelAnalogRf">
                             <TextBlock Text="Frequency (MHz)" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,0,0,4"/>
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
@@ -1392,6 +1429,7 @@
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
+                            </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
                 </Border>

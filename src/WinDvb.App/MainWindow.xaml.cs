@@ -907,6 +907,7 @@ public partial class MainWindow : Window
         ViewLab.Visibility = tag == "lab" ? Visibility.Visible : Visibility.Collapsed;
         ViewSettings.Visibility = tag == "settings" ? Visibility.Visible : Visibility.Collapsed;
 
+        if (tag == "live" || tag == "radio" || tag == "scan") StopDirectShowCapture();
         if (tag == "radio") InitRadioTabUi();
         if (tag == "analog") InitAnalogTabUi();
         if (tag == "dvr") ReloadRecordings();
@@ -1277,7 +1278,11 @@ public partial class MainWindow : Window
 
     private void OnOpenZadig(object sender, RoutedEventArgs e)
     {
-        try { Process.Start(new ProcessStartInfo("https://zadig.akeo.ie/") { UseShellExecute = true }); } catch { }
+        var win = new DriverInstallWindow { Owner = this };
+        win.ShowDialog();
+        RefreshDevices();
+        if (ViewAnalog.Visibility == Visibility.Visible)
+            UpdateAnalogDriverBanner();
     }
 
     private void OnCopyStreamUrl(object sender, RoutedEventArgs e)
@@ -1456,6 +1461,7 @@ public partial class MainWindow : Window
         FlushSettingsSave();
         _sweepCts?.Cancel();
         _uiTimer.Stop();
+        CleanupAnalogTab();
         ReleaseActivePlaybackResources();
         try { _updater.Dispose(); } catch { }
         try { _activeEq?.Dispose(); } catch { }

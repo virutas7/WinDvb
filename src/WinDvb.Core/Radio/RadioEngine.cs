@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Threading.Channels;
 using WinDvb.Core.Drivers;
 using WinDvb.Core.Drivers.Rtl28xx;
+using WinDvb.Core.Drivers.Tm6010;
 using WinDvb.Core.Services;
 using WinDvb.Core.Usb;
 
@@ -24,6 +25,12 @@ public sealed class RadioEngine : IDisposable
     private WinMmAudioOut? _audio;
 
     private Rtl2832Device? _rtl;
+    private HauppaugeTm6010Device? _tmDev;
+    private Tm6010IsochDemuxer? _tmDemux;
+    private Thread? _tmFmThread;
+    private volatile bool _tmFmRunning;
+    private double _tmAudioRmsDbfs = -90;
+    private double _tmSnrDb;
     private Thread? _usbReaderThread;
     private Thread? _dspWorkerThread;
     private CancellationTokenSource? _workerCts;
@@ -231,12 +238,116 @@ public sealed class RadioEngine : IDisposable
         StartWorkerLoop();
     }
 
+    public void StartTm6010Fm(HauppaugeTm6010Device dev, long freqHz)
+    {
+        StopScan();
+        StopWorkerOnly();
+
+        var tm = dev.Controller ?? throw new InvalidOperationException("TM6010 controller not initialized.");
+        var tuner = dev.Tuner ?? throw new InvalidOperationException("XC3028L tuner not initialized.");
+        var usb = dev.Usb ?? throw new InvalidOperationException("libusbK handle not open.");
+        if (usb.IsocInEndpoint == null)
+            throw new IOException("No Isochronous IN endpoint exposed by TM6010.");
+
+        lock (_lock)
+        {
+            _tmDev = dev;
+            _freqHz = Math.Clamp(freqHz, 65_000_000L, 108_000_000L);
+            _tmAudioRmsDbfs = -90;
+            _tmSnrDb = 0;
+
+            tm.InitAnalogMode(AnalogVideoStandard.PAL_BG, AnalogInputSource.TV_Tuner, radioMode: true, amux: AudioMuxSource.SIF1);
+            tuner.TuneFmRadio((uint)_freqHz);
+
+            _audio ??= new WinMmAudioOut(48_000, 2, 32768);
+            _tmDemux = new Tm6010IsochDemuxer(tm.VideoWidth, tm.VideoHeight);
+            _tmDemux.AudioReady += OnTm6010FmAudioReady;
+
+            _mode = RadioBandMode.Fm;
+            _tmFmRunning = true;
+            _reportedCurrentTuneTelemetry = false;
+            _radioTuneUtc = DateTime.UtcNow;
+        }
+
+        _tmFmThread = new Thread(() =>
+        {
+            var statusSw = Stopwatch.StartNew();
+            var isocThread = new Thread(() =>
+            {
+                usb.RunIsochLoop(usb.IsocInEndpoint, () => _tmFmRunning,
+                    (buf, off, len) => _tmDemux?.ProcessPacket(buf, off, len), null);
+            }) { IsBackground = true, Name = "WinDvb-TM6010-FM-Isoch", Priority = ThreadPriority.Highest };
+            isocThread.Start();
+
+            while (_tmFmRunning)
+            {
+                Thread.Sleep(250);
+                if (!_tmFmRunning) break;
+                if (statusSw.ElapsedMilliseconds >= 1000)
+                {
+                    statusSw.Restart();
+                    try
+                    {
+                        var ts = tuner.ReadStatus();
+                        _tmSnrDb = Math.Round(ts.Snr * 4.0, 1);
+                        if (!_reportedCurrentTuneTelemetry && (DateTime.UtcNow - _radioTuneUtc).TotalSeconds >= 5.0)
+                        {
+                            _reportedCurrentTuneTelemetry = true;
+                            Telemetry?.RecordFmRds(_freqHz, _tmSnrDb, -20.0, 0.0, 0.0, false, false,
+                                "", "TM6010 HW FM", "", "", 0, 0, null, "TM6010", _tmAudioRmsDbfs);
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            usb.AbortPipe(usb.IsocInEndpoint.PipeId);
+            isocThread.Join(800);
+        }) { IsBackground = true, Name = "WinDvb-TM6010-FM" };
+        _tmFmThread.Start();
+    }
+
+    private void OnTm6010FmAudioReady(byte[] pcm16, int len)
+    {
+        if (!_tmFmRunning) return;
+        _audio?.WritePcm16(pcm16.AsSpan(0, len));
+
+        int samples = len / 2;
+        if (samples <= 0) return;
+        double sumSq = 0;
+        for (int i = 0; i + 1 < len; i += 2)
+        {
+            short s = (short)(pcm16[i] | (pcm16[i + 1] << 8));
+            double norm = s / 32768.0;
+            sumSq += norm * norm;
+        }
+        double rms = Math.Sqrt(sumSq / samples);
+        _tmAudioRmsDbfs = Math.Round(20.0 * Math.Log10(Math.Max(1e-5, rms)), 1);
+
+        // Animate Radio Studio spectrum visualizer with real audio envelope energy
+        for (int b = 0; b < 64; b++)
+        {
+            int idx = (b * 2) % Math.Max(2, len - 2);
+            short sample = (short)(pcm16[idx] | (pcm16[idx + 1] << 8));
+            float mag = Math.Clamp(MathF.Abs(sample) / 327.68f, 4f, 100f);
+            _fmSpectrum[b] = _fmSpectrum[b] * 0.7f + mag * 0.3f;
+        }
+    }
+
     public void TuneFm(long freqHz)
     {
         lock (_lock)
         {
-            if (_rtl == null || _mode != RadioBandMode.Fm) return;
+            if (_mode != RadioBandMode.Fm) return;
             _freqHz = Math.Clamp(freqHz, 64_000_000L, 108_000_000L);
+            if (_tmDev != null && _tmFmRunning)
+            {
+                _tmDev.Tuner?.TuneFmRadio((uint)_freqHz);
+                _reportedCurrentTuneTelemetry = false;
+                _radioTuneUtc = DateTime.UtcNow;
+                return;
+            }
+            if (_rtl == null) return;
             _fm.Reset();
             _rtl.TuneSdr(_freqHz, 350_000, true, R82xxTuner.GainStepsTenthsDb[_gainStepIdx]);
             _rtl.FlushSdrBuffer();
@@ -405,6 +516,14 @@ public sealed class RadioEngine : IDisposable
 
     private void StopWorkerOnly()
     {
+        _tmFmRunning = false;
+        if (_tmDev?.Usb?.IsocInEndpoint != null)
+            try { _tmDev.Usb.AbortPipe(_tmDev.Usb.IsocInEndpoint.PipeId); } catch { }
+        _tmFmThread?.Join(900);
+        _tmFmThread = null;
+        _tmDemux = null;
+        _tmDev = null;
+
         _workerCts?.Cancel();
         _iqChannel?.Writer.TryComplete();
         _usbReaderThread?.Join(900);
@@ -871,15 +990,17 @@ public sealed class RadioEngine : IDisposable
             GainDb = R82xxTuner.GainStepsTenthsDb[_gainStepIdx] / 10.0,
             ForceMono = _fm.ForceMono,
             DeEmphasisUs = _fm.DeEmphasisUs,
-            SignalDbfs = _mode == RadioBandMode.Dab ? _dab.SignalDbfs : (_mode == RadioBandMode.Isdbt ? _isdbt.SignalDbfs : _fm.SignalDbfs),
-            SnrDb = _mode == RadioBandMode.Dab ? _dab.SnrDb : (_mode == RadioBandMode.Isdbt ? _isdbt.SnrDb : _fm.SnrDb),
-            ClipPct = _mode == RadioBandMode.Dab ? _dab.ClipPct : (_mode == RadioBandMode.Isdbt ? _isdbt.ClipPct : _fm.ClipPct),
-            StereoPilotLocked = _fm.StereoPilotLocked,
-            PilotLevel = _fm.PilotLevel,
-            AudioLevelL = _fm.AudioLevelL,
-            AudioLevelR = _fm.AudioLevelR,
-            AudioRmsDbfs = _fm.AudioRmsDbfs,
-            Rds = _fm.Rds.GetSnapshot(),
+            SignalDbfs = _mode == RadioBandMode.Dab ? _dab.SignalDbfs : (_mode == RadioBandMode.Isdbt ? _isdbt.SignalDbfs : (_tmFmRunning ? _tmAudioRmsDbfs : _fm.SignalDbfs)),
+            SnrDb = _mode == RadioBandMode.Dab ? _dab.SnrDb : (_mode == RadioBandMode.Isdbt ? _isdbt.SnrDb : (_tmFmRunning ? _tmSnrDb : _fm.SnrDb)),
+            ClipPct = _mode == RadioBandMode.Dab ? _dab.ClipPct : (_mode == RadioBandMode.Isdbt ? _isdbt.ClipPct : (_tmFmRunning ? 0 : _fm.ClipPct)),
+            StereoPilotLocked = !_tmFmRunning && _fm.StereoPilotLocked,
+            PilotLevel = _tmFmRunning ? 0 : _fm.PilotLevel,
+            AudioLevelL = _tmFmRunning ? Math.Clamp((_tmAudioRmsDbfs + 60.0) / 55.0, 0, 1) : _fm.AudioLevelL,
+            AudioLevelR = _tmFmRunning ? Math.Clamp((_tmAudioRmsDbfs + 60.0) / 55.0, 0, 1) : _fm.AudioLevelR,
+            AudioRmsDbfs = _tmFmRunning ? _tmAudioRmsDbfs : _fm.AudioRmsDbfs,
+            Rds = _tmFmRunning
+                ? new RdsSnapshot { PsName = "TM6010 HW FM", RadioText = "Hauppauge HVR-900H Hardware SIF1 Audio (XC3028L)" }
+                : _fm.Rds.GetSnapshot(),
             DabChannel = _dabChannel,
             DabTimeSync = _dab.TimeSynced,
             DabFicSync = _dab.Fic.CrcPassCount > 0,

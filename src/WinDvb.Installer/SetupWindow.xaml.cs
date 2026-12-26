@@ -15,6 +15,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using WinDvb.Core.Drivers;
+using WinDvb.Core.Usb;
 
 using Path = System.IO.Path;
 
@@ -23,8 +24,7 @@ namespace WinDvb.Installer;
 public partial class SetupWindow : Window
 {
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
-    private const string SetupVersion = "4.0.0";
-    private const string OfficialZadigUrl = "https://github.com/pbatard/libwdi/releases/download/v1.5.1/zadig-2.9.exe";
+    private const string SetupVersion = "4.1.0";
 
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -88,34 +88,34 @@ public partial class SetupWindow : Window
         BtnCancel.Content = _es ? "Cancelar" : "Cancel";
 
         P0Sub.Text = _es
-            ? "Instala WinDvb 4.0.0 en Archivos de programa con drivers multi-chipset (RTL2832, MyGica Si2168, AF9035, Hauppauge HVR-900H TM6010) y TV Analógica."
-            : "Installs WinDvb 4.0.0 system-wide with multi-chipset drivers (RTL2832, MyGica Si2168, AF9035, Hauppauge HVR-900H TM6010) & Analog TV Studio.";
-        P0H.Text = _es ? "Novedades en WinDvb 4.0.0 — Multi-Chipset & Analog Studio:" : "What's new in WinDvb 4.0.0 — Multi-Chipset & Analog Studio:";
+            ? "Instala WinDvb 4.1.0 con instalador automático de drivers en 1 clic (cero Zadig), 40+ capturadoras analógicas y radio FM hardware."
+            : "Installs WinDvb 4.1.0 with built-in 1-click USB driver installer (zero Zadig), 40+ analog capture devices & hardware FM radio.";
+        P0H.Text = _es ? "Novedades en WinDvb 4.1.0 — Auto Driver & Analog Expansion:" : "What's new in WinDvb 4.1.0 — Auto Driver & Analog Expansion:";
         P0F1.Text = _es
-            ? "•  Drivers completos para MyGica T230/T230C (Si2168+Si2157 DVB-T/T2/C) y AF9035/IT9135 (sin stubs)"
-            : "•  Full drivers for MyGica T230/T230C (Si2168+Si2157 DVB-T/T2/C) & AF9035/IT9135 (no stubs!)";
+            ? "•  Instalador automático WinUSB / libusbK integrado (148 KB) — adiós a Zadig y tutoriales manuales"
+            : "•  Built-in 1-click WinUSB / libusbK installer (148 KB) — no Zadig popup or manual steps";
         P0F2.Text = _es
-            ? "•  Nuevo soporte Hauppauge WinTV-HVR-900H (TM6010+XC3028L+ZL10353) vía libusbK: TV Analógica color + DVB-T + FM"
-            : "•  New Hauppauge WinTV-HVR-900H (TM6010+XC3028L+ZL10353) via libusbK: Color Analog TV + DVB-T + FM";
+            ? "•  Soporte universal DirectShow / UVC (EasyCAP, MS210x, USB-Live2, EM28xx, CX231xx) + 21 placas TM6010"
+            : "•  Universal DirectShow / UVC capture (EasyCAP, MS210x, USB-Live2, EM28xx, CX231xx) + 21 TM6010 boards";
         P0F3.Text = _es
-            ? "•  Nueva pestaña Analog TV Studio (PAL/SECAM/NTSC, Composite/S-Video, escáner) + beta envelope para RTL2832"
-            : "•  New Analog TV Studio tab (PAL/SECAM/NTSC, Composite/S-Video, scanner) + RTL2832 envelope beta";
+            ? "•  Radio FM hardware en Hauppauge HVR-900H (XC3028L + SIF1) + bloqueo HSync para RTL2832 analógico"
+            : "•  Hardware FM radio on Hauppauge HVR-900H (XC3028L + SIF1) + HSync lock for RTL2832 analog beta";
         P0F4.Text = _es
-            ? "•  Auditoría completa: CRC-32 MPEG-TS, buffers >64KB, pinceles congelados y telemetría v4 numérica"
-            : "•  Full code audit: MPEG-TS CRC-32, >64KB buffers, zero-GC frozen brushes & numeric telemetry v4";
+            ? "•  Paquete optimizado y más ligero (~30% menos peso) manteniendo DXVA2/D3D11VA, EQ y DirectShow"
+            : "•  Optimized slimmer bundle (~30% smaller) keeping DXVA2/D3D11VA, 10-band EQ & DirectShow intact";
 
         P1Sub.Text = _es
             ? "WinDvb es software libre de código abierto bajo licencia GNU GPL-3.0:"
             : "WinDvb is free open-source software licensed under GNU GPL-3.0:";
         P3Sub.Text = _es
-            ? "Conecta tu receptor USB ahora. Este asistente revisa el registro cada 2 segundos."
-            : "Plug in your USB DVB tuner now. This assistant automatically checks Windows Registry every 2 seconds.";
-        ZadigGuide.Text = _es
-            ? "1. Pulsa el botón para descargar y abrir Zadig 2.9 oficial firmado (ya elevado).\n2. Menú: Options → List All Devices → elige tu receptor.\n3. RTL2832/MyGica/AF9035 → elige WinUSB. Hauppauge HVR-900H / TM6010 → elige libusbK (evita Error Código 10)."
-            : "1. Click below to download & run official signed Zadig 2.9 (elevated).\n2. Menu: Options → List All Devices → pick your tuner.\n3. RTL2832/MyGica/AF9035 → pick WinUSB. Hauppauge HVR-900H / TM6010 → pick libusbK (prevents Code 10 error).";
-        BtnLaunchZadig.Content = _es
-            ? "Descargar y abrir Zadig 2.9 oficial (Admin)"
-            : "Download & Launch Official Zadig 2.9 (Admin)";
+            ? "Conecta tu receptor USB ahora. WinDvb instala WinUSB o libusbK automáticamente con 1 solo clic."
+            : "Plug in your USB TV tuner now. WinDvb installs WinUSB or libusbK automatically in 1 click.";
+        DriverInfoText.Text = _es
+            ? "WinDvb incluye libusbK v3.1.0.0 firmado (148 KB) y usa el WinUSB nativo de Windows. Sin descargas externas ni Zadig."
+            : "WinDvb embeds signed libusbK v3.1.0.0 (148 KB) and uses Windows inbox WinUSB — zero external downloads or Zadig.";
+        BtnAutoInstallDriver.Content = _es
+            ? "⚡ Instalar Driver USB automáticamente (1 clic)"
+            : "⚡ Install USB Driver Automatically (1-Click)";
         DetailText.Text = _es
             ? $"Extrayendo WinDvb {SetupVersion} y LibVLC integrado en Archivos de programa..."
             : $"Extracting WinDvb {SetupVersion} & embedded LibVLC binaries to Program Files...";
@@ -212,71 +212,81 @@ public partial class SetupWindow : Window
         var tuners = DvbDeviceRegistry.DiscoverAllPhysicalTuners();
         var ready = tuners.Where(t => t.IsDriverReady).ToList();
         var needK = tuners.Where(t => t.NeedsLibUsbK).ToList();
-        if (ready.Count > 0 && needK.Count == 0)
+        var needInstall = tuners.Where(t => !t.IsDirectShowAnalog && !t.IsDriverReady).ToList();
+        BtnAutoInstallDriver.IsEnabled = needInstall.Count > 0;
+
+        if (needK.Count > 0)
+        {
+            UsbLed.Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
+            UsbTitle.Text = _es
+                ? $"⚠ {needK[0].Name} necesita libusbK"
+                : $"⚠ {needK[0].Name} needs libusbK";
+            UsbDetail.Text = _es
+                ? $"Actual: {needK[0].CurrentDriverService}" + (needK[0].ProblemCode != 0 ? $" (Código {needK[0].ProblemCode})" : "") + ". Pulsa el botón de abajo para instalar libusbK automáticamente."
+                : $"Current: {needK[0].CurrentDriverService}" + (needK[0].ProblemCode != 0 ? $" (Code {needK[0].ProblemCode})" : "") + ". Click below to install libusbK automatically.";
+        }
+        else if (needInstall.Count > 0)
+        {
+            UsbLed.Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
+            UsbTitle.Text = _es
+                ? $"Detectado: {needInstall[0].Name} (necesita {needInstall[0].RequiredDriver})"
+                : $"Detected: {needInstall[0].Name} (needs {needInstall[0].RequiredDriver})";
+            UsbDetail.Text = _es
+                ? $"Driver actual: {needInstall[0].CurrentDriverService}. Pulsa el botón de abajo para instalar {needInstall[0].RequiredDriver}."
+                : $"Current driver: {needInstall[0].CurrentDriverService}. Click below to install {needInstall[0].RequiredDriver}.";
+        }
+        else if (ready.Count > 0)
         {
             UsbLed.Fill = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
             UsbTitle.Text = _es
-                ? $"{ready[0].RequiredDriver} listo ✅ — {ready[0].Name}"
-                : $"{ready[0].RequiredDriver} Ready ✅ — {ready[0].Name}";
+                ? $"{ready[0].CurrentDriverService} listo ✅ — {ready[0].Name}"
+                : $"{ready[0].CurrentDriverService} Ready ✅ — {ready[0].Name}";
             UsbDetail.Text = _es
-                ? $"VID:PID {ready[0].VidPid} ya usa {ready[0].CurrentDriverService}. Puedes pulsar Instalar directamente."
-                : $"VID:PID {ready[0].VidPid} is bound to {ready[0].CurrentDriverService}. Click Install to continue.";
-        }
-        else if (needK.Count > 0)
-        {
-            UsbLed.Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
-            UsbTitle.Text = _es
-                ? $"⚠ {needK[0].Name} necesita libusbK (NO WinUSB)"
-                : $"⚠ {needK[0].Name} requires libusbK (NOT WinUSB)";
-            UsbDetail.Text = _es
-                ? $"Actual: {needK[0].CurrentDriverService}" + (needK[0].ProblemCode != 0 ? $" (Código {needK[0].ProblemCode})" : "") + ". En Zadig elige 'libusbK' para evitar Error Código 10."
-                : $"Current: {needK[0].CurrentDriverService}" + (needK[0].ProblemCode != 0 ? $" (Code {needK[0].ProblemCode})" : "") + ". Pick 'libusbK' in Zadig to avoid Code 10.";
-        }
-        else if (tuners.Count > 0)
-        {
-            UsbLed.Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
-            UsbTitle.Text = _es
-                ? $"Detectado: {tuners[0].Name} (necesita {tuners[0].RequiredDriver})"
-                : $"Detected: {tuners[0].Name} (needs {tuners[0].RequiredDriver})";
-            UsbDetail.Text = _es
-                ? $"Driver actual: {tuners[0].CurrentDriverService}. Usa Zadig para cambiarlo a {tuners[0].RequiredDriver}."
-                : $"Current driver: {tuners[0].CurrentDriverService}. Use Zadig to bind {tuners[0].RequiredDriver}.";
+                ? $"VID:PID {ready[0].VidPid} ya está configurado correctamente. Puedes pulsar Instalar."
+                : $"VID:PID {ready[0].VidPid} is configured properly. Click Install to continue.";
         }
         else
         {
             UsbLed.Fill = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B));
             UsbTitle.Text = _es ? "Ningún sintonizador DVB USB conectado ahora" : "No DVB USB tuner plugged in right now";
             UsbDetail.Text = _es
-                ? "Puedes continuar igualmente y vincular WinUSB / libusbK cuando conectes el pincho."
-                : "You can still install now and bind WinUSB / libusbK later when you plug in your tuner.";
+                ? "Puedes continuar igualmente y usar el botón 'Driver USB' dentro de WinDvb cuando conectes el pincho."
+                : "You can install now and use the built-in 'USB Driver' button inside WinDvb later.";
         }
     }
 
-    private async void OnDownloadAndLaunchZadig(object sender, RoutedEventArgs e)
+    private async void OnAutoInstallDriverClick(object sender, RoutedEventArgs e)
     {
-        BtnLaunchZadig.IsEnabled = false;
-        ZadigStatus.Text = _es ? "Descargando zadig-2.9.exe oficial..." : "Downloading official zadig-2.9.exe...";
+        var target = DvbDeviceRegistry.DiscoverAllPhysicalTuners()
+            .FirstOrDefault(t => !t.IsDirectShowAnalog && !t.IsDriverReady);
+        if (target == null) return;
+
+        BtnAutoInstallDriver.IsEnabled = false;
+        BtnAction.IsEnabled = false;
+        DriverProgressBar.Visibility = Visibility.Visible;
+        DriverProgressBar.Value = 5;
+        _usbPollTimer.Stop();
+
+        var progress = new Progress<DriverInstallProgress>(p =>
+        {
+            DriverProgressBar.Value = p.Percent;
+            DriverStepText.Text = p.Message;
+        });
+
         try
         {
-            string dest = Path.Combine(Path.GetTempPath(), "zadig-2.9.exe");
-            if (!File.Exists(dest))
-            {
-                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd($"WinDvb-Setup/{SetupVersion}");
-                var bytes = await http.GetByteArrayAsync(OfficialZadigUrl);
-                await File.WriteAllBytesAsync(dest, bytes);
-            }
-            Process.Start(new ProcessStartInfo(dest) { UseShellExecute = true });
-            ZadigStatus.Text = _es ? "Zadig abierto. Cuando reemplaces el driver, arriba se pondrá en verde." : "Zadig launched. Status above will turn green once WinUSB is bound.";
+            var result = await UsbDriverInstaller.InstallDriverAsync(target, progress);
+            DriverStepText.Text = result.Success ? $"✅ {result.Summary}" : $"❌ {result.Summary}";
         }
         catch (Exception ex)
         {
-            ZadigStatus.Text = "Error: " + ex.Message;
-            Process.Start(new ProcessStartInfo("https://zadig.akeo.ie/") { UseShellExecute = true });
+            DriverStepText.Text = "Error: " + ex.Message;
         }
         finally
         {
-            BtnLaunchZadig.IsEnabled = true;
+            BtnAction.IsEnabled = true;
+            PollUsbTuners();
+            _usbPollTimer.Start();
         }
     }
 

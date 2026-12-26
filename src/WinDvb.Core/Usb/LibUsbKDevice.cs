@@ -36,13 +36,12 @@ public struct UsbInterfaceDescriptor
 }
 
 [StructLayout(LayoutKind.Sequential)]
-public struct WinUsbPipeInformationEx
+public struct WinUsbPipeInformation
 {
     public UsbdPipeType PipeType;
     public byte PipeId;
     public ushort MaximumPacketSize;
     public byte Interval;
-    public uint MaximumBytesPerInterval;
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
@@ -112,7 +111,7 @@ public sealed class LibUsbKDevice : IDisposable
     private static extern bool UsbK_SetCurrentAlternateSetting(IntPtr interfaceHandle, byte altSettingNumber);
 
     [DllImport(LibUsbKDll, SetLastError = true, CallingConvention = CallingConvention.Winapi)]
-    private static extern bool UsbK_QueryPipeEx(IntPtr interfaceHandle, byte altInterfaceNumber, byte pipeIndex, out WinUsbPipeInformationEx pipeInformationEx);
+    private static extern bool UsbK_QueryPipe(IntPtr interfaceHandle, byte altInterfaceNumber, byte pipeIndex, out WinUsbPipeInformation pipeInformation);
 
     [DllImport(LibUsbKDll, SetLastError = true, CallingConvention = CallingConvention.Winapi)]
     private static extern bool UsbK_ControlTransfer(IntPtr interfaceHandle, LibUsbKSetupPacket setupPacket, byte[] buffer, uint bufferLength, out uint lengthTransferred, IntPtr overlapped);
@@ -177,23 +176,21 @@ public sealed class LibUsbKDevice : IDisposable
     [DllImport(LibUsbKDll, SetLastError = true, CallingConvention = CallingConvention.Winapi)]
     private static extern bool OvlK_WaitOrCancel(IntPtr overlappedK, int timeoutMs, out uint transferredLength);
 
-    // KLST_DEVINFO_COMMON / KLST_DEVINFO field offsets on x64 and x86 (from libusbk.h)
-    private static readonly int OffsetVid = IntPtr.Size == 8 ? 24 : 16; // Common.Vid inside KLST_DEVINFO
-    // Safer layout-independent approach: marshal partial KLST_DEVINFO struct matching libusbk.h (KLST_DEVINFO_COMMON + strings)
+    // Exact layout matching libusbk.h _KLST_DEV_COMMON_INFO and _KLST_DEVINFO (KLST_STRING_MAX_LEN = 256).
+    // IMPORTANT: _KLST_DEVINFO has NO leading Next pointer — Common starts at offset 0!
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
     private struct KlstDevInfoCommon
     {
         public int Vid;
         public int Pid;
         public int MI;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
         public string InstanceID;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
     private struct KlstDevInfoPartial
     {
-        public IntPtr Next;
         public KlstDevInfoCommon Common;
         public int DriverID;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
@@ -201,9 +198,13 @@ public sealed class LibUsbKDevice : IDisposable
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
         public string DeviceID;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
+        public string ClassGUID;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
         public string Mfg;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
         public string DeviceDesc;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
+        public string Service;
     }
 
     private IntPtr _usbHandle = IntPtr.Zero;
@@ -221,6 +222,7 @@ public sealed class LibUsbKDevice : IDisposable
 
     public static bool IsLibraryAvailable()
     {
+        UsbDriverInstaller.EnsureLibUsbKDllAvailable();
         try
         {
             if (LstK_Init(out IntPtr list, 0))
@@ -236,10 +238,11 @@ public sealed class LibUsbKDevice : IDisposable
     }
 
     /// <summary>
-    /// Enumerates devices exposed by libusbK (libusbK.sys / WinUSB). Returns empty if libusbK.dll is missing.
+    /// Enumerates devices exposed by libusbK (libusbK.sys / WinUSB). Automatically extracts embedded libusbK.dll if needed.
     /// </summary>
     public static List<(ushort Vid, ushort Pid, string DevicePath, string DeviceDesc, int DriverId)> EnumerateDevices()
     {
+        UsbDriverInstaller.EnsureLibUsbKDllAvailable();
         var results = new List<(ushort, ushort, string, string, int)>();
         IntPtr devList = IntPtr.Zero;
         try
@@ -279,19 +282,20 @@ public sealed class LibUsbKDevice : IDisposable
     public bool OpenByVidPid(ushort vid, ushort pid, out string? errorMessage)
     {
         errorMessage = null;
+        UsbDriverInstaller.EnsureLibUsbKDllAvailable();
         IntPtr devList = IntPtr.Zero;
         try
         {
             if (!LstK_Init(out devList, 0))
             {
                 int err = Marshal.GetLastWin32Error();
-                errorMessage = $"LstK_Init failed (error {err}: {new Win32Exception(err).Message}). Bind libusbK using Zadig.";
+                errorMessage = $"LstK_Init failed (error {err}: {new Win32Exception(err).Message}). Click 'USB Driver' in WinDvb to install libusbK automatically.";
                 return false;
             }
 
             if (!LstK_FindByVidPid(devList, vid, pid, out IntPtr devInfo) || devInfo == IntPtr.Zero)
             {
-                errorMessage = $"Device {vid:X4}:{pid:X4} not found under libusbK. Open Zadig, pick the device, select 'libusbK' (NOT WinUSB) and click Replace Driver.";
+                errorMessage = $"Device {vid:X4}:{pid:X4} not found under libusbK. Click 'USB Driver' in WinDvb and run the 1-click Auto-Install to bind libusbK.";
                 return false;
             }
 
@@ -312,7 +316,7 @@ public sealed class LibUsbKDevice : IDisposable
         }
         catch (DllNotFoundException)
         {
-            errorMessage = "libusbK.dll not found on Windows. Open Zadig, select the TM6010/HVR-900H device, choose 'libusbK', and click Replace Driver.";
+            errorMessage = "libusbK.dll not available. Click 'USB Driver' in WinDvb to install libusbK automatically in 1 click.";
             return false;
         }
         finally
@@ -343,7 +347,7 @@ public sealed class LibUsbKDevice : IDisposable
 
             for (byte p = 0; p < desc.bNumEndpoints; p++)
             {
-                if (!UsbK_QueryPipeEx(_usbHandle, alt, p, out WinUsbPipeInformationEx pinfo))
+                if (!UsbK_QueryPipe(_usbHandle, alt, p, out WinUsbPipeInformation pinfo))
                     continue;
 
                 var ep = new PipeEndpointInfo
@@ -352,7 +356,7 @@ public sealed class LibUsbKDevice : IDisposable
                     PipeId = pinfo.PipeId,
                     PipeType = pinfo.PipeType,
                     MaxPacketSize = pinfo.MaximumPacketSize,
-                    MaxBytesPerInterval = pinfo.MaximumBytesPerInterval,
+                    MaxBytesPerInterval = 0,
                     Interval = pinfo.Interval
                 };
                 Endpoints.Add(ep);

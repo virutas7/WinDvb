@@ -4,6 +4,42 @@ All notable changes to **WinDvb** are documented in this file.
 
 ---
 
+## [4.1.0] — 2026-12-27 — 1-Click Auto USB Driver Installer, Universal Analog Capture & Live HVR-900H Verification
+
+### Major New Features
+- **Built-in 1-Click Automatic USB Driver Installer (Zero Zadig!):**
+  - Replaced external Zadig downloads and manual 3-step tutorials with a pure-C# native driver installer (`UsbDriverInstaller.cs`), embedded inside **both** `WinDvb-Setup-4.1.0.exe` (Step 3) **and** `WinDvb.App` (`DriverInstallWindow`, launched via single UAC elevation `WinDvb.exe --install-driver`).
+  - Embeds only the official signed **`libusbK v3.1.0.0`** x64 driver payload (`libusbK.sys` 47.9 KB + `libusbK.dll` 100.3 KB = **148 KB total**) and uses Windows 10/11 inbox `winusb.inf` for WinUSB tuners.
+  - Implements the full `libwdi`-style pipeline in pure C#: INF generation → SHA-256 Authenticode `.cat` catalog (`wintrust.dll` + `CryptSIPLoad`) → ephemeral RSA-2048 self-signing (`mssign32.dll` `SignerSignEx`, private key discarded immediately) → silent PnP binding (`newdev.dll` `UpdateDriverForPlugAndPlayDevicesW` with `pnputil` fallback) → live `CM_Get_DevNode_Status` verification with smooth step-by-step progress bar.
+  - Auto-extracts `libusbK.dll` on demand so `LibUsbKDevice` works on clean Windows PCs without ever installing Zadig.
+- **Universal DirectShow / UVC Analog Capture (`DirectShowAnalogHelper.cs` + `ViewAnalog`):**
+  - Added pure-C# COM `ICreateDevEnum` video & audio device enumeration (zero extra NuGet packages) integrated directly into **Analog TV Studio** (`dshow://` via embedded LibVLC).
+  - Instantly supports **EasyCAP UVC, MacroSilicon MS2100E/MS2109, Fushicai USBTV007, Syntek STK1160, Hauppauge USB-Live2, Empia `EM28xx`, Conexant `CX231xx`, Elgato Video Capture**, and generic VHS/AV-to-USB grabbers with **zero driver replacement**!
+- **Expanded Hardware Registry (21 TM5600/TM6000/TM6010 + 34 DirectShow/UVC IDs):**
+  - Added the full Linux `tm6000-cards.c` VID/PID table (Hauppauge, TerraTec, Beholder, Twinhan/AzureWave, ADSTECH, Freecom, MyGica U6813, Trident Generic) plus known `em28xx`, `cx231xx`, and EasyCAP capture IDs.
+- **Hauppauge HVR-900H Hardware FM Radio (`RadioEngine.StartTm6010Fm`):**
+  - Wired `TM6010 + XC3028L + SIF1` hardware FM audio straight into **Radio Studio** with live RMS dBFS metering and spectrum animation — HVR-900H now works across **Live TV (DVB-T), Analog TV, AND Radio FM**!
+- **HSync Horizontal Pulse Lock on RTL2832U Analog Envelope Beta:**
+  - Upgraded `AnalogEngine.StartRtlExperimental()` with falling-edge negative-modulation HSync detection (`±15%` line window) and live HSync/VSync lock status indicators.
+
+### Critical Live-Hardware Bug Fixes (Caught on Real HVR-900H!)
+- **`LibUsbKDevice.cs` `_KLST_DEVINFO` Struct Layout Fix:** Removed bogus leading `IntPtr Next` field and added missing `ClassGUID[256]` + `InstanceID[256]` to match `libusbk.h` byte-for-byte (fixes `DiscoverDevices()` missing HVR-900H in v4.0.0).
+- **`LibUsbKDevice.cs` `UsbK_QueryPipeEx` → `UsbK_QueryPipe` Fix:** Fixed `EntryPointNotFoundException` on `libusbK.dll v3.1.0.0` (which exports `UsbK_QueryPipe` with 8-byte `WINUSB_PIPE_INFORMATION`, not `UsbK_QueryPipeEx`).
+- **Second Audit Cleanup:** Unsubscribed `Analog.BgraFrameReady` and stopped DirectShow players on tab switch/close, removed unused `statTimer` in `AnalogEngine.cs`, and added `HardwareId` / `DeviceInstanceId` to `DetectedUsbTuner`.
+
+### Real Live Hardware & Self-Test Verification
+- **Live Hardware (`WinDvb.exe --test-hvr900h`) on real Hauppauge WinTV-HVR-900H (`2040:6600`, `libusbK`):**
+  - `[PASS] Discovered Hauppauge WinTV-HVR-900H (TM6010) [Analog+DVB-T+FM]`
+  - `[PASS] Opened TM6010 (0xF4) + XC3028L (xc3028L-v36.fw) + ZL10353 (0x14)`
+  - `[PASS] Analog TV 471.25 MHz: 66 frames in 2.5s (720×498, 26.6 FPS, HSync=True, Audio=-0.3 dBFS, AGC=96)`
+  - `[PASS] Hardware FM 92.9 MHz: active=True, Audio=-24.2 dBFS (SIF1)`
+- **Deterministic Self-Tests (`WinDvb.exe --self-test`): 7/7 PASS** (including `UsbDriverInstaller` INF/CAT/RSA-2048 dry-run with Windows stores untouched, and `DirectShowAnalogHelper` COM enumeration).
+
+### Bundle Size & Performance Optimization
+- Added `<SatelliteResourceLanguages>en;es</SatelliteResourceLanguages>` to both projects and pruned verified-unused LibVLC plugin bloat (`access_output`, `stream_out`, `visualization`, `lua`, `mux`, `services_discovery`, `keystore`, `stream_extractor`, `video_splitter`, SRT/RIST/DCP/AV1/x264/x265/libass/gnutls, etc.) + debug-only `Microsoft.DiaSymReader.Native.amd64.dll` while keeping 100% of H.264/HEVC/MPEG-2/AAC/AC-3/DXVA2/D3D11VA/DirectShow `dshow://`/`StreamMediaInput`/10-band EQ intact.
+
+---
+
 ## [4.0.0] — 2026-12-27 — Multi-Chipset Drivers, Hauppauge HVR-900H (TM6010) Analog TV Studio & Full Audit
 
 ### Major New Features

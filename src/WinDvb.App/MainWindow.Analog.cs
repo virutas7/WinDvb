@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using LibVLCSharp.Shared;
 using WinDvb.Core.Analog;
 using WinDvb.Core.Drivers;
 using WinDvb.Core.Drivers.Tm6010;
@@ -15,12 +16,16 @@ public partial class MainWindow
     private bool _analogUiInit;
     private bool _analogMuted;
     private bool _analogEventsWired;
+    private bool _analogDirectShowMode;
     private WriteableBitmap? _analogBmp;
     private byte[]? _pendingAnalogFrame;
     private int _pendingAnalogW, _pendingAnalogH;
     private readonly object _analogFrameLock = new();
     private int _analogRenderPending;
     private string _lastAnalogListSig = "";
+
+    private LibVLCSharp.Shared.MediaPlayer? _dshowPlayer;
+    private Media? _dshowMedia;
 
     private void InitAnalogTabUi()
     {
@@ -51,8 +56,132 @@ public partial class MainWindow
             _engine.Analog.BgraFrameReady += OnAnalogFrameFromEngine;
         }
 
+        RefreshDirectShowDevices();
         UpdateAnalogDriverBanner();
         ReloadSavedAnalogList(force: true);
+    }
+
+    private void CleanupAnalogTab()
+    {
+        if (_analogEventsWired)
+        {
+            _analogEventsWired = false;
+            _engine.Analog.BgraFrameReady -= OnAnalogFrameFromEngine;
+        }
+        StopDirectShowCapture();
+    }
+
+    private void RefreshDirectShowDevices()
+    {
+        CmbDshowVideo.Items.Clear();
+        CmbDshowAudio.Items.Clear();
+        CmbDshowAudio.Items.Add("(None — Video Only)");
+
+        var vids = DirectShowAnalogHelper.EnumerateVideoDevices();
+        var auds = DirectShowAnalogHelper.EnumerateAudioDevices();
+        foreach (var v in vids) CmbDshowVideo.Items.Add(v.FriendlyName);
+        foreach (var a in auds) CmbDshowAudio.Items.Add(a.FriendlyName);
+
+        if (CmbDshowVideo.Items.Count > 0) CmbDshowVideo.SelectedIndex = 0;
+        CmbDshowAudio.SelectedIndex = 0;
+    }
+
+    private void OnAnalogSourceModeChanged(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        _analogDirectShowMode = RbAnalogDshow.IsChecked == true;
+        PanelAnalogRf.Visibility = _analogDirectShowMode ? Visibility.Collapsed : Visibility.Visible;
+        PanelAnalogDshow.Visibility = _analogDirectShowMode ? Visibility.Visible : Visibility.Collapsed;
+
+        if (_analogDirectShowMode)
+        {
+            _engine.StopAnalog();
+            ImgAnalogVideo.Visibility = Visibility.Collapsed;
+            RefreshDirectShowDevices();
+            TxtAnalogModeBadge.Text = "DIRECTSHOW / UVC";
+            TxtAnalogStandby.Text = "Select a DirectShow / UVC capture device (EasyCAP, EM28xx, CX231xx, USB-Live2, AV-to-USB) and press Start Capture.";
+            TxtAnalogStandby.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            StopDirectShowCapture();
+            VlcAnalogView.Visibility = Visibility.Collapsed;
+            ImgAnalogVideo.Visibility = Visibility.Visible;
+            TxtAnalogModeBadge.Text = "STANDBY";
+            TxtAnalogStandby.Text = "Analog TV ready (Hauppauge HVR-900H / TM6010 hardware color · RTL2832U envelope beta).\nPress Start to begin capture.";
+            TxtAnalogStandby.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void OnRefreshDshowClick(object sender, RoutedEventArgs e) => RefreshDirectShowDevices();
+
+    private void OnDshowStartClick(object sender, RoutedEventArgs e)
+    {
+        if (_libVlc == null)
+        {
+            MessageBox.Show("LibVLC is still initializing. Wait a second and try again.", "WinDvb Analog Capture", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (CmbDshowVideo.SelectedItem is not string vdev || string.IsNullOrWhiteSpace(vdev))
+        {
+            MessageBox.Show("No DirectShow / UVC capture device selected.", "WinDvb Analog Capture", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        string adev = (CmbDshowAudio.SelectedIndex > 0 && CmbDshowAudio.SelectedItem is string a) ? a : "none";
+        try
+        {
+            StopPlayer();
+            _engine.StopAnalog();
+            StopDirectShowCapture();
+
+            _dshowPlayer = new LibVLCSharp.Shared.MediaPlayer(_libVlc)
+            {
+                Volume = (int)Math.Clamp(SldAnalogVol.Value, 0, 100),
+                Mute = _analogMuted,
+                EnableKeyInput = false,
+                EnableMouseInput = false
+            };
+            VlcAnalogView.MediaPlayer = _dshowPlayer;
+
+            _dshowMedia = new Media(_libVlc, "dshow://", FromType.FromLocation);
+            _dshowMedia.AddOption($":dshow-vdev={vdev}");
+            _dshowMedia.AddOption($":dshow-adev={adev}");
+            _dshowMedia.AddOption(":live-caching=250");
+
+            ImgAnalogVideo.Visibility = Visibility.Collapsed;
+            TxtAnalogStandby.Visibility = Visibility.Collapsed;
+            VlcAnalogView.Visibility = Visibility.Visible;
+            _dshowPlayer.Play(_dshowMedia);
+
+            TxtAnalogModeBadge.Text = "DIRECTSHOW / UVC";
+            TxtAnalogStatus.Text = $"Capturing '{vdev}'" + (adev != "none" ? $" + '{adev}'" : "");
+            TxtAnalogResFps.Text = "LIVE DSHOW";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "WinDvb DirectShow Capture", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OnDshowStopClick(object sender, RoutedEventArgs e)
+    {
+        StopDirectShowCapture();
+        TxtAnalogStandby.Text = "DirectShow capture stopped.";
+        TxtAnalogStandby.Visibility = Visibility.Visible;
+        TxtAnalogStatus.Text = "Stopped";
+        TxtAnalogResFps.Text = "IDLE";
+    }
+
+    private void StopDirectShowCapture()
+    {
+        try { _dshowPlayer?.Stop(); } catch { }
+        try { _dshowMedia?.Dispose(); } catch { }
+        _dshowMedia = null;
+        try { VlcAnalogView.MediaPlayer = null; } catch { }
+        try { _dshowPlayer?.Dispose(); } catch { }
+        _dshowPlayer = null;
+        if (VlcAnalogView != null) VlcAnalogView.Visibility = Visibility.Collapsed;
     }
 
     private void UpdateAnalogDriverBanner()
@@ -64,7 +193,7 @@ public partial class MainWindow
             BannerAnalogLibUsbK.Visibility = Visibility.Visible;
             TxtAnalogBanner.Text = $"⚠ {badTm.Name} ({badTm.VidPid}) is bound to '{badTm.CurrentDriverService}'" +
                 (badTm.ProblemCode != 0 ? $" (Windows Code {badTm.ProblemCode})" : "") +
-                ". TM6010 needs 'libusbK' (NOT WinUSB) in Zadig for Analog TV, DVB-T & FM.";
+                ". Click Auto-Install Driver to switch to libusbK in 1 click (no Zadig needed).";
         }
         else
         {
@@ -74,6 +203,7 @@ public partial class MainWindow
 
     private void OnAnalogFrameFromEngine(byte[] bgra, int w, int h)
     {
+        if (_analogDirectShowMode) return;
         lock (_analogFrameLock)
         {
             int len = w * h * 4;
@@ -106,6 +236,7 @@ public partial class MainWindow
                         ImgAnalogVideo.Source = _analogBmp;
                     }
                     _analogBmp.WritePixels(new Int32Rect(0, 0, fw, fh), frame, fw * 4, 0);
+                    ImgAnalogVideo.Visibility = Visibility.Visible;
                     TxtAnalogStandby.Visibility = Visibility.Collapsed;
                 }
                 catch { }
@@ -143,11 +274,13 @@ public partial class MainWindow
         TxtAnalogFreq.Text = mhz.ToString("F2", CultureInfo.InvariantCulture);
         try
         {
+            StopDirectShowCapture();
             StopPlayer();
             _engine.StartAnalogTv((long)Math.Round(mhz * 1_000_000.0),
                 GetSelectedAnalogStd(), GetSelectedAnalogInput(), GetSelectedAnalogAudio());
             _engine.Analog.SwapUv = ChkAnalogSwapUv.IsChecked == true;
             _engine.Analog.SetAudioVolume((float)(SldAnalogVol.Value / 100.0), _analogMuted);
+            ImgAnalogVideo.Visibility = Visibility.Visible;
             TxtAnalogStandby.Text = $"Starting Analog TV @ {mhz:F2} MHz...";
             TxtAnalogStandby.Visibility = Visibility.Visible;
             TxtAnalogStatus.Text = $"Active @ {mhz:F2} MHz ({GetSelectedAnalogStd()})";
@@ -170,6 +303,7 @@ public partial class MainWindow
     {
         try
         {
+            StopDirectShowCapture();
             StopPlayer();
             _engine.StartAnalogScan(GetSelectedAnalogStd());
             TxtAnalogStatus.Text = "Scanning VHF + UHF analog carriers...";
@@ -196,6 +330,22 @@ public partial class MainWindow
 
     private void OnAnalogSnapshotClick(object sender, RoutedEventArgs e)
     {
+        if (_analogDirectShowMode && _dshowPlayer != null)
+        {
+            try
+            {
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "WinDvb");
+                Directory.CreateDirectory(dir);
+                string file = Path.Combine(dir, $"WinDvb_Capture_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+                _dshowPlayer.TakeSnapshot(0, file, 0, 0);
+                TxtAnalogStatus.Text = $"Saved local snapshot: {Path.GetFileName(file)}";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "WinDvb Snapshot", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            return;
+        }
         if (_analogBmp == null)
         {
             MessageBox.Show("No analog frame captured yet.", "WinDvb Analog TV", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -241,6 +391,7 @@ public partial class MainWindow
         if (!IsLoaded || !_analogUiInit) return;
         TxtAnalogVol.Text = $"{(int)SldAnalogVol.Value}%";
         _engine.Analog.SetAudioVolume((float)(SldAnalogVol.Value / 100.0), _analogMuted);
+        if (_dshowPlayer != null) _dshowPlayer.Volume = (int)Math.Clamp(SldAnalogVol.Value, 0, 100);
     }
 
     private void OnAnalogMuteClick(object sender, RoutedEventArgs e)
@@ -248,6 +399,7 @@ public partial class MainWindow
         _analogMuted = !_analogMuted;
         BtnAnalogMute.Content = _analogMuted ? "🔇" : "🔊";
         _engine.Analog.SetAudioVolume((float)(SldAnalogVol.Value / 100.0), _analogMuted);
+        if (_dshowPlayer != null) _dshowPlayer.Mute = _analogMuted;
     }
 
     private void OnAnalogClearListClick(object sender, RoutedEventArgs e)
@@ -273,6 +425,11 @@ public partial class MainWindow
 
     private void RefreshAnalogUiTick()
     {
+        if (_analogDirectShowMode)
+        {
+            TxtAnalogModeBadge.Text = "DIRECTSHOW / UVC";
+            return;
+        }
         var a = _engine.Analog.GetSnapshot();
         TxtAnalogResFps.Text = a.Active ? $"{a.Width}×{a.Height} · {a.Fps:F1} FPS" : "IDLE";
         TxtAnalogModeBadge.Text = a.Mode switch

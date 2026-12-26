@@ -92,6 +92,8 @@ public sealed class AnalogEngine : IDisposable
     private long _fpsWindowFrames;
     private byte[] _bgraBuf = new byte[720 * 576 * 4];
     private Tm6010AnalogStatus _lastTmStatus;
+    private volatile bool _rtlHSyncLock;
+    private volatile bool _rtlVSyncLock;
     private int _lastAdcEnv;
     private double _audioRmsDbfs = -90;
     private double _audioLevelPct;
@@ -195,7 +197,6 @@ public sealed class AnalogEngine : IDisposable
 
         _workerThread = new Thread(() =>
         {
-            var statTimer = Stopwatch.StartNew();
             var isocThread = new Thread(() =>
             {
                 usb.RunIsochLoop(usb.IsocInEndpoint, () => _running,
@@ -300,9 +301,13 @@ public sealed class AnalogEngine : IDisposable
             byte[] frame = new byte[_width * _height * 4];
             int row = 0, col = 0;
             int lineSamples = std is AnalogVideoStandard.NTSC_M or AnalogVideoStandard.PAL_M ? 130 : 131; // 2.048M / 15.625 kHz
+            int minLine = (int)(lineSamples * 0.85);
+            int maxLine = (int)(lineSamples * 1.15);
             double envMin = 0.05, envMax = 0.5;
             int accCount = 0;
-            double accSum = 0;
+            int syncRun = 0;
+            int syncedLines = 0;
+            bool inSyncPulse = false;
 
             while (_running)
             {
@@ -317,13 +322,32 @@ public sealed class AnalogEngine : IDisposable
                     double fq = (iq[i * 2 + 1] - 127.5) / 128.0;
                     double mag = Math.Sqrt(fi * fi + fq * fq);
                     frameSum += mag;
-                    accSum += mag;
                     accCount++;
+
+                    double range = Math.Max(0.05, envMax - envMin);
+                    double norm = Math.Clamp((mag - envMin) / range, 0.0, 1.0);
+                    bool highCarrier = norm >= 0.80; // Negative modulation: sync tip = highest carrier power
+                    bool triggerLineEnd = false;
+
+                    if (highCarrier)
+                    {
+                        syncRun++;
+                        if (syncRun >= 4) inSyncPulse = true;
+                    }
+                    else
+                    {
+                        // Falling edge out of HSync tip within expected horizontal line window -> lock line start!
+                        if (inSyncPulse && accCount >= minLine && accCount <= maxLine)
+                        {
+                            triggerLineEnd = true;
+                            syncedLines = Math.Min(syncedLines + 1, 200);
+                        }
+                        syncRun = 0;
+                        inSyncPulse = false;
+                    }
 
                     if (col < _width)
                     {
-                        double norm = Math.Clamp((mag - envMin) / Math.Max(0.05, envMax - envMin), 0.0, 1.0);
-                        // Negative modulation in PAL/NTSC: lower carrier = brighter luma
                         byte luma = (byte)((1.0 - norm) * 255.0);
                         int off = (row * _width + col) * 4;
                         frame[off] = luma;
@@ -333,15 +357,17 @@ public sealed class AnalogEngine : IDisposable
                         col++;
                     }
 
-                    if (accCount >= lineSamples)
+                    if (triggerLineEnd || accCount >= maxLine)
                     {
+                        if (!triggerLineEnd) syncedLines = Math.Max(syncedLines - 1, 0);
                         accCount = 0;
-                        accSum = 0;
                         col = 0;
                         row++;
                         if (row >= _height)
                         {
                             row = 0;
+                            _rtlHSyncLock = syncedLines >= 40;
+                            _rtlVSyncLock = syncedLines >= 120;
                             UpdateFps();
                             BgraFrameReady?.Invoke(frame, _width, _height);
                         }
@@ -357,7 +383,7 @@ public sealed class AnalogEngine : IDisposable
                 {
                     _telemetryReported = true;
                     Telemetry?.RecordAnalogTune("rtl_envelope_beta", "RTL2832", _freqHz, _std.ToString(), "TV_Tuner",
-                        _width, _height, _fps, false, false, false, 0, 0, 0, _lastAdcEnv, -90, "sw_envelope_only");
+                        _width, _height, _fps, _rtlHSyncLock, _rtlVSyncLock, false, 0, 0, 0, _lastAdcEnv, -90, "sw_envelope_only");
                 }
             }
         }) { IsBackground = true, Name = "WinDvb-AnalogRTL" };
@@ -472,9 +498,9 @@ public sealed class AnalogEngine : IDisposable
         Height = _height,
         Fps = _fps,
         FramesCount = _framesCount,
-        HSyncLock = _lastTmStatus.HSyncLock,
-        VSyncLock = _lastTmStatus.VSyncLock,
-        ColorLock = _lastTmStatus.ColorLock,
+        HSyncLock = _mode == AnalogCaptureMode.RtlExperimentalEnvelope ? _rtlHSyncLock : _lastTmStatus.HSyncLock,
+        VSyncLock = _mode == AnalogCaptureMode.RtlExperimentalEnvelope ? _rtlVSyncLock : _lastTmStatus.VSyncLock,
+        ColorLock = _mode == AnalogCaptureMode.RtlExperimentalEnvelope ? false : _lastTmStatus.ColorLock,
         AgcAgain = _lastTmStatus.AgcAgain,
         ChromaMag = _lastTmStatus.ChromaMag,
         Noise = _lastTmStatus.Noise,

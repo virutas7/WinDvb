@@ -26,7 +26,7 @@ public sealed class Strings : INotifyPropertyChanged
     public string Connect => IsEs ? "Conectar" : "Connect";
     public string Disconnect => IsEs ? "Desconectar" : "Disconnect";
     public string Refresh => IsEs ? "Actualizar" : "Refresh";
-    public string Zadig => "Zadig";
+    public string Zadig => IsEs ? "Driver USB" : "USB Driver";
     public string BiasSafe => IsEs ? "Bias-T 0V OFF" : "Bias-T 0V OFF";
     public string UpdateAvailable => IsEs ? "Actualización disponible" : "Update available";
 
@@ -69,8 +69,8 @@ public sealed class Strings : INotifyPropertyChanged
         ? "No hay canales en esta vista. Usa Escáner o sintoniza un múltiplex con señal."
         : "No channels found in this view. Open Scan or tune an active multiplex.";
     public string NoDevices => IsEs
-        ? "Ningún sintonizador WinUSB detectado (instalar con Zadig)"
-        : "No WinUSB tuner detected (install with Zadig)";
+        ? "Ningún sintonizador listo (pulsa 'Driver USB' para auto-instalar)"
+        : "No ready tuner detected (click 'USB Driver' to auto-install)";
     public string ShortcutsTip => IsEs
         ? "Atajos: Espacio Play/Stop · M Silenciar · S Captura · F Pantalla completa · R Grabar · RePág/AvPág Zapping · Ctrl+1..6"
         : "Shortcuts: Space Play/Stop · M Mute · S Snapshot · F Fullscreen · R Record · PgUp/PgDn Zap · Ctrl+1..6";
