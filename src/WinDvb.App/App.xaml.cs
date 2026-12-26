@@ -34,6 +34,9 @@ public partial class App : Application
         bool showOnboarding = !Settings.FirstRunCompleted ||
                               e.Args.Any(a => a.Equals("--onboarding", StringComparison.OrdinalIgnoreCase));
 
+        // Prevent WPF from auto-shutting down when OnboardingWindow (the only window) closes before MainWindow opens
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
         if (showOnboarding)
         {
             var wizard = new OnboardingWindow(Settings, Telemetry);
