@@ -19,6 +19,7 @@ public sealed class RadioEngine : IDisposable
     private readonly object _lock = new();
     private readonly FmDemodulator _fm = new();
     private readonly DabOfdmEngine _dab = new();
+    private readonly IsdbtOfdmEngine _isdbt = new();
     private readonly RadioStoreData _store;
     private WinMmAudioOut? _audio;
 
@@ -36,6 +37,7 @@ public sealed class RadioEngine : IDisposable
     private volatile RadioBandMode _mode = RadioBandMode.Off;
     private long _freqHz = 97_900_000L;
     private string _dabChannel = "11B";
+    private int _isdbtChannel = 23;
     private volatile bool _autoGain = true;
     private int _gainStepIdx = 16; // ~29.7 dB initial
     private volatile bool _scanning;
@@ -60,6 +62,34 @@ public sealed class RadioEngine : IDisposable
     public List<SavedDabService> GetSavedDabServices()
     {
         lock (_store) return _store.DabServices.OrderBy(s => s.Channel).ThenBy(s => s.ServiceLabel).ToList();
+    }
+
+    public List<SavedIsdbtChannel> GetSavedIsdbtChannels()
+    {
+        lock (_store) return _store.IsdbtChannels.OrderBy(c => c.Channel).ToList();
+    }
+
+    public void ClearIsdbtChannels()
+    {
+        lock (_store) { _store.IsdbtChannels.Clear(); RadioStore.Save(_store); }
+    }
+
+    private void UpsertIsdbtChannel(SavedIsdbtChannel ch)
+    {
+        lock (_store)
+        {
+            var ex = _store.IsdbtChannels.FirstOrDefault(x => x.Channel == ch.Channel);
+            if (ex != null)
+            {
+                ex.GuardInterval = ch.GuardInterval;
+                ex.Modulation = ch.Modulation;
+                ex.CodeRate = ch.CodeRate;
+                ex.SnrDb = Math.Max(ex.SnrDb, ch.SnrDb);
+                ex.TmccLocked |= ch.TmccLocked;
+            }
+            else _store.IsdbtChannels.Add(ch);
+            RadioStore.Save(_store);
+        }
     }
 
     public void ToggleFmFavorite(long freqHz)
@@ -253,6 +283,116 @@ public sealed class RadioEngine : IDisposable
         }
     }
 
+    public void StartIsdbt(Rtl2832Device rtl, int channel)
+    {
+        StopScan();
+        StopWorkerOnly();
+
+        lock (_lock)
+        {
+            _rtl = rtl;
+            _isdbtChannel = Math.Clamp(channel, 14, 69);
+            _freqHz = IsdbtConstants.GetFrequencyHz(_isdbtChannel);
+            _isdbt.Reset(_isdbtChannel);
+            if (!_rtl.IsInSdrMode || _rtl.SdrSampleRateHz != IsdbtConstants.SampleRate)
+                _rtl.EnterSdrMode(IsdbtConstants.SampleRate);
+            _rtl.TuneSdr(_freqHz, 600_000, true, R82xxTuner.GainStepsTenthsDb[_gainStepIdx]);
+            _rtl.FlushSdrBuffer();
+            _mode = RadioBandMode.Isdbt;
+            _reportedCurrentTuneTelemetry = false;
+            _radioTuneUtc = DateTime.UtcNow;
+        }
+
+        StartWorkerLoop();
+    }
+
+    public void StartIsdbtBandScan(Rtl2832Device rtl, int startCh = 14, int endCh = 69)
+    {
+        StopScan();
+        _scanCts = new CancellationTokenSource();
+        var ct = _scanCts.Token;
+
+        Task.Run(() =>
+        {
+            _scanning = true;
+            _scanPct = 0;
+            _scanFound = 0;
+            _scanText = "Initializing ISDB-T 1-Seg UHF scan (Ch 14-69)...";
+            var swAll = Stopwatch.StartNew();
+
+            try
+            {
+                lock (_lock)
+                {
+                    _rtl = rtl;
+                    if (!_rtl.IsInSdrMode || _rtl.SdrSampleRateHz != IsdbtConstants.SampleRate)
+                        _rtl.EnterSdrMode(IsdbtConstants.SampleRate);
+                    _mode = RadioBandMode.Isdbt;
+                }
+
+                byte[] iqBuf = new byte[32 * 1024];
+                int sCh = Math.Clamp(startCh, 14, 69);
+                int eCh = Math.Clamp(endCh, sCh, 69);
+                int total = eCh - sCh + 1;
+
+                for (int ch = sCh; ch <= eCh && !ct.IsCancellationRequested; ch++)
+                {
+                    long fHz = IsdbtConstants.GetFrequencyHz(ch);
+                    _scanPct = (int)(((ch - sCh + 1) * 100.0) / total);
+                    _scanText = $"Scanning ISDB-T Ch {ch} ({fHz / 1_000_000.0:F3} MHz)...";
+
+                    lock (_lock)
+                    {
+                        _isdbtChannel = ch;
+                        _freqHz = fHz;
+                        _rtl!.TuneSdr(fHz, 600_000, true, R82xxTuner.GainStepsTenthsDb[20]);
+                        _rtl.FlushSdrBuffer();
+                    }
+                    _isdbt.Reset(ch);
+
+                    var sw = Stopwatch.StartNew();
+                    while (sw.ElapsedMilliseconds < 280 && !ct.IsCancellationRequested)
+                    {
+                        int n = _rtl.ReadIqBulk(iqBuf, iqBuf.Length, out _);
+                        if (n > 0) _isdbt.ProcessIqBytes(iqBuf.AsSpan(0, n));
+                    }
+
+                    if (_isdbt.OfdmSynced)
+                    {
+                        while (sw.ElapsedMilliseconds < 1200 && !ct.IsCancellationRequested && !_isdbt.TmccLocked)
+                        {
+                            int n = _rtl.ReadIqBulk(iqBuf, iqBuf.Length, out _);
+                            if (n > 0) _isdbt.ProcessIqBytes(iqBuf.AsSpan(0, n));
+                        }
+                        UpsertIsdbtChannel(new SavedIsdbtChannel
+                        {
+                            Channel = ch,
+                            FrequencyHz = fHz,
+                            GuardInterval = _isdbt.GuardInterval,
+                            Modulation = _isdbt.Modulation,
+                            CodeRate = _isdbt.CodeRate,
+                            SnrDb = _isdbt.SnrDb,
+                            TmccLocked = _isdbt.TmccLocked
+                        });
+                        _scanFound++;
+                    }
+                }
+
+                _scanPct = 100;
+                _scanText = _scanFound > 0
+                    ? $"ISDB-T 1-Seg scan complete — {_scanFound} channel(s) found"
+                    : "ISDB-T 1-Seg scan complete — 0 channels in range (Ch 14-69)";
+                Telemetry?.RecordIsdbtScan(total, _scanFound, swAll.Elapsed.TotalSeconds,
+                    GetSavedIsdbtChannels().Select(c => new { ch = c.Channel, gi = c.GuardInterval, mod = c.Modulation, cr = c.CodeRate, snrDb = c.SnrDb }).ToList());
+            }
+            catch (Exception ex)
+            {
+                _scanText = $"ISDB-T scan error: {ex.Message}";
+            }
+            finally { _scanning = false; }
+        }, ct);
+    }
+
     public void Stop()
     {
         StopScan();
@@ -410,6 +550,23 @@ public sealed class RadioEngine : IDisposable
                                     _dab.TimeSynced, _dab.Fic.CrcPassCount > 0, _dab.Fic.EnsembleLabel,
                                     _dab.Fic.EnsembleId != 0 ? _dab.Fic.EnsembleId.ToString("X4") : "",
                                     _dab.Fic.CrcPassCount, _dab.Fic.CrcFailCount, svcs.Count, issue);
+                            }
+                        }
+                        else if (m == RadioBandMode.Isdbt)
+                        {
+                            _isdbt.ProcessIqBytes(chunk);
+                            if (_autoGain && agcTimer.ElapsedMilliseconds >= 1500)
+                            {
+                                agcTimer.Restart();
+                                RunSmartAgc(rtl, _isdbt.SignalDbfs, _isdbt.ClipPct);
+                            }
+                            if (!_reportedCurrentTuneTelemetry && (DateTime.UtcNow - _radioTuneUtc).TotalSeconds >= 4.0)
+                            {
+                                _reportedCurrentTuneTelemetry = true;
+                                string? issue = !_isdbt.OfdmSynced ? "no_isdbt_ofdm_signal" : (!_isdbt.TmccLocked ? "no_tmcc_lock" : null);
+                                Telemetry?.RecordIsdbtTune(_isdbtChannel, _freqHz, _isdbt.SnrDb, _isdbt.SignalDbfs, _isdbt.FreqOffsetHz,
+                                    _isdbt.OfdmSynced, _isdbt.TmccLocked, _isdbt.GuardInterval, _isdbt.Modulation, _isdbt.CodeRate,
+                                    _isdbt.TmccFramesDecoded, issue);
                             }
                         }
                     }
@@ -708,9 +865,9 @@ public sealed class RadioEngine : IDisposable
             GainDb = R82xxTuner.GainStepsTenthsDb[_gainStepIdx] / 10.0,
             ForceMono = _fm.ForceMono,
             DeEmphasisUs = _fm.DeEmphasisUs,
-            SignalDbfs = _mode == RadioBandMode.Dab ? _dab.SignalDbfs : _fm.SignalDbfs,
-            SnrDb = _mode == RadioBandMode.Dab ? _dab.SnrDb : _fm.SnrDb,
-            ClipPct = _mode == RadioBandMode.Dab ? _dab.ClipPct : _fm.ClipPct,
+            SignalDbfs = _mode == RadioBandMode.Dab ? _dab.SignalDbfs : (_mode == RadioBandMode.Isdbt ? _isdbt.SignalDbfs : _fm.SignalDbfs),
+            SnrDb = _mode == RadioBandMode.Dab ? _dab.SnrDb : (_mode == RadioBandMode.Isdbt ? _isdbt.SnrDb : _fm.SnrDb),
+            ClipPct = _mode == RadioBandMode.Dab ? _dab.ClipPct : (_mode == RadioBandMode.Isdbt ? _isdbt.ClipPct : _fm.ClipPct),
             StereoPilotLocked = _fm.StereoPilotLocked,
             PilotLevel = _fm.PilotLevel,
             AudioLevelL = _fm.AudioLevelL,
@@ -726,11 +883,21 @@ public sealed class RadioEngine : IDisposable
             DabFicCrcPass = _dab.Fic.CrcPassCount,
             DabFicCrcFail = _dab.Fic.CrcFailCount,
             DabLiveServices = _dab.Fic.GetServicesSnapshot(),
+            IsdbtChannel = _isdbtChannel,
+            IsdbtOfdmSync = _isdbt.OfdmSynced,
+            IsdbtTmccLocked = _isdbt.TmccLocked,
+            IsdbtGuardInterval = _isdbt.GuardInterval,
+            IsdbtModulation = _isdbt.Modulation,
+            IsdbtCodeRate = _isdbt.CodeRate,
+            IsdbtEws = _isdbt.EmergencyWarning,
+            IsdbtSnrDb = _isdbt.SnrDb,
+            IsdbtFreqOffsetHz = _isdbt.FreqOffsetHz,
+            IsdbtTmccFrames = _isdbt.TmccFramesDecoded,
             Scanning = _scanning,
             ScanPct = _scanPct,
             ScanText = _scanText,
             ScanFound = _scanFound,
-            SpectrumBins = _mode == RadioBandMode.Dab ? _dab.GetSpectrumBins() : (float[])_fmSpectrum.Clone()
+            SpectrumBins = _mode == RadioBandMode.Dab ? _dab.GetSpectrumBins() : (_mode == RadioBandMode.Isdbt ? _isdbt.GetSpectrumBins() : (float[])_fmSpectrum.Clone())
         };
     }
 

@@ -15,6 +15,8 @@ const ALLOWED_TYPES = new Set([
   "fm_rds",
   "dab_scan",
   "dab_tune",
+  "isdbt_scan",
+  "isdbt_tune",
   "error"
 ]);
 

@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0ea5e9?style=for-the-badge&labelColor=0f172a)](https://virutas7.github.io/WinDvb/)
 [![License](https://img.shields.io/badge/License-GPL--3.0-f59e0b?style=for-the-badge&labelColor=0f172a)](LICENSE)
 
-[**Download Installer (v3.3.1)**](https://github.com/virutas7/WinDvb/releases/download/v3.3.1/WinDvb-Setup-3.3.1.exe) &nbsp;·&nbsp; [**Portable ZIP**](https://github.com/virutas7/WinDvb/releases/download/v3.3.1/WinDvb-3.3.1-win-x64.zip) &nbsp;·&nbsp; [**Official Website**](https://virutas7.github.io/WinDvb/) &nbsp;·&nbsp; [**AGENTS.md**](AGENTS.md) &nbsp;·&nbsp; [**Android PR #84**](https://github.com/signalwareltd/AndroidDvbDriver/pull/84)
+[**Download Installer (v3.4.0)**](https://github.com/virutas7/WinDvb/releases/download/v3.4.0/WinDvb-Setup-3.4.0.exe) &nbsp;·&nbsp; [**Portable ZIP**](https://github.com/virutas7/WinDvb/releases/download/v3.4.0/WinDvb-3.4.0-win-x64.zip) &nbsp;·&nbsp; [**Official Website**](https://virutas7.github.io/WinDvb/) &nbsp;·&nbsp; [**Changelog**](CHANGELOG.md) &nbsp;·&nbsp; [**AGENTS.md**](AGENTS.md) &nbsp;·&nbsp; [**Android PR #84**](https://github.com/signalwareltd/AndroidDvbDriver/pull/84)
 
 </div>
 
@@ -57,11 +57,12 @@ flowchart LR
 
 ---
 
-## Key Features (`v3.3.1`)
+## Key Features (`v3.4.0`)
 
 | Module | Highlights |
 | :--- | :--- |
 | **Live Digital TV (DVB-T)** | Hardware RTL2832U demodulator, zero-HTTP RAM MPEG-TS streaming into embedded **LibVLC 3.0.24**, DXVA2/D3D11VA GPU decoding ON by default, multi-audio & subtitles, lossless `.TS` DVR recording, Channel Guide & favorites. |
+| **ISDB-T 1-Seg (LATAM / JP)** | Experimental **Mode 3 ISDB-T 1-Seg** (`428.57 kHz` central segment) for Argentina TDA, Brazil SBTVD, Chile, Peru, Uruguay & Japan: complete UHF **Ch 14–69** plan (`+1/7 MHz` offset), `2.031746 MS/s` `2048`-FFT, CP Guard Interval auto-detect (`1/32..1/4`), DBPSK **TMCC** decoder, UHF scanner & 1-click self-test. |
 | **FM Radio + Full RDS** | Exact `960 kHz` IQ baseband (`28.8 MHz / 30` → 0 Hz drift), decoupled 2-thread zero-stutter USB/DSP pipeline, 19 kHz stereo pilot PLL, 50/75 µs de-emphasis, linear-phase 57 kHz Manchester matched-filter **IEC 62106 RDS** with 1-bit CRC-10 FEC (**PI, PS, RadioText, PTY, TP/TA, CT, AF**), Smart RF AGC + manual gain (`0.0–49.6 dB`), auto-scanner (`87.5–108.0 MHz`), and persistent presets. |
 | **DAB / DAB+ (Band III)** | Modeled on `AlbrechtL/welle.io`: complete 38-channel Band III table (`5A–13F`, `174.928–239.200 MHz`), `2.048 MS/s` Mode I OFDM (`2048`-FFT, NULL-symbol sync & SNR, cyclic-prefix frequency offset), 64-state Rate-1/4 Viterbi FIC decoder, CRC-16-CCITT, FIG `0/1`/`0/2`/`1/0`/`1/1` ensemble/service parser, and 1-click self-test. |
 | **Signal & RF Lab** | Live SNR oscilloscope, PLL/Signal/Carrier/Viterbi/Sync LEDs, half-wave dipole calculator, UHF Spectrum Sweep (Ch 21–60), live MPEG-TS PID Inspector, 10-band LibVLC Audio Equalizer, and live picture/lip-sync tweaks. |
@@ -73,8 +74,8 @@ flowchart LR
 
 | Device Family | Chipsets / Tuners | Standards | Status |
 | :--- | :--- | :--- | :--- |
-| **RTL-SDR Blog V4** | RTL2832U + R828D (`28.8 MHz` TCXO, Bias-T 0V OFF) | DVB-T · FM RDS · DAB/DAB+ | **Hardware-verified** |
-| **RTL2832U / RTL2832P** | R820T, R820T2, R828D, FC0012/13, E4000 | DVB-T · FM RDS · DAB/DAB+ | **Supported (WinUSB)** |
+| **RTL-SDR Blog V4** | RTL2832U + R828D (`28.8 MHz` TCXO, Bias-T 0V OFF) | DVB-T · ISDB-T 1-Seg · FM RDS · DAB/DAB+ | **Hardware-verified** |
+| **RTL2832U / RTL2832P** | R820T, R820T2, R828D, FC0012/13, E4000 | DVB-T · ISDB-T 1-Seg · FM RDS · DAB/DAB+ | **Supported (WinUSB)** |
 | **Astrometa** | RTL2832P + MN88473 / CXD2837ER | DVB-T / T2 / C | Experimental (firmwares bundled) |
 | **MyGica / Geniatech** | T230, T230C, T230C2, PT362 (Si2168 + Si2157) | DVB-T / T2 / C | Experimental |
 | **AF9035 / IT9135 / IT9303** | Afatech / ITE USB DVB-T | DVB-T | Experimental |
@@ -86,7 +87,7 @@ flowchart LR
 
 ## Quick Start
 
-1. **Install WinDvb:** Download and run [**`WinDvb-Setup-3.3.1.exe`**](https://github.com/virutas7/WinDvb/releases/download/v3.3.1/WinDvb-Setup-3.3.1.exe) (or extract the portable [**`WinDvb-3.3.1-win-x64.zip`**](https://github.com/virutas7/WinDvb/releases/download/v3.3.1/WinDvb-3.3.1-win-x64.zip)).
+1. **Install WinDvb:** Download and run [**`WinDvb-Setup-3.4.0.exe`**](https://github.com/virutas7/WinDvb/releases/download/v3.4.0/WinDvb-Setup-3.4.0.exe) (or extract the portable [**`WinDvb-3.4.0-win-x64.zip`**](https://github.com/virutas7/WinDvb/releases/download/v3.4.0/WinDvb-3.4.0-win-x64.zip)).
 2. **Bind WinUSB once per dongle:** Use the installer's built-in **WinUSB Assistant** (or [Zadig](https://zadig.akeo.ie/) → `Options` → `List All Devices` → select `Bulk-In, Interface (Interface 0)` → **WinUSB** → **Replace Driver**).
 3. **Connect & Explore:** Click **Connect**, scan your region for **DVB-T TV**, or open **Radio → Auto-Scan FM / DAB+**.
 

@@ -28,7 +28,7 @@ public sealed partial class TelemetryService : IDisposable
     [GeneratedRegex(@"[A-Za-z]:\\Users\\[^\\/\r\n""]+", RegexOptions.IgnoreCase)]
     private static partial Regex WinUserPathRegex();
 
-    public TelemetryService(AppSettings settings, string appVersion = "3.3.1")
+    public TelemetryService(AppSettings settings, string appVersion = "3.4.0")
     {
         _settings = settings;
         _appVersion = appVersion;
@@ -270,6 +270,39 @@ public sealed partial class TelemetryService : IDisposable
             crcPass,
             crcFail,
             liveServicesCount,
+            issue = issue == null ? null : Sanitize(issue, 120)
+        });
+    }
+
+    public void RecordIsdbtScan(int channelsScanned, int channelsFound, double durationSec, object channels)
+    {
+        Enqueue("isdbt_scan", new
+        {
+            channelsScanned,
+            channelsFound,
+            durationSec = Math.Round(durationSec, 1),
+            channels
+        });
+    }
+
+    public void RecordIsdbtTune(
+        int channel, long freqHz, double snrDb, double dbfs, double freqOffsetHz,
+        bool ofdmSync, bool tmccLocked, string guardInterval, string modulation, string codeRate,
+        int tmccFrames, string? issue = null)
+    {
+        Enqueue("isdbt_tune", new
+        {
+            channel,
+            freqMhz = Math.Round(freqHz / 1_000_000.0, 3),
+            snrDb = Math.Round(snrDb, 1),
+            dbfs = Math.Round(dbfs, 1),
+            freqOffsetHz = Math.Round(freqOffsetHz, 1),
+            ofdmSync,
+            tmccLocked,
+            guardInterval,
+            modulation,
+            codeRate,
+            tmccFrames,
             issue = issue == null ? null : Sanitize(issue, 120)
         });
     }

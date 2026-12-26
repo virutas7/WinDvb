@@ -6,7 +6,8 @@ public enum RadioBandMode
 {
     Off,
     Fm,
-    Dab
+    Dab,
+    Isdbt
 }
 
 public sealed class SavedFmStation
@@ -49,6 +50,7 @@ public sealed class RadioStoreData
 {
     public List<SavedFmStation> FmStations { get; set; } = [];
     public List<SavedDabService> DabServices { get; set; } = [];
+    public List<SavedIsdbtChannel> IsdbtChannels { get; set; } = [];
 }
 
 public static class RadioStore
@@ -134,6 +136,18 @@ public sealed class RadioStatusSnapshot
     public int DabFicCrcPass { get; init; }
     public int DabFicCrcFail { get; init; }
     public List<SavedDabService> DabLiveServices { get; init; } = [];
+
+    // ISDB-T 1-Seg (LATAM / Argentina TDA / Brazil SBTVD / Japan)
+    public int IsdbtChannel { get; init; } = 23;
+    public bool IsdbtOfdmSync { get; init; }
+    public bool IsdbtTmccLocked { get; init; }
+    public string IsdbtGuardInterval { get; init; } = "—";
+    public string IsdbtModulation { get; init; } = "—";
+    public string IsdbtCodeRate { get; init; } = "—";
+    public bool IsdbtEws { get; init; }
+    public double IsdbtSnrDb { get; init; }
+    public double IsdbtFreqOffsetHz { get; init; }
+    public int IsdbtTmccFrames { get; init; }
 
     // Scanner state
     public bool Scanning { get; init; }

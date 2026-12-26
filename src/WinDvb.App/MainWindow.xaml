@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
         xmlns:loc="clr-namespace:WinDvb.App.Localization"
-        Title="WinDvb 3.3.1"
+        Title="WinDvb 3.4.0"
         Icon="windvb.ico"
         Width="1400" Height="860"
         MinWidth="1080" MinHeight="700"
@@ -38,7 +38,7 @@
                     <Image Source="windvb.ico" Width="28" Height="28" Margin="0,0,9,0"/>
                     <TextBlock Text="WinDvb" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"/>
                     <Border Background="#1822D3EE" BorderBrush="#5522D3EE" BorderThickness="1" CornerRadius="8" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="3.3.1" FontSize="10.5" FontWeight="Bold" Foreground="#67E8F9"/>
+                        <TextBlock Text="3.4" FontSize="10.5" FontWeight="Bold" Foreground="#67E8F9"/>
                     </Border>
                 </StackPanel>
 
@@ -828,6 +828,7 @@
                                     <StackPanel Orientation="Horizontal">
                                         <RadioButton x:Name="RbRadioFm" Style="{StaticResource PillRadio}" Content="FM Radio (RDS)" GroupName="RadioSubBand" IsChecked="True" Checked="OnRadioSubBandChanged"/>
                                         <RadioButton x:Name="RbRadioDab" Style="{StaticResource PillRadio}" Content="DAB / DAB+" GroupName="RadioSubBand" Checked="OnRadioSubBandChanged"/>
+                                        <RadioButton x:Name="RbRadioIsdbt" Style="{StaticResource PillRadio}" Content="ISDB-T 1-Seg" GroupName="RadioSubBand" Checked="OnRadioSubBandChanged"/>
                                     </StackPanel>
                                 </Border>
                                 <Button x:Name="BtnRadioStop" Style="{StaticResource DangerButton}" Content="■ Stop" Padding="12,6" Click="OnRadioStopClick"/>
@@ -1030,6 +1031,67 @@
                             </Border>
                         </StackPanel>
 
+                        <!-- ===== ISDB-T 1-SEG PANEL (ARGENTINA TDA / BRAZIL SBTVD / LATAM / JAPAN) ===== -->
+                        <StackPanel x:Name="PanelRadioIsdbt" Visibility="Collapsed">
+                            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12" Padding="18">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                                                <TextBlock x:Name="TxtIsdbtChBig" Text="Ch 23" FontFamily="Consolas" FontSize="38" FontWeight="Bold" Foreground="#22D3EE"/>
+                                                <TextBlock x:Name="TxtIsdbtFreqBig" Text=" · 527.143 MHz" FontFamily="Consolas" FontSize="16" Foreground="{StaticResource TextMuted}" VerticalAlignment="Bottom" Margin="4,0,14,7"/>
+                                                <TextBlock x:Name="TxtIsdbtModeBig" Text="ISDB-T 1-Seg" FontSize="20" FontWeight="Bold" VerticalAlignment="Bottom" Margin="0,0,0,5"/>
+                                            </StackPanel>
+                                            <TextBlock Text="Argentina TDA · Brazil SBTVD · LATAM &amp; Japan (UHF Ch 14–69, 6 MHz +1/7 MHz offset) · Mode 3 428 kHz 1-Seg IQ (RTL2832U cannot decode 6 MHz Full-Seg)"
+                                                       FontSize="11.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                            <Border x:Name="PillIsdbtSync" Background="#121A2A" BorderBrush="#28354D" BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,6,0">
+                                                <TextBlock x:Name="TxtPillIsdbtSync" Text="NO SYNC" FontSize="11" FontWeight="Bold" Foreground="#64748B"/>
+                                            </Border>
+                                            <Border Background="#121A2A" BorderBrush="#28354D" BorderThickness="1" CornerRadius="6" Padding="8,4">
+                                                <TextBlock x:Name="TxtIsdbtTmcc" Text="TMCC: —" FontFamily="Consolas" FontSize="11" Foreground="#FBBF24"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <WrapPanel Margin="0,0,0,12">
+                                        <ComboBox x:Name="CmbIsdbtChannel" Width="190" Margin="0,0,8,0"/>
+                                        <Button Style="{StaticResource PrimaryButton}" Content="▶ Tune ISDB-T" Margin="0,0,8,0" Click="OnIsdbtTuneClick"/>
+                                        <Button Style="{StaticResource DarkButton}" Content="Scan UHF (Ch 14–69)" Margin="0,0,8,0" Click="OnIsdbtScanClick"/>
+                                        <Button Style="{StaticResource DarkButton}" Content="Verify ISDB-T Engine (Self-Test)" Click="OnIsdbtSelfTestClick"/>
+                                    </WrapPanel>
+
+                                    <UniformGrid Columns="4" Margin="-4,0">
+                                        <Border Style="{StaticResource LcdPanel}" Margin="4">
+                                            <StackPanel>
+                                                <TextBlock Text="CP OFDM SNR" FontSize="10.5" Foreground="{StaticResource TextMuted}"/>
+                                                <TextBlock x:Name="TxtIsdbtSnr" Text="0.0 dB" FontFamily="Consolas" FontSize="16" FontWeight="Bold" Foreground="#10B981"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Style="{StaticResource LcdPanel}" Margin="4">
+                                            <StackPanel>
+                                                <TextBlock Text="GUARD INTERVAL" FontSize="10.5" Foreground="{StaticResource TextMuted}"/>
+                                                <TextBlock x:Name="TxtIsdbtGi" Text="—" FontFamily="Consolas" FontSize="16" FontWeight="Bold" Foreground="#22D3EE"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Style="{StaticResource LcdPanel}" Margin="4">
+                                            <StackPanel>
+                                                <TextBlock Text="1-SEG MOD / CR" FontSize="10.5" Foreground="{StaticResource TextMuted}"/>
+                                                <TextBlock x:Name="TxtIsdbtModCr" Text="—" FontFamily="Consolas" FontSize="15" FontWeight="Bold" Foreground="#F59E0B"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Style="{StaticResource LcdPanel}" Margin="4">
+                                            <StackPanel>
+                                                <TextBlock Text="FREQ OFFSET" FontSize="10.5" Foreground="{StaticResource TextMuted}"/>
+                                                <TextBlock x:Name="TxtIsdbtOffset" Text="0.0 Hz" FontFamily="Consolas" FontSize="16" FontWeight="Bold" Foreground="#94A3B8"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
                         <!-- Shared Live Spectrum + Scan Progress Bar -->
                         <Border Style="{StaticResource GlassCard}">
                             <StackPanel>
@@ -1098,6 +1160,33 @@
                                             </TextBlock>
                                         </StackPanel>
                                         <TextBlock Grid.Column="2" Text="{Binding ModeBadge}" FontSize="10.5" FontWeight="Bold" Foreground="#F59E0B" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <ListBox x:Name="LstIsdbtChannels" Visibility="Collapsed" SelectionChanged="OnIsdbtChannelSelected">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding Channel, StringFormat=Ch {0}}" FontFamily="Consolas" FontSize="13" FontWeight="Bold" Foreground="#22D3EE" Width="48" VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="1" Margin="6,0">
+                                            <TextBlock Text="{Binding FrequencyMhz, StringFormat={}{0:F3} MHz}" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock FontSize="11" Foreground="{StaticResource TextMuted}">
+                                                <Run Text="GI "/>
+                                                <Run Text="{Binding GuardInterval}"/>
+                                                <Run Text=" · "/>
+                                                <Run Text="{Binding Modulation}"/>
+                                                <Run Text=" "/>
+                                                <Run Text="{Binding CodeRate}"/>
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Text="{Binding SnrDb, StringFormat={}{0:F1} dB}" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="#10B981" VerticalAlignment="Center"/>
                                     </Grid>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>

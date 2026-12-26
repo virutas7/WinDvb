@@ -14,6 +14,7 @@ public partial class MainWindow
     private bool _fmSliderUpdating;
     private string _lastFmListSig = "";
     private string _lastDabListSig = "";
+    private string _lastIsdbtListSig = "";
 
     private void InitRadioTabUi()
     {
@@ -31,6 +32,17 @@ public partial class MainWindow
             }
             // Default to 11B (218.640 MHz)
             CmbDabChannel.SelectedIndex = 25;
+
+            CmbIsdbtChannel.Items.Clear();
+            foreach (var ch in IsdbtConstants.UhfChannels)
+            {
+                CmbIsdbtChannel.Items.Add(new ComboBoxItem
+                {
+                    Content = $"Ch {ch.Channel}  ({ch.FrequencyHz / 1_000_000.0:F3} MHz)",
+                    Tag = ch.Channel
+                });
+            }
+            CmbIsdbtChannel.SelectedIndex = 9; // Ch 23 (527.143 MHz)
         }
         ReloadSavedRadioLists(force: true);
     }
@@ -39,11 +51,15 @@ public partial class MainWindow
     {
         if (!IsLoaded) return;
         bool isFm = RbRadioFm.IsChecked == true;
+        bool isDab = RbRadioDab.IsChecked == true;
+        bool isIsdbt = RbRadioIsdbt.IsChecked == true;
         PanelRadioFm.Visibility = isFm ? Visibility.Visible : Visibility.Collapsed;
-        PanelRadioDab.Visibility = isFm ? Visibility.Collapsed : Visibility.Visible;
+        PanelRadioDab.Visibility = isDab ? Visibility.Visible : Visibility.Collapsed;
+        PanelRadioIsdbt.Visibility = isIsdbt ? Visibility.Visible : Visibility.Collapsed;
         LstFmStations.Visibility = isFm ? Visibility.Visible : Visibility.Collapsed;
-        LstDabServices.Visibility = isFm ? Visibility.Collapsed : Visibility.Visible;
-        TxtRadioListHeader.Text = isFm ? "Saved FM Stations" : "Saved DAB / DAB+ Services";
+        LstDabServices.Visibility = isDab ? Visibility.Visible : Visibility.Collapsed;
+        LstIsdbtChannels.Visibility = isIsdbt ? Visibility.Visible : Visibility.Collapsed;
+        TxtRadioListHeader.Text = isFm ? "Saved FM Stations" : (isDab ? "Saved DAB / DAB+ Services" : "Saved ISDB-T 1-Seg Channels");
     }
 
     private void OnFmSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -180,6 +196,62 @@ public partial class MainWindow
             TuneDabChannel(svc.Channel);
     }
 
+    private void OnIsdbtTuneClick(object sender, RoutedEventArgs e)
+    {
+        int ch = (CmbIsdbtChannel.SelectedItem as ComboBoxItem)?.Tag is int c ? c : 23;
+        TuneIsdbtChannel(ch);
+    }
+
+    private void TuneIsdbtChannel(int ch)
+    {
+        try
+        {
+            StopPlayer();
+            _engine.StartIsdbt1Seg(ch);
+            ApplyCurrentRadioAudioAndGain();
+            TxtIsdbtChBig.Text = $"Ch {ch}";
+            TxtIsdbtFreqBig.Text = $" · {IsdbtConstants.GetFrequencyHz(ch) / 1_000_000.0:F3} MHz";
+            TxtRadioScanStatus.Text = $"Tuned ISDB-T 1-Seg Ch {ch}";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "WinDvb ISDB-T 1-Seg", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OnIsdbtScanClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            StopPlayer();
+            _engine.StartIsdbt1SegScan(14, 69);
+            TxtRadioScanStatus.Text = "Scanning ISDB-T 1-Seg UHF (Ch 14–69)...";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "WinDvb ISDB-T 1-Seg", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OnIsdbtSelfTestClick(object sender, RoutedEventArgs e)
+    {
+        var (passed, summary) = IsdbtOfdmEngine.RunSelfTest();
+        MessageBox.Show(
+            $"ARIB STD-B31 / ABNT NBR 15601 ISDB-T 1-Seg Mode 3 Self-Test:\n\n" +
+            $"Result: {(passed ? "PASS (Bit-Exact)" : "FAIL")}\n" +
+            $"Details: {summary}\n\n" +
+            $"Verified: 2.031746 MS/s Mode 3 2048-FFT -> Cyclic-Prefix GI auto-detect -> +125 Hz offset estimation -> 204-bit TMCC sync & Layer A parameter decoding.",
+            "WinDvb ISDB-T 1-Seg Verification",
+            MessageBoxButton.OK,
+            passed ? MessageBoxImage.Information : MessageBoxImage.Error);
+    }
+
+    private void OnIsdbtChannelSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (LstIsdbtChannels.SelectedItem is SavedIsdbtChannel ch)
+            TuneIsdbtChannel(ch.Channel);
+    }
+
     private void OnRadioStopClick(object sender, RoutedEventArgs e)
     {
         _engine.StopRadio();
@@ -189,7 +261,8 @@ public partial class MainWindow
     private void OnRadioClearListClick(object sender, RoutedEventArgs e)
     {
         if (RbRadioFm.IsChecked == true) _engine.Radio.ClearFmStations();
-        else _engine.Radio.ClearDabServices();
+        else if (RbRadioDab.IsChecked == true) _engine.Radio.ClearDabServices();
+        else _engine.Radio.ClearIsdbtChannels();
         ReloadSavedRadioLists(force: true);
     }
 
@@ -254,6 +327,14 @@ public partial class MainWindow
             _lastDabListSig = dabSig;
             LstDabServices.ItemsSource = dab;
         }
+
+        var isdbt = _engine.Radio.GetSavedIsdbtChannels();
+        string isdbtSig = $"{isdbt.Count}:{string.Join(",", isdbt.Select(x => $"{x.Channel}:{x.GuardInterval}:{x.Modulation}"))}";
+        if (force || isdbtSig != _lastIsdbtListSig)
+        {
+            _lastIsdbtListSig = isdbtSig;
+            LstIsdbtChannels.ItemsSource = isdbt;
+        }
     }
 
     private void RefreshRadioUiTick()
@@ -304,6 +385,21 @@ public partial class MainWindow
             TxtPillDabSync.Text = r.DabFicSync ? "FIC LOCK" : (r.DabTimeSync ? "OFDM SYNC" : "NO SYNC");
             TxtPillDabSync.Foreground = new SolidColorBrush(sync ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x64, 0x74, 0x8B));
             PillDabSync.BorderBrush = new SolidColorBrush(sync ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x28, 0x35, 0x4D));
+        }
+        else if (r.Mode == RadioBandMode.Isdbt)
+        {
+            TxtIsdbtChBig.Text = $"Ch {r.IsdbtChannel}";
+            TxtIsdbtFreqBig.Text = $" · {r.FrequencyMhz:F3} MHz";
+            TxtIsdbtSnr.Text = $"{r.IsdbtSnrDb:F1} dB";
+            TxtIsdbtGi.Text = r.IsdbtGuardInterval;
+            TxtIsdbtModCr.Text = r.IsdbtTmccLocked ? $"{r.IsdbtModulation} {r.IsdbtCodeRate}" : "—";
+            TxtIsdbtOffset.Text = $"{r.IsdbtFreqOffsetHz:+0.0;-0.0;0.0} Hz";
+            TxtIsdbtTmcc.Text = r.IsdbtTmccLocked ? $"TMCC OK ({r.IsdbtTmccFrames})" : "TMCC: —";
+
+            bool sync = r.IsdbtTmccLocked || r.IsdbtOfdmSync;
+            TxtPillIsdbtSync.Text = r.IsdbtTmccLocked ? "TMCC LOCK" : (r.IsdbtOfdmSync ? "OFDM SYNC" : "NO SYNC");
+            TxtPillIsdbtSync.Foreground = new SolidColorBrush(sync ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x64, 0x74, 0x8B));
+            PillIsdbtSync.BorderBrush = new SolidColorBrush(sync ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x28, 0x35, 0x4D));
         }
 
         RenderRadioSpectrum(r.SpectrumBins);

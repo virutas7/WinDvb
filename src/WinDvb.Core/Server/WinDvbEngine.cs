@@ -36,7 +36,7 @@ public sealed class SpectrumPoint
 
 public sealed class WinDvbStatusSnapshot
 {
-    public string AppVersion { get; init; } = "3.3.1";
+    public string AppVersion { get; init; } = "3.4.0";
     public bool Open { get; init; }
     public string DeviceName { get; init; } = "";
     public string DebugInfo { get; init; } = "";
@@ -93,7 +93,7 @@ public sealed class WinDvbStatusSnapshot
 /// </summary>
 public sealed class WinDvbEngine : IDisposable
 {
-    public const string CurrentVersion = "3.3.1";
+    public const string CurrentVersion = "3.4.0";
 
     public RadioEngine Radio { get; } = new();
     private volatile bool _radioActive;
@@ -598,6 +598,26 @@ public sealed class WinDvbEngine : IDisposable
         Rtl2832Device rtl = EnsureRtlDeviceForRadio();
         _radioActive = true;
         Radio.StartDabBandScan(rtl);
+    }
+
+    public void StartIsdbt1Seg(int channel)
+    {
+        StopScan();
+        StopRecording();
+        DetachNativePlayerPipe();
+        Rtl2832Device rtl = EnsureRtlDeviceForRadio();
+        _radioActive = true;
+        Radio.StartIsdbt(rtl, channel);
+    }
+
+    public void StartIsdbt1SegScan(int startCh = 14, int endCh = 69)
+    {
+        StopScan();
+        StopRecording();
+        DetachNativePlayerPipe();
+        Rtl2832Device rtl = EnsureRtlDeviceForRadio();
+        _radioActive = true;
+        Radio.StartIsdbtBandScan(rtl, startCh, endCh);
     }
 
     public void StopRadio()
