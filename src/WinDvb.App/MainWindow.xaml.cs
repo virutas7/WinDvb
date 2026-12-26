@@ -43,6 +43,21 @@ public partial class MainWindow : Window
 {
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
 
+    // Static frozen brushes eliminate per-tick GC allocations across Live, Radio, and Analog views
+    private static readonly SolidColorBrush BrushGreen = Freeze(Color.FromRgb(0x10, 0xB9, 0x81));
+    private static readonly SolidColorBrush BrushMint = Freeze(Color.FromRgb(0x20, 0xE3, 0xA2));
+    private static readonly SolidColorBrush BrushCyan = Freeze(Color.FromRgb(0x22, 0xD3, 0xEE));
+    private static readonly SolidColorBrush BrushAmber = Freeze(Color.FromRgb(0xF5, 0x9E, 0x0B));
+    private static readonly SolidColorBrush BrushSlate = Freeze(Color.FromRgb(0x47, 0x55, 0x69));
+    private static readonly SolidColorBrush BrushBorderDim = Freeze(Color.FromRgb(0x25, 0x36, 0x57));
+    private static readonly SolidColorBrush BrushBorderDim2 = Freeze(Color.FromRgb(0x28, 0x35, 0x4D));
+    private static readonly SolidColorBrush BrushGreenBg = Freeze(Color.FromArgb(0x28, 0x10, 0xB9, 0x81));
+    private static readonly SolidColorBrush BrushLedOffBg = Freeze(Color.FromRgb(0x12, 0x1D, 0x32));
+    private static SolidColorBrush Freeze(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+
+    private readonly DispatcherTimer _settingsSaveTimer;
+    private bool _settingsDirty;
+
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
@@ -105,6 +120,26 @@ public partial class MainWindow : Window
 
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(950) };
         _uiTimer.Tick += (_, _) => RefreshUiTick();
+
+        _settingsSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        _settingsSaveTimer.Tick += (_, _) => FlushSettingsSave();
+    }
+
+    private void QueueSettingsSave()
+    {
+        _settingsDirty = true;
+        _settingsSaveTimer.Stop();
+        _settingsSaveTimer.Start();
+    }
+
+    private void FlushSettingsSave()
+    {
+        _settingsSaveTimer.Stop();
+        if (_settingsDirty)
+        {
+            _settingsDirty = false;
+            _settings.Save();
+        }
     }
 
     private void EnableDarkTitleBar()
@@ -548,7 +583,7 @@ public partial class MainWindow : Window
         _settings.Contrast = (float)SldContrast.Value;
         _settings.Saturation = (float)SldSat.Value;
         _settings.Gamma = (float)SldGamma.Value;
-        _settings.Save();
+        QueueSettingsSave();
         ApplyVideoAdjustments();
     }
 
@@ -558,7 +593,7 @@ public partial class MainWindow : Window
         int ms = (int)Math.Round(SldAudioDelay.Value);
         _settings.AudioDelayMs = ms;
         TxtAudioDelay.Text = $"{ms} ms";
-        _settings.Save();
+        QueueSettingsSave();
         ApplyAudioDelay();
     }
 
@@ -693,7 +728,7 @@ public partial class MainWindow : Window
                     snap.FreqHz, _selectedSid > 0 ? _selectedSid : snap.ActiveSid,
                     _mediaPlayer.IsPlaying, (int)w, (int)h,
                     stats.DecodedVideo, stats.DisplayedPictures, stats.LostPictures,
-                    stats.DecodedAudio, stats.DemuxBitrate);
+                    stats.DecodedAudio, stats.DemuxBitrate, snap.DriverFamily);
             }
             catch { }
         }, ct);
@@ -716,7 +751,7 @@ public partial class MainWindow : Window
         if (!_settingsInitializing)
         {
             _settings.Volume = v;
-            _settings.Save();
+            QueueSettingsSave();
         }
     }
 
@@ -823,11 +858,13 @@ public partial class MainWindow : Window
             switch (e.Key)
             {
                 case Key.D1: NavLiveBtn.IsChecked = true; e.Handled = true; return;
-                case Key.D2: NavScanBtn.IsChecked = true; e.Handled = true; return;
-                case Key.D3: NavDvrBtn.IsChecked = true; e.Handled = true; return;
-                case Key.D4: NavSignalBtn.IsChecked = true; e.Handled = true; return;
-                case Key.D5: NavLabBtn.IsChecked = true; e.Handled = true; return;
-                case Key.D6: NavSettingsBtn.IsChecked = true; e.Handled = true; return;
+                case Key.D2: NavRadioBtn.IsChecked = true; e.Handled = true; return;
+                case Key.D3: NavAnalogBtn.IsChecked = true; e.Handled = true; return;
+                case Key.D4: NavScanBtn.IsChecked = true; e.Handled = true; return;
+                case Key.D5: NavDvrBtn.IsChecked = true; e.Handled = true; return;
+                case Key.D6: NavSignalBtn.IsChecked = true; e.Handled = true; return;
+                case Key.D7: NavLabBtn.IsChecked = true; e.Handled = true; return;
+                case Key.D8: NavSettingsBtn.IsChecked = true; e.Handled = true; return;
             }
         }
 
@@ -863,6 +900,7 @@ public partial class MainWindow : Window
         if (!IsLoaded || sender is not RadioButton rb || rb.Tag is not string tag) return;
         ViewLive.Visibility = tag == "live" ? Visibility.Visible : Visibility.Collapsed;
         ViewRadio.Visibility = tag == "radio" ? Visibility.Visible : Visibility.Collapsed;
+        ViewAnalog.Visibility = tag == "analog" ? Visibility.Visible : Visibility.Collapsed;
         ViewScan.Visibility = tag == "scan" ? Visibility.Visible : Visibility.Collapsed;
         ViewDvr.Visibility = tag == "dvr" ? Visibility.Visible : Visibility.Collapsed;
         ViewSignal.Visibility = tag == "signal" ? Visibility.Visible : Visibility.Collapsed;
@@ -870,6 +908,7 @@ public partial class MainWindow : Window
         ViewSettings.Visibility = tag == "settings" ? Visibility.Visible : Visibility.Collapsed;
 
         if (tag == "radio") InitRadioTabUi();
+        if (tag == "analog") InitAnalogTabUi();
         if (tag == "dvr") ReloadRecordings();
         if (tag == "settings") TxtPendingEvents.Text = (_telemetry?.GetPendingCount() ?? 0).ToString();
 
@@ -1319,8 +1358,8 @@ public partial class MainWindow : Window
         _isOpen = s.Open;
         _isRecording = s.Recording;
 
-        TopStatusDot.Fill = new SolidColorBrush(s.Open ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x47, 0x55, 0x69));
-        LiveDot.Fill = new SolidColorBrush(s.HasLock ? Color.FromRgb(0x10, 0xB9, 0x81) : (s.Open ? Color.FromRgb(0xF5, 0x9E, 0x0B) : Color.FromRgb(0x47, 0x55, 0x69)));
+        TopStatusDot.Fill = s.Open ? BrushGreen : BrushSlate;
+        LiveDot.Fill = s.HasLock ? BrushGreen : (s.Open ? BrushAmber : BrushSlate);
         BtnConnect.Content = s.Open ? Strings.Instance.Disconnect : Strings.Instance.Connect;
         BtnConnect.Style = (Style)FindResource(s.Open ? "DangerButton" : "PrimaryButton");
 
@@ -1335,9 +1374,9 @@ public partial class MainWindow : Window
         TxtNowPlaying.Text = !string.IsNullOrEmpty(s.NowPlayingTitle) ? $"• {s.NowPlayingTitle}" : "";
 
         // Live 3-step Quick-Start Checklist jewel indicators
-        QsDot1.Fill = new SolidColorBrush(_devices.Count > 0 ? Color.FromRgb(0x20, 0xE3, 0xA2) : Color.FromRgb(0x47, 0x55, 0x69));
-        QsDot2.Fill = new SolidColorBrush(_allChannels.Count > 0 ? Color.FromRgb(0x20, 0xE3, 0xA2) : Color.FromRgb(0x47, 0x55, 0x69));
-        QsDot3.Fill = new SolidColorBrush(_isPlaying ? Color.FromRgb(0x20, 0xE3, 0xA2) : Color.FromRgb(0x47, 0x55, 0x69));
+        QsDot1.Fill = _devices.Count > 0 ? BrushMint : BrushSlate;
+        QsDot2.Fill = _allChannels.Count > 0 ? BrushMint : BrushSlate;
+        QsDot3.Fill = _isPlaying ? BrushMint : BrushSlate;
 
         BtnRecord.Content = s.Recording ? $"■ {s.RecordingSec}s ({s.RecordingMb:F1} MB)" : Strings.Instance.Record;
         BtnRecord.Style = (Style)FindResource(s.Recording ? "DangerButton" : "DarkButton");
@@ -1390,6 +1429,10 @@ public partial class MainWindow : Window
         if (ViewRadio.Visibility == Visibility.Visible)
             RefreshRadioUiTick();
 
+        // Analog TV Studio live telemetry refresh
+        if (ViewAnalog.Visibility == Visibility.Visible)
+            RefreshAnalogUiTick();
+
         if (s.LiveServices.Count > 0)
             ReloadChannels();
 
@@ -1403,16 +1446,18 @@ public partial class MainWindow : Window
 
     private static void SetLed(Ellipse dot, Border box, bool on)
     {
-        dot.Fill = new SolidColorBrush(on ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x47, 0x55, 0x69));
-        box.BorderBrush = new SolidColorBrush(on ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x25, 0x36, 0x57));
-        box.Background = new SolidColorBrush(on ? Color.FromArgb(0x28, 0x10, 0xB9, 0x81) : Color.FromRgb(0x12, 0x1D, 0x32));
+        dot.Fill = on ? BrushGreen : BrushSlate;
+        box.BorderBrush = on ? BrushGreen : BrushBorderDim;
+        box.Background = on ? BrushGreenBg : BrushLedOffBg;
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        FlushSettingsSave();
         _sweepCts?.Cancel();
         _uiTimer.Stop();
         ReleaseActivePlaybackResources();
+        try { _updater.Dispose(); } catch { }
         try { _activeEq?.Dispose(); } catch { }
         try { _mediaPlayer?.Dispose(); } catch { }
         try { _libVlc?.Dispose(); } catch { }

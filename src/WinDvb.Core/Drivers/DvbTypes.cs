@@ -42,4 +42,5 @@ public interface IDvbDevice : IDisposable
     DvbTelemetry ReadTelemetry();
     int ReadTsBulk(byte[] buffer, int length, out int win32Error);
     void ResetTsPipe();
+    void AbortTsPipe() { }
 }

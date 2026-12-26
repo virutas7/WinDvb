@@ -1,9 +1,16 @@
 using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
 using WinDvb.App.Localization;
+using WinDvb.Core.Drivers;
+using WinDvb.Core.Drivers.Af9035;
+using WinDvb.Core.Drivers.Tm6010;
+using WinDvb.Core.Radio;
 using WinDvb.Core.Server;
 using WinDvb.Core.Services;
+using WinDvb.Core.Ts;
 
 namespace WinDvb.App;
 
@@ -16,6 +23,12 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        if (e.Args.Any(a => a.Equals("--self-test", StringComparison.OrdinalIgnoreCase)))
+        {
+            RunSelfTestsAndExit();
+            return;
+        }
 
         Settings = AppSettings.Load();
         Strings.Instance.Language = Settings.Language;
@@ -76,5 +89,34 @@ public partial class App : Application
     {
         try { Telemetry?.Dispose(); } catch { }
         base.OnExit(e);
+    }
+
+    private void RunSelfTestsAndExit()
+    {
+        var lines = new List<string>();
+        bool allOk = true;
+
+        void Check(string name, (bool Passed, string Summary) res)
+        {
+            allOk &= res.Passed;
+            lines.Add($"[{(res.Passed ? "PASS" : "FAIL")}] {name}: {res.Summary}");
+        }
+
+        Check("MpegTsEngine (CRC-32 + >64KB Align)", MpegTsEngine.RunSelfTest());
+        Check("Af9035Device (Checksum + Firmwares)", Af9035Device.RunSelfTest());
+        Check("Tm6010IsochDemuxer (Audio BE2LE + BT.601 + XC3028 FW)", Tm6010IsochDemuxer.RunSelfTest());
+        Check("DabFicDecoder (ETSI EN 300 401 Mode I)", DabFicDecoder.RunSelfTest());
+        Check("IsdbtOfdmEngine (Mode 3 GI + TMCC)", IsdbtOfdmEngine.RunSelfTest());
+
+        var phys = DvbDeviceRegistry.DiscoverAllPhysicalTuners();
+        lines.Add($"[INFO] Physical USB Tuners Detected: {phys.Count}");
+        foreach (var t in phys)
+            lines.Add($"       - {t.Name} ({t.VidPid}) Current={t.CurrentDriverService} Required={t.RequiredDriver} Ready={t.IsDriverReady} ProblemCode={t.ProblemCode} NeedsLibUsbK={t.NeedsLibUsbK}");
+
+        string report = string.Join(Environment.NewLine, lines);
+        string outPath = Path.Combine(Path.GetTempPath(), "windvb_selftest.txt");
+        File.WriteAllText(outPath, report);
+        Console.WriteLine(report);
+        Shutdown(allOk ? 0 : 1);
     }
 }

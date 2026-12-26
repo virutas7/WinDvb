@@ -18,6 +18,8 @@ public sealed class WinUsbDeviceInfo
     public string DisplayName { get; init; } = "";
     public bool IsRtlSdrBlogV4 { get; init; }
     public bool IsExperimental { get; init; }
+    public string Transport { get; init; } = "WinUSB";
+    public string RequiredDriver { get; init; } = "WinUSB";
 }
 
 /// <summary>
@@ -40,6 +42,7 @@ public sealed class WinUsbDevice : IDisposable
 
     private SafeFileHandle? _fileHandle;
     private IntPtr _winUsbHandle = IntPtr.Zero;
+    private volatile bool _disposed;
     private readonly object _ctrlLock = new();
 
     public string DevicePath { get; private set; } = "";
@@ -107,6 +110,9 @@ public sealed class WinUsbDevice : IDisposable
 
     [DllImport("winusb.dll", SetLastError = true)]
     private static extern bool WinUsb_FlushPipe(IntPtr InterfaceHandle, byte PipeID);
+
+    [DllImport("winusb.dll", SetLastError = true)]
+    private static extern bool WinUsb_AbortPipe(IntPtr InterfaceHandle, byte PipeID);
 
     [DllImport("winusb.dll", SetLastError = true)]
     private static extern bool WinUsb_SetPipePolicy(IntPtr InterfaceHandle, byte PipeID, uint PolicyType, uint ValueLength, ref uint Value);
@@ -254,6 +260,8 @@ public sealed class WinUsbDevice : IDisposable
     {
         lock (_ctrlLock)
         {
+            if (_disposed || _winUsbHandle == IntPtr.Zero)
+                throw new ObjectDisposedException(nameof(WinUsbDevice));
             var pkt = new WINUSB_SETUP_PACKET
             {
                 RequestType = requestType,
@@ -273,6 +281,7 @@ public sealed class WinUsbDevice : IDisposable
 
     public void ConfigureBulkPipe(byte pipeId, uint timeoutMs)
     {
+        if (_disposed || _winUsbHandle == IntPtr.Zero) return;
         uint t = timeoutMs;
         WinUsb_SetPipePolicy(_winUsbHandle, pipeId, PIPE_TRANSFER_TIMEOUT, 4, ref t);
         WinUsb_ResetPipe(_winUsbHandle, pipeId);
@@ -281,12 +290,20 @@ public sealed class WinUsbDevice : IDisposable
 
     public void ResetBulkPipe(byte pipeId)
     {
+        if (_disposed || _winUsbHandle == IntPtr.Zero) return;
         WinUsb_ResetPipe(_winUsbHandle, pipeId);
         WinUsb_FlushPipe(_winUsbHandle, pipeId);
     }
 
+    public void AbortPipe(byte pipeId)
+    {
+        if (_disposed || _winUsbHandle == IntPtr.Zero) return;
+        WinUsb_AbortPipe(_winUsbHandle, pipeId);
+    }
+
     public int ReadBulk(byte pipeId, byte[] buffer, int length, out int win32Error)
     {
+        if (_disposed || _winUsbHandle == IntPtr.Zero) { win32Error = 6; return -1; }
         if (!WinUsb_ReadPipe(_winUsbHandle, pipeId, buffer, (uint)length, out uint xfer, IntPtr.Zero))
         {
             win32Error = Marshal.GetLastWin32Error();
@@ -298,6 +315,7 @@ public sealed class WinUsbDevice : IDisposable
 
     public int WriteBulk(byte pipeId, byte[] buffer, int length, out int win32Error)
     {
+        if (_disposed || _winUsbHandle == IntPtr.Zero) { win32Error = 6; return -1; }
         if (!WinUsb_WritePipe(_winUsbHandle, pipeId, buffer, (uint)length, out uint xfer, IntPtr.Zero))
         {
             win32Error = Marshal.GetLastWin32Error();
@@ -309,12 +327,16 @@ public sealed class WinUsbDevice : IDisposable
 
     public void Dispose()
     {
-        if (_winUsbHandle != IntPtr.Zero)
+        _disposed = true;
+        lock (_ctrlLock)
         {
-            WinUsb_Free(_winUsbHandle);
-            _winUsbHandle = IntPtr.Zero;
+            if (_winUsbHandle != IntPtr.Zero)
+            {
+                WinUsb_Free(_winUsbHandle);
+                _winUsbHandle = IntPtr.Zero;
+            }
+            _fileHandle?.Dispose();
+            _fileHandle = null;
         }
-        _fileHandle?.Dispose();
-        _fileHandle = null;
     }
 }

@@ -309,12 +309,13 @@ public sealed class RadioEngine : IDisposable
     public void StartIsdbtBandScan(Rtl2832Device rtl, int startCh = 14, int endCh = 69)
     {
         StopScan();
+        StopWorkerOnly();
+        _scanning = true;
         _scanCts = new CancellationTokenSource();
         var ct = _scanCts.Token;
 
         Task.Run(() =>
         {
-            _scanning = true;
             _scanPct = 0;
             _scanFound = 0;
             _scanText = "Initializing ISDB-T 1-Seg UHF scan (Ch 14-69)...";
@@ -524,7 +525,8 @@ public sealed class RadioEngine : IDisposable
                                 Telemetry?.RecordFmRds(_freqHz, _fm.SnrDb, _fm.SignalDbfs, _fm.ClipPct,
                                     R82xxTuner.GainStepsTenthsDb[_gainStepIdx] / 10.0,
                                     _fm.StereoPilotLocked, rds.Synced, rds.PiHex, rds.PsName, rds.Pty,
-                                    rds.RadioText, rds.QualityPct, rds.GoodGroups, issue);
+                                    rds.RadioText, rds.QualityPct, rds.GoodGroups, issue,
+                                    "RTL2832", _fm.AudioRmsDbfs);
                             }
                         }
                         else if (m == RadioBandMode.Dab)
@@ -631,12 +633,14 @@ public sealed class RadioEngine : IDisposable
     public void StartFmBandScan(Rtl2832Device rtl, double startMhz = 87.5, double endMhz = 108.0)
     {
         StopScan();
+        StopWorkerOnly();
+        _scanning = true;
         _scanCts = new CancellationTokenSource();
         var ct = _scanCts.Token;
 
         Task.Run(() =>
         {
-            _scanning = true;
+            var swAll = Stopwatch.StartNew();
             _scanPct = 0;
             _scanFound = 0;
             _scanText = "Initializing FM scanner...";
@@ -741,7 +745,7 @@ public sealed class RadioEngine : IDisposable
 
                 _scanPct = 100;
                 _scanText = $"FM scan complete — {foundStations.Count} station(s) saved";
-                Telemetry?.RecordFmScan(startMhz, endMhz, foundStations.Count, 0,
+                Telemetry?.RecordFmScan(startMhz, endMhz, foundStations.Count, swAll.Elapsed.TotalSeconds,
                     foundStations.Select(s => new { freqMhz = Math.Round(s.FrequencyMhz, 1), name = s.Name, pi = s.PiHex, pty = s.Pty, snrDb = s.SnrDb, stereo = s.Stereo }).ToList());
             }
             catch (Exception ex)
@@ -751,10 +755,10 @@ public sealed class RadioEngine : IDisposable
             finally
             {
                 _scanning = false;
-                if (foundStations.Count > 0 && _rtl != null)
+                if (!ct.IsCancellationRequested && foundStations.Count > 0 && _rtl != null)
                 {
                     var best = foundStations.OrderByDescending(s => s.SnrDb).First();
-                    TuneFm(best.FrequencyHz);
+                    StartFm(_rtl, best.FrequencyHz);
                 }
             }
         }, ct);
@@ -766,12 +770,14 @@ public sealed class RadioEngine : IDisposable
     public void StartDabBandScan(Rtl2832Device rtl)
     {
         StopScan();
+        StopWorkerOnly();
+        _scanning = true;
         _scanCts = new CancellationTokenSource();
         var ct = _scanCts.Token;
 
         Task.Run(() =>
         {
-            _scanning = true;
+            var swAll = Stopwatch.StartNew();
             _scanPct = 0;
             _scanFound = 0;
             _scanText = "Initializing DAB/DAB+ Band III scan...";
@@ -832,7 +838,7 @@ public sealed class RadioEngine : IDisposable
                 _scanText = _scanFound > 0
                     ? $"DAB+ scan complete — {_scanFound} service(s) found"
                     : "DAB+ scan complete — 0 ensembles in range (Band III 5A-13F)";
-                Telemetry?.RecordDabScan(total, _scanFound, 0,
+                Telemetry?.RecordDabScan(total, _scanFound, swAll.Elapsed.TotalSeconds,
                     GetSavedDabServices().Select(s => new { ch = s.Channel, ens = s.EnsembleLabel, svc = s.ServiceLabel, kbps = s.BitrateKbps, dabPlus = s.IsDabPlus }).ToList());
             }
             catch (Exception ex)
@@ -872,6 +878,7 @@ public sealed class RadioEngine : IDisposable
             PilotLevel = _fm.PilotLevel,
             AudioLevelL = _fm.AudioLevelL,
             AudioLevelR = _fm.AudioLevelR,
+            AudioRmsDbfs = _fm.AudioRmsDbfs,
             Rds = _fm.Rds.GetSnapshot(),
             DabChannel = _dabChannel,
             DabTimeSync = _dab.TimeSynced,

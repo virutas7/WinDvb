@@ -17,6 +17,8 @@ const ALLOWED_TYPES = new Set([
   "dab_tune",
   "isdbt_scan",
   "isdbt_tune",
+  "analog_tune",
+  "analog_scan",
   "error"
 ]);
 

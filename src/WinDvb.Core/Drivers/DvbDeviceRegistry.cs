@@ -3,6 +3,7 @@ using Microsoft.Win32;
 using WinDvb.Core.Drivers.Af9035;
 using WinDvb.Core.Drivers.CxUsb;
 using WinDvb.Core.Drivers.Rtl28xx;
+using WinDvb.Core.Drivers.Tm6010;
 using WinDvb.Core.Usb;
 
 namespace WinDvb.Core.Drivers;
@@ -15,16 +16,22 @@ public sealed class DetectedUsbTuner
     public string Name { get; init; } = "";
     public string Family { get; init; } = "";
     public string CurrentDriverService { get; init; } = "";
+    public string RequiredDriver { get; init; } = "WinUSB";
     public bool IsWinUsbBound { get; init; }
+    public bool IsLibUsbKBound { get; init; }
+    public bool IsDriverReady { get; init; }
+    public bool NeedsLibUsbK { get; init; }
+    public int ProblemCode { get; init; }
     public bool IsExperimental { get; init; }
 }
 
 /// <summary>
-/// Registry of all USB DVB-T/T2/C devices matching AndroidDvbDriver's supported hardware database.
+/// Registry of all USB DVB-T/T2/C and Hybrid Analog/Digital devices supported by WinDvb v4.0.0.
+/// Supports both WinUSB (RTL2832U, CXUSB/MyGica, AF9035/IT9135) and libusbK (Hauppauge HVR-900H / TM6010).
 /// </summary>
 public static class DvbDeviceRegistry
 {
-    private record KnownUsbId(ushort Vid, ushort Pid, string Family, string Name);
+    private sealed record KnownUsbId(ushort Vid, ushort Pid, string Family, string Name, string RequiredDriver = "WinUSB");
 
     private static readonly KnownUsbId[] KnownDevices =
     [
@@ -61,14 +68,14 @@ public static class DvbDeviceRegistry
         new(0x15F4, 0x0131, "RTL2832", "Astrometa DVB-T2 (RTL2832P)"),
         new(0x5654, 0xCA42, "RTL2832", "GoTView MasterHD 3 (RTL2832P)"),
 
-        // MyGica / Geniatech CXUSB (Si2157 + Si2168)
+        // MyGica / Geniatech CXUSB (Si2157/Si2141 + Si2168) — DVB-T/T2/C
         new(0x0572, 0xC688, "CXUSB", "MyGica T230 DVB-T/T2/C"),
         new(0x0572, 0xC689, "CXUSB", "MyGica T230C DVB-T/T2/C"),
         new(0x0572, 0xC68A, "CXUSB", "MyGica T230C v2 / T230A DVB-T/T2/C"),
         new(0x0572, 0xC69A, "CXUSB", "MyGica T230C2 DVB-T/T2/C"),
-        new(0x0572, 0x689A, "CXUSB", "MyGica T230A DVB-T/T2/C"),
+        new(0x0572, 0x689A, "CXUSB", "MyGica T230A / PT362 DVB-T/T2/C"),
 
-        // Afatech / ITE AF9035 / IT9135 / IT9303
+        // Afatech / ITE AF9035 / IT9135 / IT9303 — DVB-T
         new(0x15A4, 0x9035, "AF9035", "Afatech AF9035 DVB-T"),
         new(0x15A4, 0x1000, "AF9035", "Afatech AF9035 Reference"),
         new(0x15A4, 0x1001, "AF9035", "Afatech AF9035 Reference"),
@@ -78,20 +85,31 @@ public static class DvbDeviceRegistry
         new(0x048D, 0x9306, "AF9035", "ITE IT9303 DVB-T"),
         new(0x07CA, 0xA835, "AF9035", "AVerMedia AVerTV Volar HD (A835)"),
         new(0x07CA, 0x0837, "AF9035", "AVerMedia HD Volar (A835B)"),
-        new(0x0CCD, 0x0093, "AF9035", "TerraTec Cinergy T Stick Dual RC")
+        new(0x0CCD, 0x0093, "AF9035", "TerraTec Cinergy T Stick Dual RC"),
+
+        // Trident TM6010 / Hauppauge WinTV-HVR-900H (Hybrid Analog + DVB-T + FM — REQUIRES libusbK!)
+        new(0x2040, 0x6600, "TM6010", "Hauppauge WinTV-HVR-900H (TM6010)", "libusbK"),
+        new(0x2040, 0x6601, "TM6010", "Hauppauge WinTV-HVR-900H (TM6010)", "libusbK"),
+        new(0x2040, 0x6610, "TM6010", "Hauppauge WinTV-HVR-900H (TM6010)", "libusbK"),
+        new(0x2040, 0x6611, "TM6010", "Hauppauge WinTV-HVR-900H (TM6010)", "libusbK"),
+        new(0x0CCD, 0x0086, "TM6010", "TerraTec Cinergy Hybrid XE (TM6010)", "libusbK"),
+        new(0x6000, 0x0001, "TM6010", "Trident TM6010 Hybrid TV", "libusbK"),
+        new(0x6000, 0xDEC0, "TM6010", "Trident TM6010 Hybrid TV", "libusbK")
     ];
 
     public static List<WinUsbDeviceInfo> DiscoverDevices()
     {
         var found = new List<WinUsbDeviceInfo>();
+        var seenVidPid = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // 1) WinUSB devices (RTL2832, CXUSB, AF9035)
         foreach (var path in WinUsbDevice.EnumerateAllWinUsbPaths())
         {
-            // Fast pre-filter by VID/PID in device interface path before opening handle (< 15 ms scan)
             string upper = path.ToUpperInvariant();
             KnownUsbId? preMatch = null;
             foreach (var k in KnownDevices)
             {
-                if (upper.Contains($"VID_{k.Vid:X4}") && upper.Contains($"PID_{k.Pid:X4}"))
+                if (k.RequiredDriver == "WinUSB" && upper.Contains($"VID_{k.Vid:X4}") && upper.Contains($"PID_{k.Pid:X4}"))
                 {
                     preMatch = k;
                     break;
@@ -102,14 +120,13 @@ public static class DvbDeviceRegistry
             using var dev = WinUsbDevice.TryOpen(path);
             if (dev == null) continue;
             var match = Array.Find(KnownDevices, k => k.Vid == dev.VendorId && k.Pid == dev.ProductId);
-            if (match == null) continue;
+            if (match == null || match.RequiredDriver != "WinUSB") continue;
 
             string manuf = dev.Manufacturer;
             string prod = dev.Product;
             string serial = dev.SerialNumber;
             bool isBlogV4 = manuf == "RTLSDRBlog" && prod == "Blog V4";
 
-            // On Windows usbccgp, MI_00 iProduct may be overridden as "Bulk-In, Interface"
             if (match.Family == "RTL2832" && dev.VendorId == 0x0BDA && dev.ProductId == 0x2838 && !isBlogV4)
             {
                 if (Rtl2832Device.TryReadEepromStrings(dev, out string eM, out string eP, out string eS))
@@ -121,12 +138,13 @@ public static class DvbDeviceRegistry
                 }
             }
 
-            bool isExperimental = match.Family != "RTL2832";
+            bool isExperimental = match.Family == "AF9035";
             string displayName = isBlogV4
                 ? "RTL-SDR Blog V4 (RTL2832U + R828D)"
                 : (string.IsNullOrWhiteSpace(prod) ? match.Name : $"{match.Name} ({prod})");
-            if (isExperimental) displayName += " [Experimental]";
+            if (isExperimental) displayName += " [Beta]";
 
+            seenVidPid.Add($"{dev.VendorId:X4}:{dev.ProductId:X4}");
             found.Add(new WinUsbDeviceInfo
             {
                 DevicePath = path,
@@ -138,9 +156,36 @@ public static class DvbDeviceRegistry
                 DriverFamily = match.Family,
                 DisplayName = displayName,
                 IsRtlSdrBlogV4 = isBlogV4,
-                IsExperimental = isExperimental
+                IsExperimental = isExperimental,
+                Transport = "WinUSB",
+                RequiredDriver = "WinUSB"
             });
         }
+
+        // 2) libusbK devices (Hauppauge WinTV-HVR-900H / TM6010)
+        foreach (var (vid, pid, devPath, devDesc, _) in LibUsbKDevice.EnumerateDevices())
+        {
+            var match = Array.Find(KnownDevices, k => k.Vid == vid && k.Pid == pid && k.RequiredDriver == "libusbK");
+            if (match == null) continue;
+            string vpKey = $"{vid:X4}:{pid:X4}";
+            if (!seenVidPid.Add(vpKey)) continue;
+
+            found.Add(new WinUsbDeviceInfo
+            {
+                DevicePath = devPath,
+                VendorId = vid,
+                ProductId = pid,
+                Manufacturer = "Hauppauge / Trident",
+                Product = devDesc,
+                DriverFamily = match.Family,
+                DisplayName = $"{match.Name} [Analog+DVB-T+FM]",
+                IsRtlSdrBlogV4 = false,
+                IsExperimental = false,
+                Transport = "libusbK",
+                RequiredDriver = "libusbK"
+            });
+        }
+
         return found;
     }
 
@@ -154,7 +199,6 @@ public static class DvbDeviceRegistry
             using var usbKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\USB");
             if (usbKey == null) return results;
 
-            // Only include devices currently present in the system via SetupAPI (CM_Locate_DevNode)
             foreach (var vp in usbKey.GetSubKeyNames())
             {
                 if (!vp.StartsWith("VID_", StringComparison.OrdinalIgnoreCase)) continue;
@@ -166,10 +210,7 @@ public static class DvbDeviceRegistry
 
                 var match = Array.Find(KnownDevices, k => k.Vid == vid && k.Pid == pid);
                 if (match == null) continue;
-
-                // Prefer MI_00 interface entries when composite USB devices expose MI_00 / MI_01
-                bool isMi01 = vp.Contains("&MI_01", StringComparison.OrdinalIgnoreCase);
-                if (isMi01) continue;
+                if (vp.Contains("&MI_01", StringComparison.OrdinalIgnoreCase)) continue;
 
                 using var vpKey = usbKey.OpenSubKey(vp);
                 if (vpKey == null) continue;
@@ -177,19 +218,25 @@ public static class DvbDeviceRegistry
                 foreach (var inst in vpKey.GetSubKeyNames())
                 {
                     string devInstId = $@"USB\{vp}\{inst}";
-                    if (CM_Locate_DevNodeW(out _, devInstId, 0) != 0) continue; // not currently plugged in
+                    if (CM_Locate_DevNodeW(out uint devInst, devInstId, 0) != 0) continue;
 
                     using var instKey = vpKey.OpenSubKey(inst);
                     if (instKey == null) continue;
 
                     string svc = (instKey.GetValue("Service") as string) ?? "";
-                    bool isWinUsb = string.Equals(svc, "WinUSB", StringComparison.OrdinalIgnoreCase);
+                    if (string.Equals(svc, "usbccgp", StringComparison.OrdinalIgnoreCase)) continue;
+
                     string key = $"{vid:X4}:{pid:X4}:{inst}";
                     if (!seen.Add(key)) continue;
 
-                    // If composite parent uses usbccgp, check MI_00 child service if available
-                    if (string.Equals(svc, "usbccgp", StringComparison.OrdinalIgnoreCase))
-                        continue;
+                    bool isWinUsb = string.Equals(svc, "WinUSB", StringComparison.OrdinalIgnoreCase);
+                    bool isLibUsbK = string.Equals(svc, "libusbK", StringComparison.OrdinalIgnoreCase);
+                    bool needsLibUsbK = match.RequiredDriver == "libusbK" && !isLibUsbK;
+                    bool isReady = match.RequiredDriver == "libusbK" ? isLibUsbK : isWinUsb;
+
+                    int problemCode = 0;
+                    CM_Get_DevNode_Status(out _, out uint prob, devInst, 0);
+                    problemCode = (int)prob;
 
                     results.Add(new DetectedUsbTuner
                     {
@@ -198,8 +245,13 @@ public static class DvbDeviceRegistry
                         Name = match.Name,
                         Family = match.Family,
                         CurrentDriverService = string.IsNullOrWhiteSpace(svc) ? "(none)" : svc,
+                        RequiredDriver = match.RequiredDriver,
                         IsWinUsbBound = isWinUsb,
-                        IsExperimental = match.Family != "RTL2832"
+                        IsLibUsbKBound = isLibUsbK,
+                        IsDriverReady = isReady && problemCode == 0,
+                        NeedsLibUsbK = needsLibUsbK,
+                        ProblemCode = problemCode,
+                        IsExperimental = match.Family == "AF9035"
                     });
                 }
             }
@@ -212,14 +264,15 @@ public static class DvbDeviceRegistry
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
     private static extern int CM_Locate_DevNodeW(out uint pdnDevInst, string pDeviceID, uint ulFlags);
 
-    public static IDvbDevice CreateDevice(WinUsbDeviceInfo info)
+    [DllImport("cfgmgr32.dll")]
+    private static extern int CM_Get_DevNode_Status(out uint pulStatus, out uint pulProblemNumber, uint dnDevInst, uint ulFlags);
+
+    public static IDvbDevice CreateDevice(WinUsbDeviceInfo info) => info.DriverFamily switch
     {
-        return info.DriverFamily switch
-        {
-            "RTL2832" => new Rtl2832Device(info),
-            "CXUSB" => new CxUsbDevice(info),
-            "AF9035" => new Af9035Device(info),
-            _ => throw new NotSupportedException($"Unsupported driver family: {info.DriverFamily}")
-        };
-    }
+        "RTL2832" => new Rtl2832Device(info),
+        "CXUSB" => new CxUsbDevice(info),
+        "AF9035" => new Af9035Device(info),
+        "TM6010" => new HauppaugeTm6010Device(info),
+        _ => throw new NotSupportedException($"Unsupported driver family: {info.DriverFamily}")
+    };
 }

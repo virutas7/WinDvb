@@ -354,13 +354,13 @@ public partial class MainWindow
 
             bool st = r.StereoPilotLocked && !r.ForceMono;
             TxtPillStereo.Text = st ? "STEREO" : "MONO";
-            TxtPillStereo.Foreground = new SolidColorBrush(st ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x64, 0x74, 0x8B));
-            PillFmStereo.BorderBrush = new SolidColorBrush(st ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x28, 0x35, 0x4D));
+            TxtPillStereo.Foreground = st ? BrushGreen : BrushSlate;
+            PillFmStereo.BorderBrush = st ? BrushGreen : BrushBorderDim2;
 
             var rds = r.Rds;
             TxtPillRds.Text = rds.Synced ? $"RDS {rds.QualityPct:F0}%" : "RDS —";
-            TxtPillRds.Foreground = new SolidColorBrush(rds.Synced ? Color.FromRgb(0x22, 0xD3, 0xEE) : Color.FromRgb(0x64, 0x74, 0x8B));
-            PillRdsSync.BorderBrush = new SolidColorBrush(rds.Synced ? Color.FromRgb(0x22, 0xD3, 0xEE) : Color.FromRgb(0x28, 0x35, 0x4D));
+            TxtPillRds.Foreground = rds.Synced ? BrushCyan : BrushSlate;
+            PillRdsSync.BorderBrush = rds.Synced ? BrushCyan : BrushBorderDim2;
 
             TxtRdsPs.Text = !string.IsNullOrWhiteSpace(rds.PsName) ? rds.PsName : (r.Active ? "LISTENING" : "READY");
             TxtRdsRt.Text = !string.IsNullOrWhiteSpace(rds.RadioText) ? rds.RadioText : (rds.Synced ? "RDS locked — waiting for RadioText (Group 2A/2B)..." : "Waiting for 57 kHz RDS subcarrier...");
@@ -383,8 +383,8 @@ public partial class MainWindow
 
             bool sync = r.DabFicSync || r.DabTimeSync;
             TxtPillDabSync.Text = r.DabFicSync ? "FIC LOCK" : (r.DabTimeSync ? "OFDM SYNC" : "NO SYNC");
-            TxtPillDabSync.Foreground = new SolidColorBrush(sync ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x64, 0x74, 0x8B));
-            PillDabSync.BorderBrush = new SolidColorBrush(sync ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x28, 0x35, 0x4D));
+            TxtPillDabSync.Foreground = sync ? BrushGreen : BrushSlate;
+            PillDabSync.BorderBrush = sync ? BrushGreen : BrushBorderDim2;
         }
         else if (r.Mode == RadioBandMode.Isdbt)
         {
@@ -398,8 +398,8 @@ public partial class MainWindow
 
             bool sync = r.IsdbtTmccLocked || r.IsdbtOfdmSync;
             TxtPillIsdbtSync.Text = r.IsdbtTmccLocked ? "TMCC LOCK" : (r.IsdbtOfdmSync ? "OFDM SYNC" : "NO SYNC");
-            TxtPillIsdbtSync.Foreground = new SolidColorBrush(sync ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x64, 0x74, 0x8B));
-            PillIsdbtSync.BorderBrush = new SolidColorBrush(sync ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x28, 0x35, 0x4D));
+            TxtPillIsdbtSync.Foreground = sync ? BrushGreen : BrushSlate;
+            PillIsdbtSync.BorderBrush = sync ? BrushGreen : BrushBorderDim2;
         }
 
         RenderRadioSpectrum(r.SpectrumBins);
@@ -425,7 +425,7 @@ public partial class MainWindow
                 Height = bh,
                 RadiusX = 2,
                 RadiusY = 2,
-                Fill = new SolidColorBrush(pct > 0.7 ? Color.FromRgb(0x10, 0xB9, 0x81) : Color.FromRgb(0x22, 0xD3, 0xEE))
+                Fill = pct > 0.7 ? BrushGreen : BrushCyan
             };
             Canvas.SetLeft(rect, i * (w / bins.Length));
             Canvas.SetTop(rect, h - bh);

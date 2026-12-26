@@ -6,9 +6,10 @@
 
 - **Purpose & spirit:** Built purely for fun, curiosity, and RF tinkering — **vibecoded** with AI coding agents and empirically tested against real hardware (primarily an **RTL-SDR Blog V4**). Contributors and AI agents are encouraged to fork, experiment, fix bugs, and add new RF capabilities.
 - **Core modes:**
-  1. **Live TV (DVB-T):** Native RTL2832U hardware DVB-T demodulator streaming 188-byte MPEG-TS packets directly into LibVLC in RAM (`LiveTsPipeStream`), with DXVA2/D3D11VA hardware decoding ON by default.
-  2. **Radio Studio — FM Radio (RDS):** Native SDR IQ mode (`960 kHz`), WBFM Stereo (19 kHz pilot PLL, 50/75 µs de-emphasis), IEC 62106 RDS decoder (with 1-bit CRC-10 FEC), Smart RF AGC + manual gain, band auto-scanner, and native WinMM 48 kHz stereo PCM audio.
-  3. **Radio Studio — DAB / DAB+ (Band III):** Modeled on `AlbrechtL/welle.io` (38 Band III channels `5A–13F`, `2.048 MS/s` Mode I OFDM, `2048`-FFT, 64-state Rate-1/4 Viterbi FIC decoder, CRC-16-CCITT, FIG `0/1`/`0/2`/`1/0`/`1/1` ensemble & service parser).
+  1. **Live TV (DVB-T/T2/C):** Native RTL2832U, CXUSB/MyGica T230/T230C (`Si2168 + Si2157/Si2141`), AF9035/IT9135 (`AF9033 + IT913x`), and Hauppauge HVR-900H (`TM6010 + ZL10353` via `libusbK`) hardware demodulators streaming 188-byte MPEG-TS packets directly into LibVLC in RAM (`LiveTsPipeStream`), with DXVA2/D3D11VA hardware decoding ON by default.
+  2. **Analog TV Studio (`ViewAnalog`):** Hardware color PAL/SECAM/NTSC + Composite/S-Video + 48 kHz PCM audio on Hauppauge WinTV-HVR-900H (`TM6010 + XC3028L` over `libusbK`), plus experimental RTL2832U software AM video envelope beta.
+  3. **Radio Studio — FM Radio (RDS):** Native SDR IQ mode (`960 kHz`), WBFM Stereo (19 kHz pilot PLL, 50/75 µs de-emphasis), IEC 62106 RDS decoder (with 1-bit CRC-10 FEC), Smart RF AGC + manual gain, band auto-scanner, and native WinMM 48 kHz stereo PCM audio.
+  4. **Radio Studio — DAB / DAB+ (Band III) & ISDB-T 1-Seg:** Modeled on `AlbrechtL/welle.io` (38 Band III channels `5A–13F`, `2.048 MS/s` Mode I OFDM, `2048`-FFT, 64-state Rate-1/4 Viterbi FIC decoder, CRC-16-CCITT, FIG `0/1`/`0/2`/`1/0`/`1/1`) plus experimental Mode 3 ISDB-T 1-Seg (`Ch 14–69`, `+1/7 MHz`, `2.031746 MS/s`, TMCC decoder).
 
 ---
 
@@ -49,15 +50,21 @@ WinDvb/
 ├── README.md                        # Human-facing overview & screenshots
 ├── src/
 │   ├── WinDvb.Core/                 # Hardware drivers, DSP, TS engine, services (net8.0-windows)
-│   │   ├── Usb/WinUsbDevice.cs      # Direct winusb.dll / setupapi.dll P/Invoke
+│   │   ├── Usb/
+│   │   │   ├── WinUsbDevice.cs      # Direct winusb.dll / setupapi.dll P/Invoke
+│   │   │   └── LibUsbKDevice.cs     # Direct libusbK.dll P/Invoke (Isoch + Bulk for TM6010)
 │   │   ├── Drivers/
-│   │   │   ├── DvbDeviceRegistry.cs # Fast VID/PID pre-filtered USB discovery
+│   │   │   ├── DvbDeviceRegistry.cs # Fast VID/PID pre-filtered WinUSB + libusbK discovery
 │   │   │   ├── DvbTypes.cs          # IDvbDevice, DvbTelemetry, DeliverySystem
+│   │   │   ├── EmbeddedFirmware.cs  # Shared embedded firmware resource loader
 │   │   │   ├── Rtl28xx/
 │   │   │   │   ├── Rtl2832Device.cs # RTL2832U DVB-T demod + SDR IQ mode + Bias-T interlock
 │   │   │   │   └── R82xxTuner.cs    # R820T/R820T2/R828D/Blog V4 PLL, BW & 29-step gain table
-│   │   │   ├── Af9035/              # Experimental AF9035 / IT9135 / IT9303
-│   │   │   └── CxUsb/               # Experimental MyGica / Geniatech T230
+│   │   │   ├── CxUsb/               # Full MyGica T230/T230C/T230C2/PT362 (Si2168 + Si2157/41)
+│   │   │   ├── Af9035/              # Beta AF9035 / IT9135 (AF9033 + IT913x, checksum self-test)
+│   │   │   └── Tm6010/              # Full Hauppauge HVR-900H (TM6010 + XC3028L + ZL10353)
+│   │   ├── Analog/
+│   │   │   └── AnalogEngine.cs      # TM6010 HW color TV + RTL2832 AM envelope beta
 │   │   ├── Radio/
 │   │   │   ├── RadioModels.cs       # SavedFmStation, SavedDabService, RadioStore, snapshots
 │   │   │   ├── WinMmAudioOut.cs     # Native winmm.dll 48 kHz 16-bit stereo PCM (16-buffer ring)
@@ -78,7 +85,8 @@ WinDvb/
 │   ├── WinDvb.App/                  # Native WPF UI (net8.0-windows, LibVLCSharp.WPF)
 │   │   ├── Themes/DarkStudioTheme.xaml  # Modern RF Studio theme + custom dark ComboBox template
 │   │   ├── MainWindow.xaml(.cs)     # Live TV, Scan, DVR, Signal, RF Lab, Settings
-│   │   ├── MainWindow.Radio.cs      # Radio Studio (FM RDS + DAB/DAB+ UI & live spectrum)
+│   │   ├── MainWindow.Analog.cs     # Analog TV Studio (WriteableBitmap Bgra32 + HW controls)
+│   │   ├── MainWindow.Radio.cs      # Radio Studio (FM RDS + DAB/DAB+ + ISDB-T 1-Seg)
 │   │   ├── OnboardingWindow.xaml    # Animated 4-step first-run setup guide
 │   │   └── Localization/Strings.cs  # Runtime EN/ES localization
 │   └── WinDvb.Installer/            # Elevated single-file WPF installer + WinUSB/Zadig assistant

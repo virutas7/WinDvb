@@ -28,7 +28,7 @@ public sealed partial class TelemetryService : IDisposable
     [GeneratedRegex(@"[A-Za-z]:\\Users\\[^\\/\r\n""]+", RegexOptions.IgnoreCase)]
     private static partial Regex WinUserPathRegex();
 
-    public TelemetryService(AppSettings settings, string appVersion = "3.4.0")
+    public TelemetryService(AppSettings settings, string appVersion = "4.0.0")
     {
         _settings = settings;
         _appVersion = appVersion;
@@ -187,13 +187,14 @@ public sealed partial class TelemetryService : IDisposable
         long freqHz, int serviceId, bool playing,
         int width, int height,
         int decodedVideo, int displayedPictures, int lostPictures,
-        int decodedAudio, float demuxBitrate)
+        int decodedAudio, float demuxBitrate, string driverFamily = "RTL2832")
     {
         Enqueue("playback_proof", new
         {
             freqMhz = Math.Round(freqHz / 1_000_000.0, 2),
             serviceId,
             playing,
+            driverFamily,
             width,
             height,
             decodedVideo,
@@ -219,13 +220,16 @@ public sealed partial class TelemetryService : IDisposable
     public void RecordFmRds(
         long freqHz, double snrDb, double dbfs, double clipPct, double gainDb,
         bool stereoPilot, bool rdsSynced, string piHex, string psName, string pty,
-        string radioText, double rdsQualityPct, long rdsGroups, string? issue = null)
+        string radioText, double rdsQualityPct, long rdsGroups, string? issue = null,
+        string driverFamily = "RTL2832", double audioRmsDbfs = -90)
     {
         Enqueue("fm_rds", new
         {
             freqMhz = Math.Round(freqHz / 1_000_000.0, 2),
+            driverFamily,
             snrDb = Math.Round(snrDb, 1),
             dbfs = Math.Round(dbfs, 1),
+            audioRmsDbfs = Math.Round(audioRmsDbfs, 1),
             clipPct = Math.Round(clipPct, 2),
             gainDb = Math.Round(gainDb, 1),
             stereoPilot,
@@ -237,6 +241,45 @@ public sealed partial class TelemetryService : IDisposable
             rdsQualityPct = Math.Round(rdsQualityPct, 0),
             rdsGroups,
             issue = issue == null ? null : Sanitize(issue, 120)
+        });
+    }
+
+    public void RecordAnalogTune(
+        string mode, string driverFamily, long freqHz, string standard, string input,
+        int width, int height, double fps, bool hsyncLock, bool vsyncLock, bool colorLock,
+        int agcAgain, int chromaMag, int noise, int adcEnv, double audioRmsDbfs, string? issue = null)
+    {
+        Enqueue("analog_tune", new
+        {
+            mode,
+            driverFamily,
+            freqMhz = Math.Round(freqHz / 1_000_000.0, 2),
+            standard,
+            input,
+            width,
+            height,
+            fps = Math.Round(fps, 1),
+            hsyncLock,
+            vsyncLock,
+            colorLock,
+            agcAgain,
+            chromaMag,
+            noise,
+            adcEnv,
+            audioRmsDbfs = Math.Round(audioRmsDbfs, 1),
+            issue = issue == null ? null : Sanitize(issue, 120)
+        });
+    }
+
+    public void RecordAnalogScan(string mode, string standard, int stepsScanned, int carriersFound, double durationSec)
+    {
+        Enqueue("analog_scan", new
+        {
+            mode,
+            standard,
+            stepsScanned,
+            carriersFound,
+            durationSec = Math.Round(durationSec, 1)
         });
     }
 

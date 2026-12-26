@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
         xmlns:loc="clr-namespace:WinDvb.App.Localization"
-        Title="WinDvb 3.4.0"
+        Title="WinDvb 4.0.0"
         Icon="windvb.ico"
         Width="1400" Height="860"
         MinWidth="1080" MinHeight="700"
@@ -38,7 +38,7 @@
                     <Image Source="windvb.ico" Width="28" Height="28" Margin="0,0,9,0"/>
                     <TextBlock Text="WinDvb" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"/>
                     <Border Background="#1822D3EE" BorderBrush="#5522D3EE" BorderThickness="1" CornerRadius="8" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="3.4" FontSize="10.5" FontWeight="Bold" Foreground="#67E8F9"/>
+                        <TextBlock Text="4.0" FontSize="10.5" FontWeight="Bold" Foreground="#67E8F9"/>
                     </Border>
                 </StackPanel>
 
@@ -123,6 +123,14 @@
                             <Path Data="M4,9 L20,9 L20,20 L4,20 Z M6,9 L17,3 M9,14.5 A2.5,2.5 0 1,1 9,14.49 M14,13 L17,13 M14,16 L17,16"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.6" Fill="Transparent" Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center"/>
                             <TextBlock Text="Radio" FontSize="10.5" Margin="0,4,0,0" HorizontalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                        </StackPanel>
+                    </RadioButton>
+
+                    <RadioButton x:Name="NavAnalogBtn" Style="{StaticResource NavRailButton}" GroupName="MainNav" Tag="analog" Checked="OnNavChecked">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Path Data="M3,6 L21,6 L21,18 L3,18 Z M7,2 L12,6 L17,2 M7,10 L14,10 L14,15 L7,15 Z M17,10 L18.5,10 M17,13 L18.5,13"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.6" Fill="Transparent" Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Analog" FontSize="10.5" Margin="0,4,0,0" HorizontalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                         </StackPanel>
                     </RadioButton>
 
@@ -796,10 +804,24 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource GlassCard}">
+                    <Border Style="{StaticResource GlassCard}" Margin="0,0,0,14">
                         <StackPanel>
                             <TextBlock Text="Driver Diagnostics" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
                             <TextBox x:Name="TxtDebugInfo" IsReadOnly="True" FontFamily="Consolas" Foreground="#93C5FD" Text="No active device"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource GlassCard}">
+                        <StackPanel>
+                            <TextBlock Text="Open-Source Credits &amp; Attributions (GPL-3.0)" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <TextBlock FontSize="12" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" LineHeight="19">
+                                WinDvb v4.0.0 is built for learning &amp; RF experimentation with inspiration and ports from:&#x0a;
+                                • signalwareltd/AndroidDvbDriver (RTL2832U, CXUSB Si2168/Si2157, AF9035/IT9135)&#x0a;
+                                • osmocom/rtl-sdr &amp; rtlsdrblog/rtl-sdr-blog (Blog V4 28.8 MHz R828D tuning)&#x0a;
+                                • AlbrechtL/welle.io (DAB / DAB+ Mode I OFDM &amp; FIC architecture)&#x0a;
+                                • LinuxTV v4l-dvb (tm6000, xc2028, zl10353, si2168, af9035 references)&#x0a;
+                                • VideoLAN LibVLCSharp · libusbK · Zadig (libwdi) · AlexandreRouma/SDRPlusPlus UI inspiration
+                            </TextBlock>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -1192,6 +1214,186 @@
                             </ListBox.ItemTemplate>
                         </ListBox>
                     </DockPanel>
+                </Border>
+            </Grid>
+
+            <!-- ================= VIEW 7: ANALOG TV STUDIO (TM6010 HW COLOR + RTL BETA) ================= -->
+            <Grid x:Name="ViewAnalog" Visibility="Collapsed" Margin="20,16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="340"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Amber Zadig libusbK Hint Banner (shown only if TM6010 is bound to WinUSB) -->
+                <Border x:Name="BannerAnalogLibUsbK" Grid.Row="0" Grid.ColumnSpan="3" Visibility="Collapsed"
+                        Background="#28F59E0B" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="10"
+                        Padding="14,9" Margin="0,0,0,12">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource DarkButton}" Content="Open Zadig" Padding="10,4" Margin="12,0,0,0" Click="OnOpenZadig"/>
+                        <TextBlock x:Name="TxtAnalogBanner" Text="TM6010 requires libusbK driver in Zadig." Foreground="#FCD34D" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                    </DockPanel>
+                </Border>
+
+                <!-- Left: Video Canvas + Sync Telemetry -->
+                <DockPanel Grid.Row="1" Grid.Column="0">
+                    <Border DockPanel.Dock="Top" Style="{StaticResource GlassCard}" Padding="14,10" Margin="0,0,0,12">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border x:Name="PillAnalogH" Background="#121D32" BorderBrush="#253657" BorderThickness="1" CornerRadius="8" Padding="8,3" Margin="0,0,6,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse x:Name="DotAnalogH" Width="7" Height="7" Fill="#475569" Margin="0,0,5,0"/>
+                                        <TextBlock Text="HSYNC" FontSize="10.5" FontWeight="Bold"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border x:Name="PillAnalogV" Background="#121D32" BorderBrush="#253657" BorderThickness="1" CornerRadius="8" Padding="8,3" Margin="0,0,6,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse x:Name="DotAnalogV" Width="7" Height="7" Fill="#475569" Margin="0,0,5,0"/>
+                                        <TextBlock Text="VSYNC" FontSize="10.5" FontWeight="Bold"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border x:Name="PillAnalogC" Background="#121D32" BorderBrush="#253657" BorderThickness="1" CornerRadius="8" Padding="8,3">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse x:Name="DotAnalogC" Width="7" Height="7" Fill="#475569" Margin="0,0,5,0"/>
+                                        <TextBlock Text="COLOR" FontSize="10.5" FontWeight="Bold"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="Analog TV Studio" FontSize="17" FontWeight="Bold" Margin="0,0,10,0"/>
+                                <Border Background="#1822D3EE" BorderBrush="#5522D3EE" BorderThickness="1" CornerRadius="7" Padding="8,2" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <TextBlock x:Name="TxtAnalogModeBadge" Text="STANDBY" FontSize="10.5" FontWeight="Bold" Foreground="#67E8F9"/>
+                                </Border>
+                                <TextBlock x:Name="TxtAnalogResFps" Text="IDLE" FontFamily="Consolas" FontSize="12" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <Border DockPanel.Dock="Bottom" Style="{StaticResource GlassCard}" Padding="12,8" Margin="0,12,0,0">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="Audio:" FontSize="11" Foreground="{StaticResource TextMuted}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <ProgressBar x:Name="PbAnalogVu" Width="90" Height="8" Maximum="100" Value="0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock x:Name="TxtAnalogMetrics" Text="AGC: — · Chroma: — · Noise: — · ADC: — · Audio: — dBFS" FontFamily="Consolas" FontSize="11.5" Foreground="#93C5FD" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </Border>
+
+                    <Border Background="#05080F" BorderBrush="#233454" BorderThickness="1" CornerRadius="12" ClipToBounds="True">
+                        <Grid>
+                            <Image x:Name="ImgAnalogVideo" Stretch="Uniform" RenderOptions.BitmapScalingMode="LowQuality"/>
+                            <TextBlock x:Name="TxtAnalogStandby" Text="Analog TV ready (Hauppauge HVR-900H / TM6010 hardware color · RTL2832U envelope beta).&#x0a;Press Start to begin capture."
+                                       Foreground="{StaticResource TextMuted}" FontSize="13.5" TextAlignment="Center"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+                </DockPanel>
+
+                <!-- Right: Controls & Saved Carriers -->
+                <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource GlassCard}" Padding="14">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="Frequency (MHz)" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,0,0,4"/>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Style="{StaticResource DarkButton}" Content="-0.25" Padding="9,5" Click="OnAnalogStepDown"/>
+                                <TextBox x:Name="TxtAnalogFreq" Grid.Column="1" Text="471.25" FontFamily="Consolas" FontSize="14" FontWeight="Bold" HorizontalContentAlignment="Center" Margin="6,0"/>
+                                <Button Grid.Column="2" Style="{StaticResource DarkButton}" Content="+0.25" Padding="9,5" Click="OnAnalogStepUp"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Standard" FontSize="11.5" Foreground="{StaticResource TextMuted}" Margin="0,0,0,3"/>
+                                    <ComboBox x:Name="CmbAnalogStd"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Input" FontSize="11.5" Foreground="{StaticResource TextMuted}" Margin="0,0,0,3"/>
+                                    <ComboBox x:Name="CmbAnalogInput"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Text="Audio Source" FontSize="11.5" Foreground="{StaticResource TextMuted}" Margin="0,0,0,3"/>
+                            <ComboBox x:Name="CmbAnalogAudio" Margin="0,0,0,12"/>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Style="{StaticResource PrimaryButton}" Content="▶ Start Analog" Click="OnAnalogStartClick"/>
+                                <Button Grid.Column="2" Style="{StaticResource DangerButton}" Content="■ Stop" Padding="14,6" Click="OnAnalogStopClick"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Style="{StaticResource DarkButton}" Content="Scan VHF+UHF" Click="OnAnalogScanClick"/>
+                                <Button Grid.Column="2" Style="{StaticResource DarkButton}" Content="📷 Local PNG" Padding="10,6" Click="OnAnalogSnapshotClick"/>
+                            </Grid>
+
+                            <ProgressBar x:Name="PbAnalogScan" Height="5" Maximum="100" Value="0" Margin="0,0,0,4"/>
+                            <TextBlock x:Name="TxtAnalogStatus" Text="Ready" FontSize="11" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                            <!-- Color Controls -->
+                            <TextBlock Text="Hardware Picture Controls" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                            <TextBlock Text="Brightness" FontSize="10.5" Foreground="{StaticResource TextMuted}"/>
+                            <Slider x:Name="SldAnalogBright" Minimum="0" Maximum="255" Value="54" ValueChanged="OnAnalogColorChanged" Margin="0,0,0,4"/>
+                            <TextBlock Text="Contrast" FontSize="10.5" Foreground="{StaticResource TextMuted}"/>
+                            <Slider x:Name="SldAnalogContrast" Minimum="0" Maximum="255" Value="130" ValueChanged="OnAnalogColorChanged" Margin="0,0,0,4"/>
+                            <TextBlock Text="Saturation" FontSize="10.5" Foreground="{StaticResource TextMuted}"/>
+                            <Slider x:Name="SldAnalogSat" Minimum="0" Maximum="255" Value="80" ValueChanged="OnAnalogColorChanged" Margin="0,0,0,4"/>
+                            <TextBlock Text="Hue" FontSize="10.5" Foreground="{StaticResource TextMuted}"/>
+                            <Slider x:Name="SldAnalogHue" Minimum="0" Maximum="255" Value="0" ValueChanged="OnAnalogColorChanged" Margin="0,0,0,8"/>
+
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                <CheckBox x:Name="ChkAnalogSwapUv" Content="Swap U/V" Margin="0,0,14,0" Checked="OnAnalogSwapUvChanged" Unchecked="OnAnalogSwapUvChanged"/>
+                                <Button Style="{StaticResource DarkButton}" Content="Force Color" Padding="9,3" Click="OnAnalogForceColorClick"/>
+                            </StackPanel>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="38"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="BtnAnalogMute" Grid.Column="0" Style="{StaticResource DarkButton}" Content="🔊" Padding="8,4" Click="OnAnalogMuteClick"/>
+                                <Slider x:Name="SldAnalogVol" Grid.Column="1" Minimum="0" Maximum="100" Value="85" VerticalAlignment="Center" Margin="8,0" ValueChanged="OnAnalogVolChanged"/>
+                                <TextBlock x:Name="TxtAnalogVol" Grid.Column="2" Text="85%" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                            </Grid>
+
+                            <DockPanel Margin="0,0,0,6">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource DarkButton}" Content="Clear" Padding="8,2" FontSize="10.5" Click="OnAnalogClearListClick"/>
+                                <TextBlock Text="Detected Carriers" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <ListBox x:Name="LstAnalogChannels" Height="130" Background="#0A101D" BorderBrush="#233454" SelectionChanged="OnAnalogChannelSelected">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding SignalScore, StringFormat={}{0}%}" FontFamily="Consolas" Foreground="#10B981" FontSize="11" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding Label}" FontSize="12" FontWeight="SemiBold"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </StackPanel>
+                    </ScrollViewer>
                 </Border>
             </Grid>
         </Grid>

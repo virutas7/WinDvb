@@ -60,6 +60,7 @@ public sealed class FmDemodulator
     public double ClipPct { get; private set; }
     public double AudioLevelL { get; private set; }
     public double AudioLevelR { get; private set; }
+    public double AudioRmsDbfs { get; private set; } = -90;
 
     public RdsDecoder Rds => _rds;
 
@@ -120,6 +121,8 @@ public sealed class FmDemodulator
         int inBandCount = 0;
         int clipCount = 0;
         double audPeakL = 0, audPeakR = 0;
+        double audPowSum = 0;
+        int audFrames = 0;
         int outIdx = 0;
 
         const float scale = 1f / 128f;
@@ -231,6 +234,8 @@ public sealed class FmDemodulator
 
             audPeakL = Math.Max(audPeakL, Math.Abs(outL));
             audPeakR = Math.Max(audPeakR, Math.Abs(outR));
+            audPowSum += 0.5 * (outL * outL + outR * outR);
+            audFrames++;
 
             if (outIdx + 1 < audioOut.Length)
             {
@@ -250,6 +255,7 @@ public sealed class FmDemodulator
         PilotLevel = Math.Round(Math.Clamp(_pilotMagAvg * 1000.0, 0, 100), 1);
         AudioLevelL = Math.Round(audPeakL * 100.0, 0);
         AudioLevelR = Math.Round(audPeakR * 100.0, 0);
+        AudioRmsDbfs = audFrames > 0 ? Math.Round(20.0 * Math.Log10(Math.Max(1e-5, Math.Sqrt(audPowSum / audFrames))), 1) : -90;
 
         return outIdx;
     }

@@ -121,6 +121,7 @@ public sealed class RadioStatusSnapshot
     public double PilotLevel { get; init; }
     public double AudioLevelL { get; init; }
     public double AudioLevelR { get; init; }
+    public double AudioRmsDbfs { get; init; } = -90;
     public RdsSnapshot Rds { get; init; } = new();
 
     // DAB / DAB+ state

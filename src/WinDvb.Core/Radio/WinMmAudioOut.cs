@@ -172,6 +172,60 @@ public sealed class WinMmAudioOut : IDisposable
         }
     }
 
+    public void WritePcm16(ReadOnlySpan<byte> pcm16Le)
+    {
+        if (_disposed || _hWaveOut == IntPtr.Zero || pcm16Le.Length < 2) return;
+
+        lock (_lock)
+        {
+            if (_disposed || _hWaveOut == IntPtr.Zero) return;
+
+            int byteLen = Math.Min(pcm16Le.Length & ~1, _buffers[_nextIdx].Length);
+            int idx = _nextIdx;
+            IntPtr hdrPtr = _hdrPtrs[idx];
+            var hdr = Marshal.PtrToStructure<WAVEHDR>(hdrPtr);
+
+            int spins = 0;
+            while ((hdr.dwFlags & WHDR_DONE) == 0 && (hdr.dwFlags & WHDR_PREPARED) != 0 && spins < 8)
+            {
+                Thread.Sleep(2);
+                hdr = Marshal.PtrToStructure<WAVEHDR>(hdrPtr);
+                spins++;
+            }
+            if ((hdr.dwFlags & WHDR_DONE) == 0 && (hdr.dwFlags & WHDR_PREPARED) != 0)
+                return;
+
+            uint hdrSize = (uint)Marshal.SizeOf<WAVEHDR>();
+            if ((hdr.dwFlags & WHDR_PREPARED) != 0)
+                waveOutUnprepareHeader(_hWaveOut, hdrPtr, hdrSize);
+
+            byte[] dst = _buffers[idx];
+            float vol = _muted ? 0f : _volume;
+            for (int i = 0; i + 1 < byteLen; i += 2)
+            {
+                short s = (short)(pcm16Le[i] | (pcm16Le[i + 1] << 8));
+                int scaled = (int)(s * vol);
+                if (scaled > 32767) scaled = 32767;
+                else if (scaled < -32768) scaled = -32768;
+                dst[i] = (byte)(scaled & 0xFF);
+                dst[i + 1] = (byte)((scaled >> 8) & 0xFF);
+            }
+
+            hdr = new WAVEHDR
+            {
+                lpData = _bufHandles[idx].AddrOfPinnedObject(),
+                dwBufferLength = (uint)byteLen,
+                dwFlags = 0
+            };
+            Marshal.StructureToPtr(hdr, hdrPtr, false);
+
+            if (waveOutPrepareHeader(_hWaveOut, hdrPtr, hdrSize) == 0)
+                waveOutWrite(_hWaveOut, hdrPtr, hdrSize);
+
+            _nextIdx = (idx + 1) % BufferCount;
+        }
+    }
+
     public void Reset()
     {
         lock (_lock)

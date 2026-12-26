@@ -13,7 +13,7 @@ public sealed class UpdateInfo
     public bool IsUpdateAvailable { get; init; }
 }
 
-public sealed class UpdateService
+public sealed class UpdateService : IDisposable
 {
     private const string LatestReleaseApi = "https://api.github.com/repos/virutas7/WinDvb/releases/latest";
     private readonly HttpClient _http;
@@ -21,9 +21,11 @@ public sealed class UpdateService
     public UpdateService()
     {
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("WinDvb/3.4.0");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd($"WinDvb/{WinDvb.Core.Server.WinDvbEngine.CurrentVersion}");
         _http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
     }
+
+    public void Dispose() => _http.Dispose();
 
     public async Task<UpdateInfo?> CheckForUpdateAsync(string currentVersion, CancellationToken ct = default)
     {
@@ -82,7 +84,7 @@ public sealed class UpdateService
         try
         {
             using var dlClient = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
-            dlClient.DefaultRequestHeaders.UserAgent.ParseAdd("WinDvb/3.2.0");
+            dlClient.DefaultRequestHeaders.UserAgent.ParseAdd($"WinDvb/{WinDvb.Core.Server.WinDvbEngine.CurrentVersion}");
             using var resp = await dlClient.GetAsync(installerUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return null;
 

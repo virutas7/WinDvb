@@ -56,7 +56,10 @@ public sealed class MpegTsEngine
     private readonly byte[] _carry = new byte[188];
     private int _carryLen;
     private byte[] _workBuf = new byte[64 * 1024];
-    private readonly byte[] _alignedOut = new byte[64 * 1024];
+    private byte[] _alignedOut = new byte[64 * 1024];
+    private long _servicesVersion;
+
+    public long ServicesVersion => Volatile.Read(ref _servicesVersion);
 
     private readonly byte[] _patBuf = new byte[2048];
     private int _patLen, _patExpected;
@@ -199,6 +202,8 @@ public sealed class MpegTsEngine
 
         int outPos = 0;
         int pos = 0;
+        if (_alignedOut.Length < workLen)
+            _alignedOut = new byte[Math.Max(workLen, _alignedOut.Length * 2)];
         while (pos + 188 <= workLen)
         {
             if (work[pos] != 0x47 || (pos + 376 <= workLen && work[pos + 188] != 0x47))
@@ -207,11 +212,8 @@ public sealed class MpegTsEngine
                 pos++;
                 continue;
             }
-            if (outPos + 188 <= _alignedOut.Length)
-            {
-                Array.Copy(work, pos, _alignedOut, outPos, 188);
-                outPos += 188;
-            }
+            Array.Copy(work, pos, _alignedOut, outPos, 188);
+            outPos += 188;
             ParsePacket(work, pos);
             Interlocked.Increment(ref _totalPackets);
             pos += 188;
@@ -281,7 +283,7 @@ public sealed class MpegTsEngine
 
     private void ParsePatSection(byte[] sec, int len)
     {
-        if (len < 12 || sec[0] != 0x00) return;
+        if (len < 12 || sec[0] != 0x00 || !VerifyMpegCrc32(sec.AsSpan(0, len))) return;
         _tsid = (sec[3] << 8) | sec[4];
         int end = len - 4;
         for (int p = 8; p + 4 <= end; p += 4)
@@ -338,7 +340,7 @@ public sealed class MpegTsEngine
 
     private static ProgramInfo? ParsePmtSection(int sid, int pmtPid, byte[] sec, int len)
     {
-        if (len < 16 || sec[0] != 0x02) return null;
+        if (len < 16 || sec[0] != 0x02 || !VerifyMpegCrc32(sec.AsSpan(0, len))) return null;
         int pcrPid = ((sec[8] & 0x1F) << 8) | sec[9];
         int progInfoLen = ((sec[10] & 0x0F) << 8) | sec[11];
         int p = 12 + progInfoLen;
@@ -477,6 +479,47 @@ public sealed class MpegTsEngine
         return pkt;
     }
 
+    public static bool VerifyMpegCrc32(ReadOnlySpan<byte> section)
+    {
+        if (section.Length < 4) return false;
+        uint crc = 0xFFFFFFFF;
+        for (int i = 0; i < section.Length; i++)
+        {
+            crc ^= (uint)section[i] << 24;
+            for (int b = 0; b < 8; b++)
+                crc = (crc & 0x80000000) != 0 ? (crc << 1) ^ 0x04C11DB7 : crc << 1;
+        }
+        return crc == 0;
+    }
+
+    public static (bool Passed, string Summary) RunSelfTest()
+    {
+        var eng = new MpegTsEngine();
+        byte[] pat = eng.BuildSingleProgramPat(101, 0x0100, 0);
+        // PAT section starts at index 5, length = 16 (12 + 4 CRC)
+        bool validCrc = VerifyMpegCrc32(pat.AsSpan(5, 16));
+        byte[] corrupt = (byte[])pat.Clone();
+        corrupt[10] ^= 0x55;
+        bool rejectCorrupt = !VerifyMpegCrc32(corrupt.AsSpan(5, 16));
+
+        // Test >64 KB alignment buffer growth (400 packets = 75,200 bytes)
+        const int numPkts = 400;
+        byte[] big = new byte[numPkts * 188];
+        for (int i = 0; i < numPkts; i++)
+        {
+            int o = i * 188;
+            big[o] = 0x47;
+            big[o + 1] = 0x1F;
+            big[o + 2] = 0xFF;
+            big[o + 3] = 0x10;
+        }
+        int aligned = eng.FeedAndAlign(big, big.Length, out _);
+        bool bigOk = aligned == big.Length;
+
+        bool passed = validCrc && rejectCorrupt && bigOk;
+        return (passed, $"CRC32={validCrc}/{rejectCorrupt}, Align75KB={aligned}/{big.Length}");
+    }
+
     private static uint MpegCrc32(byte[] data, int off, int len)
     {
         uint crc = 0xFFFFFFFF;
@@ -519,7 +562,7 @@ public sealed class MpegTsEngine
 
     private void ParseSdtSection(byte[] sec, int len)
     {
-        if (len < 15 || sec[0] != 0x42) return;
+        if (len < 15 || sec[0] != 0x42 || !VerifyMpegCrc32(sec.AsSpan(0, len))) return;
         int end = len - 4, p = 11;
         while (p + 5 <= end)
         {
@@ -561,6 +604,7 @@ public sealed class MpegTsEngine
                                     DeliverySystem = _sys,
                                     Group = svcType == 0x02 ? "Radio" : "TV"
                                 };
+                                Interlocked.Increment(ref _servicesVersion);
                             }
                         }
                     }
@@ -601,7 +645,7 @@ public sealed class MpegTsEngine
     private void ParseEitSection(byte[] sec, int len)
     {
         // Only section 0x00 (Present event) for actual TS (table_id 0x4E)
-        if (len < 18 || sec[0] != 0x4E || sec[6] != 0x00) return;
+        if (len < 18 || sec[0] != 0x4E || sec[6] != 0x00 || !VerifyMpegCrc32(sec.AsSpan(0, len))) return;
         int sid = (sec[3] << 8) | sec[4];
         int end = len - 4;
         int p = 14;

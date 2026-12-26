@@ -4,6 +4,41 @@ All notable changes to **WinDvb** are documented in this file.
 
 ---
 
+## [4.0.0] — 2026-12-27 — Multi-Chipset Drivers, Hauppauge HVR-900H (TM6010) Analog TV Studio & Full Audit
+
+### Major New Features
+- **Full Conexant CXUSB / MyGica Driver (No More Stub!):**
+  - Complete native C# WinUSB port of `Si2168` demodulator + `Si2157`/`Si2141` tuner from `signalwareltd/AndroidDvbDriver` with embedded firmwares (`dvbdemodsi2168{a20,a30,b40,d60}01fw`, `dvbtunersi21{58a20,41a10}01fw`).
+  - Supports **MyGica T230, T230C, T230C v2, T230C2, and PT362** for **DVB-T, DVB-T2, and DVB-C** with automatic lock-transition streaming resync and real quarter-dB CNR telemetry.
+- **Full Afatech AF9035 / ITE IT9135 Driver (Beta, No More Stub!):**
+  - Complete native C# WinUSB port of `Af9035DvbDevice`, `Af9033Demod` (bit-exact register tables), and `It913xTuner` with embedded firmwares (`dvbusbaf903502fw`, `dvbusbit913501fw`, `dvbusbit913502fw`), 16-bit one's-complement framing checksum, and SNR/BER telemetry.
+- **Hauppauge WinTV-HVR-900H (`TM6010 + XC3028L + ZL10353`) via `libusbK`:**
+  - Added full `LibUsbKDevice` P/Invoke wrapper (`libusbK.dll`) supporting High-Speed Isochronous + Bulk transfers — solving Windows WinUSB **Code 10** (`STATUS_DEVICE_POWER_FAILURE`) caused by TM6010's AltSetting 0 isochronous endpoint.
+  - Bundled `xc3028L-v36.fw` / `xc3028-v27.fw` firmwares (plus optional `%APPDATA%\WinDvb\firmware\` override).
+  - Supports **DVB-T digital TV** (`ZL10353` demodulator with even-register I2C read workaround) AND **full hardware color Analog TV** (`PAL-B/G/I/DK/M`, `SECAM-L`, `NTSC-M`, Composite/S-Video, 48 kHz BE→LE PCM audio).
+- **New Analog TV Studio Tab (`ViewAnalog`, `Ctrl+3`):**
+  - Live `WriteableBitmap` (`Bgra32`) canvas with HSync / VSync / ColorLock LEDs, hardware picture controls (Brightness, Contrast, Saturation, Hue), Force Color & Swap U/V toggles, VHF+UHF carrier scanner, local PNG snapshots, and audio VU metering.
+  - Includes **experimental RTL2832U software AM video envelope beta** (`384×288` grayscale) so RTL-SDR owners can inspect analog video sync bars too!
+  - Automatic amber warning banner if a TM6010/HVR-900H is bound to `WinUSB` instead of `libusbK`.
+
+### Full Code Audit Fixes & Optimizations
+- **`MpegTsEngine.cs`:** Fixed silent packet truncation when aligned chunks exceed `64 KB` (dynamic `_alignedOut` growth) and added **MPEG-2 CRC-32 validation** on PAT, PMT, SDT, and EIT sections so RF noise can never inject corrupt channel names/PIDs. Added lock-free `ServicesVersion` counter to avoid redundant disk merges.
+- **`WinUsbDevice.cs`:** Added `_disposed` guards across all P/Invoke operations, `WinUsb_AbortPipe`, and `Transport` / `RequiredDriver` metadata.
+- **`WinDvbEngine.cs`:** Added `_recordLock` around `.TS` DVR writes, moved `OpenDevice(0)` outside `_devLock` (`EnsureDeviceOpen()`), added `AbortTsPipe()` before pump thread join to eliminate shutdown stalls, and coordinated clean mutual exclusion across Digital TV, Radio, and Analog engines.
+- **`R82xxTuner.cs`:** Tracked `_lastFreqHz` so `ApplyBlogV4LiveOptions()` never accidentally enables the notch filter inside FM (`85–112 MHz`) or DAB (`172–242 MHz`) bands.
+- **`RadioEngine.cs`:** Fixed USB race by calling `StopWorkerOnly()` and setting `_scanning = true` before launching band scans, reported real scan durations (`swAll.Elapsed.TotalSeconds`) to telemetry, and restarted the 2-thread worker cleanly after FM auto-scan.
+- **`MainWindow` Performance:** Replaced every per-tick `new SolidColorBrush(...)` allocation with static `Frozen` brushes, debounced slider `AppSettings.Save()` writes (`400 ms`), disposed `UpdateService`, and added `WinDvb.exe --self-test` running **5 deterministic subsystem checks**.
+- **Installer v4.0.0:** Upgraded Step 3 USB assistant to differentiate `WinUSB` vs `libusbK` (explicitly warning TM6010/HVR-900H users to pick `libusbK` in Zadig to prevent Code 10) and cleaned empty directories on uninstall.
+
+### Telemetry v4 (Numeric Only — Zero Media Uploaded)
+- Added anonymous numeric `analog_tune` and `analog_scan` events (`tools/telemetry-worker/worker.js` updated), enriched `playback_proof` with `driverFamily`, and enriched `fm_rds` with `driverFamily` + `audioRmsDbfs`.
+- **Privacy guarantee preserved:** WinDvb never silently captures or uploads screenshots, video frames, or audio clips. Local PNG snapshots are strictly user-triggered and stored only on disk.
+
+### Open-Source Credits
+- Added an **Open-Source Credits & Attributions** card in **Settings** and `README.md` crediting `AndroidDvbDriver`, `rtl-sdr-blog`, `welle.io`, LinuxTV `v4l-dvb`, `LibVLCSharp`, `libusbK`, `Zadig`, and `SDR++`.
+
+---
+
 ## [3.4.0] — 2026-12-26 — ISDB-T 1-Seg (LATAM / Japan), First-Run Crash Fix & Community Update
 
 ### Community Note

@@ -23,6 +23,7 @@ namespace WinDvb.Installer;
 public partial class SetupWindow : Window
 {
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    private const string SetupVersion = "4.0.0";
     private const string OfficialZadigUrl = "https://github.com/pbatard/libwdi/releases/download/v1.5.1/zadig-2.9.exe";
 
     [DllImport("dwmapi.dll", PreserveSig = true)]
@@ -87,21 +88,21 @@ public partial class SetupWindow : Window
         BtnCancel.Content = _es ? "Cancelar" : "Cancel";
 
         P0Sub.Text = _es
-            ? "Instala WinDvb 3.4.0 en Archivos de programa con Radio Studio (FM RDS + DAB/DAB+), aceleración GPU activa y asistente WinUSB."
-            : "Installs WinDvb 3.4.0 system-wide into Program Files with Radio Studio (FM RDS + DAB/DAB+), hardware decoding ON, and live WinUSB guidance.";
-        P0H.Text = _es ? "Novedades en WinDvb 3.4.0 — Radio Studio (FM RDS + DAB/DAB+):" : "What's new in WinDvb 3.4.0 — Radio Studio (FM RDS + DAB/DAB+):";
+            ? "Instala WinDvb 4.0.0 en Archivos de programa con drivers multi-chipset (RTL2832, MyGica Si2168, AF9035, Hauppauge HVR-900H TM6010) y TV Analógica."
+            : "Installs WinDvb 4.0.0 system-wide with multi-chipset drivers (RTL2832, MyGica Si2168, AF9035, Hauppauge HVR-900H TM6010) & Analog TV Studio.";
+        P0H.Text = _es ? "Novedades en WinDvb 4.0.0 — Multi-Chipset & Analog Studio:" : "What's new in WinDvb 4.0.0 — Multi-Chipset & Analog Studio:";
         P0F1.Text = _es
-            ? "•  Nuevo Radio Studio nativo: FM Estéreo + decodificador RDS completo (PI/PS/RT/PTY/AF) y escáner con guardado persistente"
-            : "•  New native Radio Studio: WBFM Stereo + full IEC 62106 RDS decoder (PI/PS/RT/PTY/AF) with persistent station scanner";
+            ? "•  Drivers completos para MyGica T230/T230C (Si2168+Si2157 DVB-T/T2/C) y AF9035/IT9135 (sin stubs)"
+            : "•  Full drivers for MyGica T230/T230C (Si2168+Si2157 DVB-T/T2/C) & AF9035/IT9135 (no stubs!)";
         P0F2.Text = _es
-            ? "•  Motor DAB / DAB+ Banda III (5A–13F) basado en welle.io (Mode I OFDM 2048-FFT + Viterbi FIC + auto-test integrado)"
-            : "•  Band III DAB / DAB+ engine (5A–13F) modeled on welle.io (Mode I OFDM 2048-FFT + Viterbi FIC + built-in self-test)";
+            ? "•  Nuevo soporte Hauppauge WinTV-HVR-900H (TM6010+XC3028L+ZL10353) vía libusbK: TV Analógica color + DVB-T + FM"
+            : "•  New Hauppauge WinTV-HVR-900H (TM6010+XC3028L+ZL10353) via libusbK: Color Analog TV + DVB-T + FM";
         P0F3.Text = _es
-            ? "•  Nuevo diseño limpio Modern RF Studio (retirando el tema Frutiger Aero de la 3.2) con AGC inteligente y espectro en vivo"
-            : "•  Clean new Modern RF Studio UI (retiring v3.2 Frutiger Aero) with Smart RF AGC, Stereo VU meters & live spectrum";
+            ? "•  Nueva pestaña Analog TV Studio (PAL/SECAM/NTSC, Composite/S-Video, escáner) + beta envelope para RTL2832"
+            : "•  New Analog TV Studio tab (PAL/SECAM/NTSC, Composite/S-Video, scanner) + RTL2832 envelope beta";
         P0F4.Text = _es
-            ? "•  Reproducción LibVLC cero HTTP, Lab RF, actualizaciones auto y asistente WinUSB"
-            : "•  Native zero-HTTP LibVLC playback, RF Lab, auto-updater & live WinUSB assistant";
+            ? "•  Auditoría completa: CRC-32 MPEG-TS, buffers >64KB, pinceles congelados y telemetría v4 numérica"
+            : "•  Full code audit: MPEG-TS CRC-32, >64KB buffers, zero-GC frozen brushes & numeric telemetry v4";
 
         P1Sub.Text = _es
             ? "WinDvb es software libre de código abierto bajo licencia GNU GPL-3.0:"
@@ -110,18 +111,18 @@ public partial class SetupWindow : Window
             ? "Conecta tu receptor USB ahora. Este asistente revisa el registro cada 2 segundos."
             : "Plug in your USB DVB tuner now. This assistant automatically checks Windows Registry every 2 seconds.";
         ZadigGuide.Text = _es
-            ? "1. Pulsa el botón para descargar y abrir Zadig 2.9 oficial firmado (ya elevado).\n2. Menú: Options → List All Devices → elige tu receptor (Interface 0).\n3. Selecciona WinUSB → Replace Driver. Esta pantalla se pondrá en verde sola."
-            : "1. Click the button below to download & run official signed Zadig 2.9 (already elevated).\n2. Menu: Options → List All Devices → pick your tuner (Interface 0).\n3. Choose WinUSB → Replace Driver. This screen turns green automatically.";
+            ? "1. Pulsa el botón para descargar y abrir Zadig 2.9 oficial firmado (ya elevado).\n2. Menú: Options → List All Devices → elige tu receptor.\n3. RTL2832/MyGica/AF9035 → elige WinUSB. Hauppauge HVR-900H / TM6010 → elige libusbK (evita Error Código 10)."
+            : "1. Click below to download & run official signed Zadig 2.9 (elevated).\n2. Menu: Options → List All Devices → pick your tuner.\n3. RTL2832/MyGica/AF9035 → pick WinUSB. Hauppauge HVR-900H / TM6010 → pick libusbK (prevents Code 10 error).";
         BtnLaunchZadig.Content = _es
             ? "Descargar y abrir Zadig 2.9 oficial (Admin)"
             : "Download & Launch Official Zadig 2.9 (Admin)";
         DetailText.Text = _es
-            ? "Extrayendo WinDvb 3.4.0 y LibVLC integrado en Archivos de programa..."
-            : "Extracting WinDvb 3.4.0 & embedded LibVLC binaries to Program Files...";
+            ? $"Extrayendo WinDvb {SetupVersion} y LibVLC integrado en Archivos de programa..."
+            : $"Extracting WinDvb {SetupVersion} & embedded LibVLC binaries to Program Files...";
         P5Title.Text = _es ? "✓ ¡Instalación completada!" : "✓ Installation Complete!";
         P5Sub.Text = _es
-            ? "WinDvb 3.4.0 se ha instalado en Archivos de programa con accesos directos y desinstalador."
-            : "WinDvb 3.4.0 is installed in Program Files with shortcuts and Windows uninstaller. Click Finish to launch!";
+            ? $"WinDvb {SetupVersion} se ha instalado en Archivos de programa con accesos directos y desinstalador."
+            : $"WinDvb {SetupVersion} is installed in Program Files with shortcuts and Windows uninstaller. Click Finish to launch!";
 
         string[] labels = _es
             ? ["Bienvenida", "Licencia (GPL-3.0)", "Carpeta y opciones", "Driver WinUSB", "Instalación", "Finalizado"]
@@ -168,8 +169,8 @@ public partial class SetupWindow : Window
         }
         else
         {
-            Title = _es ? "Instalador de WinDvb 3.4.0 (Administrador)" : "WinDvb 3.4.0 Setup (Administrator)";
-            TitleText.Text = _es ? "Instalar WinDvb 3.4.0" : "Install WinDvb 3.4.0";
+            Title = _es ? $"Instalador de WinDvb {SetupVersion} (Administrador)" : $"WinDvb {SetupVersion} Setup (Administrator)";
+            TitleText.Text = _es ? $"Instalar WinDvb {SetupVersion}" : $"Install WinDvb {SetupVersion}";
             BtnAction.Content = _page switch
             {
                 3 => _es ? "Instalar" : "Install",
@@ -209,30 +210,45 @@ public partial class SetupWindow : Window
     private void PollUsbTuners()
     {
         var tuners = DvbDeviceRegistry.DiscoverAllPhysicalTuners();
-        var ready = tuners.Where(t => t.IsWinUsbBound).ToList();
-        if (ready.Count > 0)
+        var ready = tuners.Where(t => t.IsDriverReady).ToList();
+        var needK = tuners.Where(t => t.NeedsLibUsbK).ToList();
+        if (ready.Count > 0 && needK.Count == 0)
         {
             UsbLed.Fill = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
-            UsbTitle.Text = _es ? $"WinUSB listo ✅ — {ready[0].Name}" : $"WinUSB Ready ✅ — {ready[0].Name}";
+            UsbTitle.Text = _es
+                ? $"{ready[0].RequiredDriver} listo ✅ — {ready[0].Name}"
+                : $"{ready[0].RequiredDriver} Ready ✅ — {ready[0].Name}";
             UsbDetail.Text = _es
-                ? $"VID:PID {ready[0].VidPid} ya usa WinUSB. Puedes pulsar Instalar directamente."
-                : $"VID:PID {ready[0].VidPid} is already bound to WinUSB. Click Install to continue.";
+                ? $"VID:PID {ready[0].VidPid} ya usa {ready[0].CurrentDriverService}. Puedes pulsar Instalar directamente."
+                : $"VID:PID {ready[0].VidPid} is bound to {ready[0].CurrentDriverService}. Click Install to continue.";
+        }
+        else if (needK.Count > 0)
+        {
+            UsbLed.Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
+            UsbTitle.Text = _es
+                ? $"⚠ {needK[0].Name} necesita libusbK (NO WinUSB)"
+                : $"⚠ {needK[0].Name} requires libusbK (NOT WinUSB)";
+            UsbDetail.Text = _es
+                ? $"Actual: {needK[0].CurrentDriverService}" + (needK[0].ProblemCode != 0 ? $" (Código {needK[0].ProblemCode})" : "") + ". En Zadig elige 'libusbK' para evitar Error Código 10."
+                : $"Current: {needK[0].CurrentDriverService}" + (needK[0].ProblemCode != 0 ? $" (Code {needK[0].ProblemCode})" : "") + ". Pick 'libusbK' in Zadig to avoid Code 10.";
         }
         else if (tuners.Count > 0)
         {
             UsbLed.Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
-            UsbTitle.Text = _es ? $"Detectado: {tuners[0].Name} (necesita WinUSB)" : $"Detected: {tuners[0].Name} (needs WinUSB)";
+            UsbTitle.Text = _es
+                ? $"Detectado: {tuners[0].Name} (necesita {tuners[0].RequiredDriver})"
+                : $"Detected: {tuners[0].Name} (needs {tuners[0].RequiredDriver})";
             UsbDetail.Text = _es
-                ? $"Driver actual: {tuners[0].CurrentDriverService}. Usa Zadig para cambiar Interface 0 a WinUSB."
-                : $"Current driver: {tuners[0].CurrentDriverService}. Use Zadig to switch Interface 0 to WinUSB.";
+                ? $"Driver actual: {tuners[0].CurrentDriverService}. Usa Zadig para cambiarlo a {tuners[0].RequiredDriver}."
+                : $"Current driver: {tuners[0].CurrentDriverService}. Use Zadig to bind {tuners[0].RequiredDriver}.";
         }
         else
         {
             UsbLed.Fill = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B));
             UsbTitle.Text = _es ? "Ningún sintonizador DVB USB conectado ahora" : "No DVB USB tuner plugged in right now";
             UsbDetail.Text = _es
-                ? "Puedes continuar igualmente y vincular WinUSB cuando conectes el pincho."
-                : "You can still install now and bind WinUSB later when you plug in your tuner.";
+                ? "Puedes continuar igualmente y vincular WinUSB / libusbK cuando conectes el pincho."
+                : "You can still install now and bind WinUSB / libusbK later when you plug in your tuner.";
         }
     }
 
@@ -246,7 +262,7 @@ public partial class SetupWindow : Window
             if (!File.Exists(dest))
             {
                 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("WinDvb-Setup/3.4.0");
+                http.DefaultRequestHeaders.UserAgent.ParseAdd($"WinDvb-Setup/{SetupVersion}");
                 var bytes = await http.GetByteArrayAsync(OfficialZadigUrl);
                 await File.WriteAllBytesAsync(dest, bytes);
             }
@@ -397,7 +413,7 @@ public partial class SetupWindow : Window
                 Dispatcher.Invoke(() =>
                 {
                     ProgressBar.Value = 35;
-                    StatusText.Text = _es ? "Extrayendo WinDvb 3.4.0 y LibVLC en Archivos de programa..." : "Extracting WinDvb 3.4.0 & embedded LibVLC...";
+                    StatusText.Text = _es ? $"Extrayendo WinDvb {SetupVersion} y LibVLC en Archivos de programa..." : $"Extracting WinDvb {SetupVersion} & embedded LibVLC...";
                 });
                 Directory.CreateDirectory(_installDir);
 
@@ -435,8 +451,8 @@ public partial class SetupWindow : Window
                 }
 
                 using var key = Registry.LocalMachine.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\WinDvb");
-                key.SetValue("DisplayName", "WinDvb — Digital TV Player (WinUSB)");
-                key.SetValue("DisplayVersion", "3.4.0");
+                key.SetValue("DisplayName", "WinDvb — Digital, Analog TV & Radio Studio");
+                key.SetValue("DisplayVersion", SetupVersion);
                 key.SetValue("Publisher", "virutas7");
                 key.SetValue("InstallLocation", _installDir);
                 key.SetValue("DisplayIcon", exePath);
@@ -477,7 +493,7 @@ public partial class SetupWindow : Window
             var payload = new
             {
                 installedAtUtc = DateTimeOffset.UtcNow.ToString("O"),
-                installerVersion = "3.4.0",
+                installerVersion = SetupVersion,
                 installDurationMs = durationMs,
                 winUsbReady,
                 tunersDetected,
@@ -510,6 +526,11 @@ public partial class SetupWindow : Window
                 {
                     try { File.Delete(file); } catch { }
                 }
+                foreach (var sub in Directory.GetDirectories(_installDir, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length))
+                {
+                    try { Directory.Delete(sub, false); } catch { }
+                }
+                try { Directory.Delete(_installDir, false); } catch { }
             }
 
             Dispatcher.Invoke(() => { ProgressBar.Value = 100; StatusText.Text = _es ? "WinDvb ha sido desinstalado." : "WinDvb has been uninstalled."; });

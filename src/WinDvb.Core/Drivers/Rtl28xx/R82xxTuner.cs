@@ -18,6 +18,7 @@ public sealed class R82xxTuner
     private readonly byte[] _regs = new byte[NUM_REGS];
 
     private int _currentBwMhz;
+    private long _lastFreqHz;
     private bool _initDone;
 
     public bool HasLock { get; private set; }
@@ -285,6 +286,7 @@ public sealed class R82xxTuner
 
     public bool Tune(long freqHz, int bwMhz)
     {
+        _lastFreqHz = freqHz;
         if (_isBlogV4) _rtl.SetGpioOutputBit(5, true);
         _rtl.SetI2cGate(true);
         try
@@ -319,7 +321,9 @@ public sealed class R82xxTuner
         try
         {
             WriteRegMask(0x0c, Math.Clamp(BlogV4VgaCode, 0, 0x0F), 0x9f);
-            WriteRegMask(0x17, BlogV4NotchEnabled ? 0x08 : 0x00, 0x08);
+            bool inNotchBand = _lastFreqHz > 0 && (_lastFreqHz <= 2_200_000L || (_lastFreqHz >= 85_000_000L && _lastFreqHz <= 112_000_000L) || (_lastFreqHz >= 172_000_000L && _lastFreqHz <= 242_000_000L));
+            int openD = (BlogV4NotchEnabled && !inNotchBand) ? 0x08 : 0x00;
+            WriteRegMask(0x17, openD, 0x08);
         }
         finally { _rtl.SetI2cGate(false); }
     }
@@ -444,6 +448,7 @@ public sealed class R82xxTuner
 
     public bool TuneSdr(long freqHz, int bwHz, bool manualGain, int gainTenthsDb)
     {
+        _lastFreqHz = freqHz;
         if (_isBlogV4) _rtl.SetGpioOutputBit(5, true); // VHF/UHF path (no HF upconverter)
         _rtl.SetI2cGate(true);
         try

@@ -228,6 +228,7 @@ public sealed class Rtl2832Device : IDvbDevice
     }
 
     public void ResetTsPipe() => _usb?.ResetBulkPipe(0x81);
+    public void AbortTsPipe() => _usb?.AbortPipe(0x81);
 
     // =========================================================================
     // Native RTL2832U SDR / IQ Mode (for FM Radio + RDS and DAB / DAB+)

@@ -4,8 +4,10 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
+using WinDvb.Core.Analog;
 using WinDvb.Core.Drivers;
 using WinDvb.Core.Drivers.Rtl28xx;
+using WinDvb.Core.Drivers.Tm6010;
 using WinDvb.Core.Radio;
 using WinDvb.Core.Services;
 using WinDvb.Core.Ts;
@@ -36,9 +38,10 @@ public sealed class SpectrumPoint
 
 public sealed class WinDvbStatusSnapshot
 {
-    public string AppVersion { get; init; } = "3.4.0";
+    public string AppVersion { get; init; } = WinDvbEngine.CurrentVersion;
     public bool Open { get; init; }
     public string DeviceName { get; init; } = "";
+    public string DriverFamily { get; init; } = "";
     public string DebugInfo { get; init; } = "";
     public bool IsBlogV4 { get; init; }
     public bool IsExperimental { get; init; }
@@ -93,10 +96,13 @@ public sealed class WinDvbStatusSnapshot
 /// </summary>
 public sealed class WinDvbEngine : IDisposable
 {
-    public const string CurrentVersion = "3.4.0";
+    public const string CurrentVersion = "4.0.0";
 
     public RadioEngine Radio { get; } = new();
+    public AnalogEngine Analog { get; } = new();
     private volatile bool _radioActive;
+    private volatile bool _analogActive;
+    private long _lastMergedServicesVersion = -1;
 
     private sealed class StreamClient
     {
@@ -140,6 +146,7 @@ public sealed class WinDvbEngine : IDisposable
     private volatile int _scanFound;
     private DvbTelemetry _lastTel = new();
 
+    private readonly object _recordLock = new();
     private FileStream? _recordFs;
     private string _recordFile = "";
     private long _recordBytes;
@@ -155,6 +162,7 @@ public sealed class WinDvbEngine : IDisposable
         Port = port;
         Telemetry = telemetry;
         Radio.Telemetry = telemetry;
+        Analog.Telemetry = telemetry;
         _savedChannels = ChannelStore.Load();
     }
 
@@ -217,7 +225,7 @@ public sealed class WinDvbEngine : IDisposable
         int startCh, int endCh, IProgress<SpectrumPoint>? progress = null, CancellationToken ct = default)
     {
         var results = new List<SpectrumPoint>();
-        lock (_devLock) { if (_device == null) OpenDevice(0); }
+        EnsureDeviceOpen();
 
         await Task.Run(() =>
         {
@@ -528,13 +536,17 @@ public sealed class WinDvbEngine : IDisposable
 
     public void CloseDevice()
     {
+        StopAnalog();
         StopRadio();
         StopScan();
         StopRecording();
         DetachNativePlayerPipe();
         _pumpCts?.Cancel();
+        lock (_devLock) { try { _device?.AbortTsPipe(); } catch { } }
         _pumpThread?.Join(800);
         _pumpThread = null;
+        _pumpCts?.Dispose();
+        _pumpCts = null;
 
         foreach (var kv in _streamClients)
         {
@@ -552,6 +564,77 @@ public sealed class WinDvbEngine : IDisposable
         _bitrateMbps = 0;
     }
 
+    private void EnsureDeviceOpen()
+    {
+        bool needOpen;
+        lock (_devLock) needOpen = _device == null;
+        if (needOpen) OpenDevice(0);
+    }
+
+    public string GetActiveDriverFamily()
+    {
+        lock (_devLock) return _deviceInfo?.DriverFamily ?? "";
+    }
+
+    public IDvbDevice? GetActiveDevice()
+    {
+        lock (_devLock) return _device;
+    }
+
+    public void StartAnalogTv(long freqHz, AnalogVideoStandard std, AnalogInputSource input, AudioMuxSource amux)
+    {
+        StopRadio();
+        StopScan();
+        StopRecording();
+        DetachNativePlayerPipe();
+        EnsureDeviceOpen();
+
+        IDvbDevice? dev;
+        lock (_devLock) dev = _device;
+        if (dev is HauppaugeTm6010Device tmDev)
+        {
+            _analogActive = true;
+            Analog.StartTm6010(tmDev, freqHz, std, input, amux);
+        }
+        else if (dev is Rtl2832Device rtlDev)
+        {
+            _analogActive = true;
+            Analog.StartRtlExperimental(rtlDev, freqHz, std);
+        }
+        else
+        {
+            throw new NotSupportedException("Analog TV requires a Hauppauge HVR-900H (TM6010 / libusbK) or an RTL2832U dongle (experimental envelope beta).");
+        }
+    }
+
+    public void StartAnalogScan(AnalogVideoStandard std)
+    {
+        StopRadio();
+        StopScan();
+        StopRecording();
+        DetachNativePlayerPipe();
+        EnsureDeviceOpen();
+
+        IDvbDevice? dev;
+        lock (_devLock) dev = _device;
+        if (dev is HauppaugeTm6010Device tmDev)
+        {
+            _analogActive = true;
+            Analog.StartAnalogScan(tmDev, std);
+        }
+        else
+        {
+            throw new NotSupportedException("Hardware analog carrier scan requires a Hauppauge HVR-900H (TM6010 / libusbK).");
+        }
+    }
+
+    public void StopAnalog()
+    {
+        if (!_analogActive && !Analog.IsActive) return;
+        Analog.Stop();
+        _analogActive = false;
+    }
+
     public void SetBlogV4Options(int vgaCode, bool notchEnabled)
     {
         _blogV4VgaCode = Math.Clamp(vgaCode, 0, 15);
@@ -562,6 +645,7 @@ public sealed class WinDvbEngine : IDisposable
 
     public void StartFmRadio(long freqHz)
     {
+        StopAnalog();
         StopScan();
         StopRecording();
         DetachNativePlayerPipe();
@@ -572,6 +656,7 @@ public sealed class WinDvbEngine : IDisposable
 
     public void StartDabRadio(string channel)
     {
+        StopAnalog();
         StopScan();
         StopRecording();
         DetachNativePlayerPipe();
@@ -582,6 +667,7 @@ public sealed class WinDvbEngine : IDisposable
 
     public void StartFmBandScan(double startMhz = 87.5, double endMhz = 108.0)
     {
+        StopAnalog();
         StopScan();
         StopRecording();
         DetachNativePlayerPipe();
@@ -592,6 +678,7 @@ public sealed class WinDvbEngine : IDisposable
 
     public void StartDabBandScan()
     {
+        StopAnalog();
         StopScan();
         StopRecording();
         DetachNativePlayerPipe();
@@ -602,6 +689,7 @@ public sealed class WinDvbEngine : IDisposable
 
     public void StartIsdbt1Seg(int channel)
     {
+        StopAnalog();
         StopScan();
         StopRecording();
         DetachNativePlayerPipe();
@@ -612,6 +700,7 @@ public sealed class WinDvbEngine : IDisposable
 
     public void StartIsdbt1SegScan(int startCh = 14, int endCh = 69)
     {
+        StopAnalog();
         StopScan();
         StopRecording();
         DetachNativePlayerPipe();
@@ -629,26 +718,28 @@ public sealed class WinDvbEngine : IDisposable
 
     private Rtl2832Device EnsureRtlDeviceForRadio()
     {
+        EnsureDeviceOpen();
         lock (_devLock)
         {
-            if (_device == null) OpenDevice(0);
             if (_device is not Rtl2832Device rtl)
-                throw new NotSupportedException("FM/DAB+ SDR Radio mode requires an RTL2832U-based dongle (RTL-SDR Blog V4/V3, R820T/R828D).");
+                throw new NotSupportedException("FM/DAB+/ISDB-T SDR Radio mode requires an RTL2832U-based dongle (RTL-SDR Blog V4/V3, R820T/R828D).");
             return rtl;
         }
     }
 
     public void Tune(long freqHz, int bwHz, DeliverySystem sys)
     {
+        StopAnalog();
         StopRadio();
         _tuning = true;
         try
         {
+            EnsureDeviceOpen();
             lock (_devLock)
             {
-                if (_device == null) OpenDevice(0);
                 _lastTel = new DvbTelemetry();
                 _bitrateMbps = 0;
+                _lastMergedServicesVersion = -1;
                 _device!.Tune(freqHz, bwHz, sys);
                 _currentFreqHz = freqHz;
                 _currentBwHz = bwHz;
@@ -688,7 +779,7 @@ public sealed class WinDvbEngine : IDisposable
                 lock (_devLock) dev = _device;
                 if (dev == null) break;
 
-                if (_tuning || _radioActive)
+                if (_tuning || _radioActive || _analogActive)
                 {
                     Thread.Sleep(50);
                     continue;
@@ -718,13 +809,20 @@ public sealed class WinDvbEngine : IDisposable
                         int alignedLen = _ts.FeedAndAlign(buf, n, out byte[] aligned);
                         if (alignedLen > 0)
                         {
-                            MergeLiveServices();
+                            long ver = _ts.ServicesVersion;
+                            if (ver != _lastMergedServicesVersion)
+                            {
+                                _lastMergedServicesVersion = ver;
+                                MergeLiveServices();
+                            }
                             windowBytes += alignedLen;
 
-                            var rec = _recordFs;
-                            if (rec != null)
+                            lock (_recordLock)
                             {
-                                try { rec.Write(aligned, 0, alignedLen); _recordBytes += alignedLen; } catch { }
+                                if (_recordFs != null)
+                                {
+                                    try { _recordFs.Write(aligned, 0, alignedLen); _recordBytes += alignedLen; } catch { }
+                                }
                             }
 
                             _nativePipe?.Enqueue(aligned, alignedLen);
@@ -909,7 +1007,8 @@ public sealed class WinDvbEngine : IDisposable
     public void StartRegionScan(string region, int startCh = 21, int endCh = 48, int bwMhz = 8, DeliverySystem sys = DeliverySystem.DVBT)
     {
         if (_scanning) return;
-        lock (_devLock) { if (_device == null) OpenDevice(0); }
+        EnsureDeviceOpen();
+        _scanCts?.Dispose();
         _scanCts = new CancellationTokenSource();
         var ct = _scanCts.Token;
         _scanning = true;
@@ -984,6 +1083,8 @@ public sealed class WinDvbEngine : IDisposable
     public void StopScan()
     {
         _scanCts?.Cancel();
+        _scanCts?.Dispose();
+        _scanCts = null;
         _scanning = false;
     }
 
@@ -1024,23 +1125,29 @@ public sealed class WinDvbEngine : IDisposable
 
     public string StartRecording()
     {
-        if (_recordFs != null) return _recordFile;
-        string dir = GetRecordingsDir();
-        Directory.CreateDirectory(dir);
-        string name = $"WinDvb_{_currentFreqHz / 1_000_000L}MHz_{DateTime.Now:yyyyMMdd_HHmmss}.ts";
-        _recordFile = Path.Combine(dir, name);
-        _recordBytes = 0;
-        _recordStart = DateTime.Now;
-        _recordFs = File.Create(_recordFile);
-        return _recordFile;
+        lock (_recordLock)
+        {
+            if (_recordFs != null) return _recordFile;
+            string dir = GetRecordingsDir();
+            Directory.CreateDirectory(dir);
+            string name = $"WinDvb_{_currentFreqHz / 1_000_000L}MHz_{DateTime.Now:yyyyMMdd_HHmmss}.ts";
+            _recordFile = Path.Combine(dir, name);
+            _recordBytes = 0;
+            _recordStart = DateTime.Now;
+            _recordFs = File.Create(_recordFile);
+            return _recordFile;
+        }
     }
 
     public void StopRecording()
     {
-        var fs = _recordFs;
-        _recordFs = null;
-        if (fs != null) { try { fs.Flush(); fs.Dispose(); } catch { } }
-        _recordFile = "";
+        lock (_recordLock)
+        {
+            var fs = _recordFs;
+            _recordFs = null;
+            if (fs != null) { try { fs.Flush(); fs.Dispose(); } catch { } }
+            _recordFile = "";
+        }
     }
 
     public WinDvbStatusSnapshot GetStatusSnapshot()
@@ -1066,6 +1173,7 @@ public sealed class WinDvbEngine : IDisposable
             AppVersion = CurrentVersion,
             Open = dev != null,
             DeviceName = dev?.DeviceName ?? "",
+            DriverFamily = _deviceInfo?.DriverFamily ?? "",
             DebugInfo = dev?.DebugInfo ?? "",
             IsBlogV4 = dev?.IsRtlSdrBlogV4 ?? false,
             IsExperimental = dev?.IsExperimental ?? false,
@@ -1134,6 +1242,8 @@ public sealed class WinDvbEngine : IDisposable
     public void Dispose()
     {
         CloseDevice();
+        Analog.Dispose();
+        Radio.Dispose();
         StopLanServer();
     }
 }
