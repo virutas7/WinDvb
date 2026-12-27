@@ -8,6 +8,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using WinDvb.App.Localization;
 using WinDvb.Core.Drivers;
+using WinDvb.Core.Server;
 using WinDvb.Core.Services;
 
 namespace WinDvb.App;
@@ -54,21 +55,23 @@ public partial class OnboardingWindow : Window
     private void ApplyTexts()
     {
         bool es = _settings.Language == "es";
-        Title = es ? "WinDvb 3.2.0 — Guía inicial" : "WinDvb 3.2.0 — Setup Guide";
+        string ver = WinDvbEngine.CurrentVersion;
+        Title = es ? $"WinDvb {ver} — Guía inicial" : $"WinDvb {ver} — Setup Guide";
+        TxtHeaderTitle.Text = $"WinDvb {ver}";
         TxtHeaderSub.Text = es ? "Guía rápida de bienvenida" : "Quick First-Run Guide";
-        S0Title.Text = es ? "Bienvenido a WinDvb 3.2" : "Welcome to WinDvb 3.2";
+        S0Title.Text = es ? $"Bienvenido a WinDvb {ver}" : $"Welcome to WinDvb {ver}";
         S0Sub.Text = es
-            ? "Reproductor de hardware RF y TV Digital para Windows — arranque instantáneo, LibVLC integrado (H.264, MPEG-2 y Dolby E-AC-3), Lab RF y drivers WinUSB."
-            : "Real RF hardware TV player for Windows — instant native startup, embedded LibVLC (H.264, MPEG-2 & Dolby E-AC-3), RF Lab, and direct WinUSB drivers.";
-        S1Title.Text = es ? "Sintonizador USB y WinUSB" : "USB Tuner & WinUSB Check";
+            ? "Estudio nativo de TV y Radio para Windows — DVB-T/T2/C, TV Analógica (TM6010 + DirectShow/UVC), FM Estéreo RDS, DAB/DAB+ e ISDB-T 1-Seg con drivers en 1 clic."
+            : "Native Windows TV & Radio Studio — DVB-T/T2/C, Analog TV (TM6010 + DirectShow/UVC), FM Stereo RDS, DAB/DAB+ & ISDB-T 1-Seg with built-in 1-click USB drivers.";
+        S1Title.Text = es ? "Sintonizador USB y drivers" : "USB Tuner & Driver Check";
         S1Sub.Text = es
-            ? "WinDvb controla tu receptor USB DVB-T/T2 directamente sobre Microsoft WinUSB. Comprobando puertos ahora..."
-            : "WinDvb drives compatible USB DVB-T/T2 tuners directly over Microsoft WinUSB. Checking your USB ports now...";
+            ? "WinDvb instala WinUSB o libusbK automáticamente con 1 solo clic (sin Zadig). Comprobando puertos USB ahora..."
+            : "WinDvb configures compatible USB TV tuners automatically with built-in WinUSB / libusbK drivers (zero Zadig). Checking your USB ports now...";
         BtnRescanUsb.Content = es ? "Volver a buscar" : "Rescan USB";
-        BtnOpenZadig.Content = es ? "Abrir / Descargar Zadig" : "Open / Download Zadig";
+        BtnOpenZadig.Content = es ? "Instalar Driver USB (1 clic)" : "Install USB Driver (1-Click)";
         S1Hint.Text = es
-            ? "En Zadig: Options → List All Devices → Interface 0 → WinUSB → Replace Driver."
-            : "In Zadig: Options → List All Devices → Interface 0 → WinUSB → Replace Driver.";
+            ? "Instala WinUSB o libusbK v3.1.0.0 integrado con un solo permiso de administrador — sin abrir Zadig."
+            : "Installs WinUSB or embedded libusbK v3.1.0.0 automatically with a single UAC prompt — no Zadig required.";
         S2Title.Text = es ? "Elige tu región de emisión" : "Select Your Broadcast Region";
         S2Sub.Text = es
             ? "Elige tu país o estándar para que el escáner encuentre canales a la primera."
@@ -79,8 +82,8 @@ public partial class OnboardingWindow : Window
             : "Hardware acceleration & automatic updates are enabled for the smoothest experience.";
         S3RecH.Text = es ? "Primeros pasos recomendados" : "Recommended First Steps";
         S3Rec1.Text = es ? "•  Lanza Escáner regional para llenar tu guía." : "•  Run Regional Scan to populate your Guide.";
-        S3Rec2.Text = es ? "•  Abre Lab RF y barre el espectro UHF." : "•  Open RF Lab to sweep the UHF spectrum.";
-        S3Rec3.Text = es ? "•  Afina imagen y audio con EQ de 10 bandas." : "•  Tune picture & audio with the 10-band EQ.";
+        S3Rec2.Text = es ? "•  Abre Radio (FM RDS / DAB+) o TV Analógica." : "•  Open Radio (FM RDS / DAB+) or Analog TV.";
+        S3Rec3.Text = es ? "•  Usa Lab RF y el EQ de 10 bandas." : "•  Use RF Lab & the 10-band LibVLC EQ.";
         S3ScH.Text = es ? "Atajos de teclado" : "Keyboard Shortcuts";
         BtnBack.Content = es ? "Atrás" : "Back";
         BtnNext.Content = _step == 3
@@ -104,7 +107,31 @@ public partial class OnboardingWindow : Window
 
     private void OnOpenZadig(object sender, RoutedEventArgs e)
     {
-        try { Process.Start(new ProcessStartInfo("https://zadig.akeo.ie/") { UseShellExecute = true }); } catch { }
+        try
+        {
+            string? exe = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exe))
+            {
+                var proc = Process.Start(new ProcessStartInfo(exe, "--install-driver")
+                {
+                    UseShellExecute = true,
+                    Verb = "runas"
+                });
+                if (proc != null)
+                {
+                    _ = Task.Run(() =>
+                    {
+                        try { proc.WaitForExit(); } catch { }
+                        Dispatcher.BeginInvoke(RunUsbCheck);
+                    });
+                }
+            }
+        }
+        catch
+        {
+            // User cancelled UAC prompt or elevation failed
+            RunUsbCheck();
+        }
     }
 
     private void OnRescanUsb(object sender, RoutedEventArgs e) => RunUsbCheck();
@@ -117,26 +144,27 @@ public partial class OnboardingWindow : Window
         TunerStatusDetail.Text = "";
 
         var physical = await Task.Run(() => DvbDeviceRegistry.DiscoverAllPhysicalTuners());
-        var winUsb = physical.Where(t => t.IsWinUsbBound).ToList();
-        if (winUsb.Count > 0)
+        var ready = physical.Where(t => t.IsDriverReady).ToList();
+        var needInstall = physical.Where(t => !t.IsDirectShowAnalog && !t.IsDriverReady).ToList();
+        if (ready.Count > 0 && needInstall.Count == 0)
         {
             TunerLed.Fill = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
             TunerStatusTitle.Text = es
-                ? $"¡Listo con WinUSB! {winUsb[0].Name} ({winUsb[0].VidPid})"
-                : $"WinUSB Ready! {winUsb[0].Name} ({winUsb[0].VidPid})";
+                ? $"¡Listo con {ready[0].CurrentDriverService}! {ready[0].Name} ({ready[0].VidPid})"
+                : $"{ready[0].CurrentDriverService} Ready! {ready[0].Name} ({ready[0].VidPid})";
             TunerStatusDetail.Text = es
-                ? $"Se encontraron {winUsb.Count} receptor(es) listos para funcionar sin hacer nada más."
-                : $"Found {winUsb.Count} compatible WinUSB tuner(s) ready to go.";
+                ? $"Se encontraron {ready.Count} receptor(es) configurados y listos para usar."
+                : $"Found {ready.Count} compatible tuner(s) ready to go.";
         }
-        else if (physical.Count > 0)
+        else if (needInstall.Count > 0)
         {
             TunerLed.Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
             TunerStatusTitle.Text = es
-                ? $"Detectado: {physical[0].Name} — necesita WinUSB"
-                : $"Detected: {physical[0].Name} — needs WinUSB";
+                ? $"Detectado: {needInstall[0].Name} — necesita {needInstall[0].RequiredDriver}"
+                : $"Detected: {needInstall[0].Name} — needs {needInstall[0].RequiredDriver}";
             TunerStatusDetail.Text = es
-                ? $"Driver actual: '{physical[0].CurrentDriverService}'. Pulsa Abrir Zadig y reemplaza Interface 0 por WinUSB."
-                : $"Current driver: '{physical[0].CurrentDriverService}'. Open Zadig and replace Interface 0 with WinUSB.";
+                ? $"Driver actual: '{needInstall[0].CurrentDriverService}'. Pulsa Instalar Driver USB (1 clic) para instalar {needInstall[0].RequiredDriver} automáticamente."
+                : $"Current driver: '{needInstall[0].CurrentDriverService}'. Click Install USB Driver (1-Click) to install {needInstall[0].RequiredDriver} automatically.";
         }
         else
         {

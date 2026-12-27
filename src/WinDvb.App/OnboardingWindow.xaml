@@ -1,7 +1,7 @@
 <Window x:Class="WinDvb.App.OnboardingWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="WinDvb 3.2.0 — Setup Guide"
+        Title="WinDvb 4.1.2 — Setup Guide"
         Icon="windvb.ico"
         Width="740" Height="500"
         ResizeMode="NoResize"
@@ -20,7 +20,7 @@
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Image Source="windvb.ico" Width="34" Height="34" Margin="0,0,12,0"/>
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="WinDvb 3.2" FontSize="17" FontWeight="Bold"/>
+                        <TextBlock x:Name="TxtHeaderTitle" Text="WinDvb 4.1.2" FontSize="17" FontWeight="Bold"/>
                         <TextBlock x:Name="TxtHeaderSub" Text="Quick First-Run Guide" FontSize="11.5" Foreground="#BAE6FD"/>
                     </StackPanel>
                 </StackPanel>
@@ -50,8 +50,8 @@
                         </Grid.ColumnDefinitions>
                         <Image Grid.Column="0" Source="windvb.ico" Width="76" Height="76" Margin="0,0,20,0"/>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock x:Name="S0Title" Text="Welcome to WinDvb 3.2" FontSize="29" FontWeight="Bold"/>
-                            <TextBlock x:Name="S0Sub" Text="Real RF hardware TV player for Windows — instant native startup, embedded LibVLC (H.264, MPEG-2 &amp; Dolby E-AC-3), RF Lab, and direct WinUSB drivers."
+                            <TextBlock x:Name="S0Title" Text="Welcome to WinDvb 4.1.2" FontSize="29" FontWeight="Bold"/>
+                            <TextBlock x:Name="S0Sub" Text="Native Windows TV &amp; Radio Studio — DVB-T/T2/C, Analog TV (TM6010 + DirectShow/UVC), FM Stereo RDS, DAB/DAB+ &amp; ISDB-T 1-Seg with built-in 1-click USB drivers."
                                        FontSize="13.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,5,0,0" LineHeight="20"/>
                         </StackPanel>
                     </Grid>
@@ -68,8 +68,8 @@
 
                 <!-- STEP 1: Live USB Tuner & WinUSB Check -->
                 <StackPanel x:Name="Step1" VerticalAlignment="Center" Visibility="Collapsed">
-                    <TextBlock x:Name="S1Title" Text="USB Tuner &amp; WinUSB Check" FontSize="24" FontWeight="Bold" Margin="0,0,0,8"/>
-                    <TextBlock x:Name="S1Sub" Text="WinDvb drives compatible USB DVB-T/T2 tuners directly over Microsoft WinUSB. Checking your USB ports now..."
+                    <TextBlock x:Name="S1Title" Text="USB Tuner &amp; Driver Check" FontSize="24" FontWeight="Bold" Margin="0,0,0,8"/>
+                    <TextBlock x:Name="S1Sub" Text="WinDvb configures compatible USB TV tuners automatically with built-in WinUSB / libusbK drivers (zero Zadig). Checking your USB ports now..."
                                FontSize="13.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,16"/>
                     <Border Style="{StaticResource GlassCard}">
                         <StackPanel>
@@ -82,8 +82,8 @@
                             </Grid>
                             <TextBlock x:Name="TunerStatusDetail" Text="" Foreground="{StaticResource TextMuted}" FontSize="12.5" TextWrapping="Wrap" Margin="24,8,0,14"/>
                             <StackPanel Orientation="Horizontal">
-                                <Button x:Name="BtnOpenZadig" Style="{StaticResource PrimaryButton}" Content="Open / Download Zadig" Click="OnOpenZadig" Margin="0,0,12,0"/>
-                                <TextBlock x:Name="S1Hint" Text="In Zadig: Options → List All Devices → Interface 0 → WinUSB → Replace Driver."
+                                <Button x:Name="BtnOpenZadig" Style="{StaticResource PrimaryButton}" Content="Install USB Driver (1-Click)" Click="OnOpenZadig" Margin="0,0,12,0"/>
+                                <TextBlock x:Name="S1Hint" Text="Installs WinUSB or embedded libusbK v3.1.0.0 automatically with a single UAC prompt — no Zadig required."
                                            Foreground="#BAE6FD" FontSize="11.5" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="350"/>
                             </StackPanel>
                         </StackPanel>
@@ -123,8 +123,8 @@
                             <StackPanel Grid.Column="0">
                                 <TextBlock x:Name="S3RecH" Text="Recommended First Steps" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,0,0,8"/>
                                 <TextBlock x:Name="S3Rec1" Text="•  Run Regional Scan to populate your Guide." Foreground="#E2E8F0" FontSize="12" Margin="0,0,0,5" TextWrapping="Wrap"/>
-                                <TextBlock x:Name="S3Rec2" Text="•  Open RF Lab to sweep the UHF spectrum." Foreground="#E2E8F0" FontSize="12" Margin="0,0,0,5" TextWrapping="Wrap"/>
-                                <TextBlock x:Name="S3Rec3" Text="•  Tune audio with the 10-band LibVLC EQ." Foreground="#E2E8F0" FontSize="12" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="S3Rec2" Text="•  Open Radio (FM RDS / DAB+) or Analog TV." Foreground="#E2E8F0" FontSize="12" Margin="0,0,0,5" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="S3Rec3" Text="•  Use RF Lab &amp; the 10-band LibVLC EQ." Foreground="#E2E8F0" FontSize="12" TextWrapping="Wrap"/>
                             </StackPanel>
                             <StackPanel Grid.Column="2">
                                 <TextBlock x:Name="S3ScH" Text="Keyboard Shortcuts" FontWeight="Bold" Foreground="#7DD3FC" Margin="0,0,0,8"/>

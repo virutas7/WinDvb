@@ -96,7 +96,7 @@ public sealed class WinDvbStatusSnapshot
 /// </summary>
 public sealed class WinDvbEngine : IDisposable
 {
-    public const string CurrentVersion = "4.1.1";
+    public const string CurrentVersion = "4.1.2";
 
     public RadioEngine Radio { get; } = new();
     public AnalogEngine Analog { get; } = new();
@@ -487,7 +487,7 @@ public sealed class WinDvbEngine : IDisposable
         CloseDevice();
         var devs = DvbDeviceRegistry.DiscoverDevices();
         if (devs.Count == 0)
-            throw new IOException("No WinUSB DVB-T/T2/C dongle found. Use Zadig to bind WinUSB to your device.");
+            throw new IOException("No WinUSB/libusbK tuner found. Click 'USB Driver' in the top bar to install the driver in 1 click.");
         var chosen = devs[Math.Clamp(index, 0, devs.Count - 1)];
         try
         {
@@ -500,12 +500,12 @@ public sealed class WinDvbEngine : IDisposable
                 _device = dev;
                 _deviceInfo = chosen;
             }
-            Telemetry?.RecordDeviceOpen(true, chosen.DriverFamily, chosen.VendorId, chosen.ProductId, dev.IsRtlSdrBlogV4, dev.IsExperimental);
+            Telemetry?.RecordDeviceOpen(true, chosen.DriverFamily, chosen.VendorId, chosen.ProductId, dev.IsRtlSdrBlogV4, dev.IsExperimental, null, dev.DebugInfo);
             StartPump();
         }
         catch (Exception ex)
         {
-            Telemetry?.RecordDeviceOpen(false, chosen.DriverFamily, chosen.VendorId, chosen.ProductId, chosen.IsRtlSdrBlogV4, chosen.IsExperimental, ex.Message);
+            Telemetry?.RecordDeviceOpen(false, chosen.DriverFamily, chosen.VendorId, chosen.ProductId, chosen.IsRtlSdrBlogV4, chosen.IsExperimental, ex.Message, chosen.DisplayName);
             throw;
         }
     }
@@ -524,12 +524,12 @@ public sealed class WinDvbEngine : IDisposable
                 _device = dev;
                 _deviceInfo = chosen;
             }
-            Telemetry?.RecordDeviceOpen(true, chosen.DriverFamily, chosen.VendorId, chosen.ProductId, dev.IsRtlSdrBlogV4, dev.IsExperimental);
+            Telemetry?.RecordDeviceOpen(true, chosen.DriverFamily, chosen.VendorId, chosen.ProductId, dev.IsRtlSdrBlogV4, dev.IsExperimental, null, dev.DebugInfo);
             StartPump();
         }
         catch (Exception ex)
         {
-            Telemetry?.RecordDeviceOpen(false, chosen.DriverFamily, chosen.VendorId, chosen.ProductId, chosen.IsRtlSdrBlogV4, chosen.IsExperimental, ex.Message);
+            Telemetry?.RecordDeviceOpen(false, chosen.DriverFamily, chosen.VendorId, chosen.ProductId, chosen.IsRtlSdrBlogV4, chosen.IsExperimental, ex.Message, chosen.DisplayName);
             throw;
         }
     }
@@ -1066,7 +1066,8 @@ public sealed class WinDvbEngine : IDisposable
                         Tune(freqHz, bwHz, dsys);
                         bool locked = false;
                         DvbTelemetry lastT = new();
-                        for (int w = 0; w < 8 && !ct.IsCancellationRequested; w++)
+                        int maxChecks = 8;
+                        for (int w = 0; w < maxChecks && !ct.IsCancellationRequested; w++)
                         {
                             Thread.Sleep(250);
                             lock (_devLock)
@@ -1075,6 +1076,9 @@ public sealed class WinDvbEngine : IDisposable
                                 _lastTel = lastT;
                             }
                             if (lastT.HasLock) { locked = true; break; }
+                            // Grant +1.0 s convergence grace time when demodulator reaches TPS/carrier stage (FSM >= 9)
+                            if (lastT.FsmStage >= 9 && maxChecks < 12)
+                                maxChecks = 12;
                         }
                         if (locked)
                         {

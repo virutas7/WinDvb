@@ -59,18 +59,25 @@ public sealed class AppSettings
                 var s = JsonSerializer.Deserialize<AppSettings>(json);
                 if (s != null)
                 {
+                    bool dirty = false;
                     if (string.IsNullOrWhiteSpace(s.AnonymousInstallId))
+                    {
                         s.AnonymousInstallId = Guid.NewGuid().ToString("N");
+                        dirty = true;
+                    }
                     if (s.Language != "es" && s.Language != "en")
                         s.Language = DetectDefaultLanguage();
                     if (string.IsNullOrWhiteSpace(s.TelemetryEndpoint))
                         s.TelemetryEndpoint = "https://windvb-telemetry.virutas7.workers.dev/v1/event";
+                    if (dirty) s.Save();
                     return s;
                 }
             }
         }
         catch { }
-        return new AppSettings();
+        var created = new AppSettings();
+        created.Save();
+        return created;
     }
 
     public void Save()

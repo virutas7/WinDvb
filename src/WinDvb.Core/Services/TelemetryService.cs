@@ -28,7 +28,7 @@ public sealed partial class TelemetryService : IDisposable
     [GeneratedRegex(@"[A-Za-z]:\\Users\\[^\\/\r\n""]+", RegexOptions.IgnoreCase)]
     private static partial Regex WinUserPathRegex();
 
-    public TelemetryService(AppSettings settings, string appVersion = "4.0.0")
+    public TelemetryService(AppSettings settings, string appVersion = "4.1.2")
     {
         _settings = settings;
         _appVersion = appVersion;
@@ -72,13 +72,14 @@ public sealed partial class TelemetryService : IDisposable
         });
     }
 
-    public void RecordDeviceOpen(bool success, string driverFamily, ushort vid, ushort pid, bool isBlogV4, bool isExperimental, string? error = null)
+    public void RecordDeviceOpen(bool success, string driverFamily, ushort vid, ushort pid, bool isBlogV4, bool isExperimental, string? error = null, string? tunerModel = null)
     {
         Enqueue("device_open", new
         {
             success,
             driverFamily,
             vidPid = $"{vid:X4}:{pid:X4}",
+            tunerModel = string.IsNullOrWhiteSpace(tunerModel) ? null : Sanitize(tunerModel, 80),
             isBlogV4,
             isExperimental,
             error = error != null ? Sanitize(error) : null
@@ -166,7 +167,18 @@ public sealed partial class TelemetryService : IDisposable
                 "WinDvb", "install_meta.json");
             if (!File.Exists(metaPath)) return;
 
-            string json = File.ReadAllText(metaPath);
+            string claimPath = metaPath + $".{Environment.ProcessId}.tmp";
+            try
+            {
+                File.Move(metaPath, claimPath);
+            }
+            catch (IOException)
+            {
+                // Another concurrent instance already claimed install_meta.json
+                return;
+            }
+
+            string json = File.ReadAllText(claimPath);
             using var doc = JsonDocument.Parse(json);
             var r = doc.RootElement;
             RecordInstallReport(
@@ -178,7 +190,7 @@ public sealed partial class TelemetryService : IDisposable
                 !r.TryGetProperty("success", out var s) || s.GetBoolean(),
                 r.TryGetProperty("error", out var e) ? e.GetString() : null);
 
-            File.Delete(metaPath);
+            File.Delete(claimPath);
         }
         catch { }
     }

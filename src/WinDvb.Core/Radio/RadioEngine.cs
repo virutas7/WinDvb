@@ -203,7 +203,12 @@ public sealed class RadioEngine : IDisposable
 
     public void SetGain(bool autoGain, double gainDb)
     {
+        bool wasAuto = _autoGain;
         _autoGain = autoGain;
+        // Preserve the AGC-adapted gain step across automatic retunes (do not reset to slider default!)
+        if (autoGain && wasAuto)
+            return;
+
         int targetTenths = (int)Math.Round(gainDb * 10.0);
         int bestIdx = 0;
         int bestDiff = int.MaxValue;
@@ -547,10 +552,12 @@ public sealed class RadioEngine : IDisposable
                 int sCh = Math.Clamp(startCh, 14, 69);
                 int eCh = Math.Clamp(endCh, sCh, 69);
                 int total = eCh - sCh + 1;
+                int scanned = 0;
 
                 for (int ch = sCh; ch <= eCh && !ct.IsCancellationRequested; ch++)
                 {
                     long fHz = IsdbtConstants.GetFrequencyHz(ch);
+                    scanned++;
                     _scanPct = (int)(((ch - sCh + 1) * 100.0) / total);
                     _scanText = $"Scanning ISDB-T Ch {ch} ({fHz / 1_000_000.0:F3} MHz)...";
 
@@ -591,12 +598,19 @@ public sealed class RadioEngine : IDisposable
                     }
                 }
 
-                _scanPct = 100;
-                _scanText = _scanFound > 0
-                    ? $"ISDB-T 1-Seg scan complete — {_scanFound} channel(s) found"
-                    : "ISDB-T 1-Seg scan complete — 0 channels in range (Ch 14-69)";
-                Telemetry?.RecordIsdbtScan(total, _scanFound, swAll.Elapsed.TotalSeconds,
-                    GetSavedIsdbtChannels().Select(c => new { ch = c.Channel, gi = c.GuardInterval, mod = c.Modulation, cr = c.CodeRate, snrDb = c.SnrDb }).ToList());
+                if (ct.IsCancellationRequested)
+                {
+                    _scanText = $"ISDB-T 1-Seg scan cancelled ({scanned}/{total} scanned, {_scanFound} found)";
+                }
+                else
+                {
+                    _scanPct = 100;
+                    _scanText = _scanFound > 0
+                        ? $"ISDB-T 1-Seg scan complete — {_scanFound} channel(s) found"
+                        : "ISDB-T 1-Seg scan complete — 0 channels in range (Ch 14-69)";
+                    Telemetry?.RecordIsdbtScan(scanned, _scanFound, swAll.Elapsed.TotalSeconds,
+                        GetSavedIsdbtChannels().Select(c => new { ch = c.Channel, gi = c.GuardInterval, mod = c.Modulation, cr = c.CodeRate, snrDb = c.SnrDb }).ToList());
+                }
             }
             catch (Exception ex)
             {
@@ -729,11 +743,15 @@ public sealed class RadioEngine : IDisposable
                                 }
                             }
 
-                            // Calm 1500 ms AGC hysteresis prevents periodic I2C gain clicks & RDS phase jumps
-                            if (_autoGain && agcTimer.ElapsedMilliseconds >= 1500)
+                            // Dual-speed AGC: fast 350 ms attack on clipping/overload, calm 1500 ms hysteresis otherwise
+                            if (_autoGain)
                             {
-                                agcTimer.Restart();
-                                RunSmartAgc(rtl, _fm.SignalDbfs, _fm.ClipPct);
+                                bool overloaded = _fm.ClipPct > 0.25 || _fm.SignalDbfs > -6.0;
+                                if (agcTimer.ElapsedMilliseconds >= (overloaded ? 350 : 1500))
+                                {
+                                    agcTimer.Restart();
+                                    RunSmartAgc(rtl, _fm.SignalDbfs, _fm.ClipPct);
+                                }
                             }
 
                             // Report FM/RDS telemetry once per tune (after 5 s dwell or once RDS locks with PS)
@@ -806,7 +824,9 @@ public sealed class RadioEngine : IDisposable
     private void RunSmartAgc(Rtl2832Device rtl, double signalDbfs, double clipPct)
     {
         int nextIdx = _gainStepIdx;
-        if (clipPct > 0.15 || signalDbfs > -8.5)
+        if (clipPct > 1.0 || signalDbfs > -4.0)
+            nextIdx = Math.Max(0, _gainStepIdx - 4);
+        else if (clipPct > 0.15 || signalDbfs > -8.5)
             nextIdx = Math.Max(0, _gainStepIdx - 2);
         else if (signalDbfs > -11.5)
             nextIdx = Math.Max(0, _gainStepIdx - 1);
@@ -883,9 +903,11 @@ public sealed class RadioEngine : IDisposable
                 var candidates = new List<(long FreqHz, double SnrDb, double Dbfs, bool Pilot)>();
 
                 // Pass 1: Fast carrier + SNR + stereo pilot detection (~45 ms per 100 kHz step -> ~9 s full band)
+                int scannedSteps = 0;
                 for (int i = 0; i < totalSteps && !ct.IsCancellationRequested; i++)
                 {
                     long fHz = (long)Math.Round((startMhz + i * 0.1) * 1_000_000.0);
+                    scannedSteps++;
                     _scanPct = (int)((i * 55.0) / Math.Max(1, totalSteps));
                     _scanText = $"Scanning {fHz / 1_000_000.0:F1} MHz ({candidates.Count} peaks)...";
 
@@ -963,10 +985,17 @@ public sealed class RadioEngine : IDisposable
                     _scanFound = foundStations.Count;
                 }
 
-                _scanPct = 100;
-                _scanText = $"FM scan complete — {foundStations.Count} station(s) saved";
-                Telemetry?.RecordFmScan(startMhz, endMhz, foundStations.Count, swAll.Elapsed.TotalSeconds,
-                    foundStations.Select(s => new { freqMhz = Math.Round(s.FrequencyMhz, 1), name = s.Name, pi = s.PiHex, pty = s.Pty, snrDb = s.SnrDb, stereo = s.Stereo }).ToList());
+                if (ct.IsCancellationRequested)
+                {
+                    _scanText = $"FM scan cancelled ({scannedSteps}/{totalSteps} steps, {foundStations.Count} saved)";
+                }
+                else
+                {
+                    _scanPct = 100;
+                    _scanText = $"FM scan complete — {foundStations.Count} station(s) saved";
+                    Telemetry?.RecordFmScan(startMhz, endMhz, foundStations.Count, swAll.Elapsed.TotalSeconds,
+                        foundStations.Select(s => new { freqMhz = Math.Round(s.FrequencyMhz, 1), name = s.Name, pi = s.PiHex, pty = s.Pty, snrDb = s.SnrDb, stereo = s.Stereo }).ToList());
+                }
             }
             catch (Exception ex)
             {
@@ -1014,10 +1043,12 @@ public sealed class RadioEngine : IDisposable
 
                 byte[] iqBuf = new byte[32 * 1024];
                 int total = DabConstants.BandIIIChannels.Length;
+                int scanned = 0;
 
                 for (int i = 0; i < total && !ct.IsCancellationRequested; i++)
                 {
                     var ch = DabConstants.BandIIIChannels[i];
+                    scanned++;
                     _scanPct = (int)(((i + 1) * 100.0) / total);
                     _scanText = $"Scanning DAB {ch.Name} ({ch.FrequencyHz / 1_000_000.0:F3} MHz)...";
 
@@ -1054,12 +1085,19 @@ public sealed class RadioEngine : IDisposable
                     }
                 }
 
-                _scanPct = 100;
-                _scanText = _scanFound > 0
-                    ? $"DAB+ scan complete — {_scanFound} service(s) found"
-                    : "DAB+ scan complete — 0 ensembles in range (Band III 5A-13F)";
-                Telemetry?.RecordDabScan(total, _scanFound, swAll.Elapsed.TotalSeconds,
-                    GetSavedDabServices().Select(s => new { ch = s.Channel, ens = s.EnsembleLabel, svc = s.ServiceLabel, kbps = s.BitrateKbps, dabPlus = s.IsDabPlus }).ToList());
+                if (ct.IsCancellationRequested)
+                {
+                    _scanText = $"DAB+ scan cancelled ({scanned}/{total} channels, {_scanFound} found)";
+                }
+                else
+                {
+                    _scanPct = 100;
+                    _scanText = _scanFound > 0
+                        ? $"DAB+ scan complete — {_scanFound} service(s) found"
+                        : "DAB+ scan complete — 0 ensembles in range (Band III 5A-13F)";
+                    Telemetry?.RecordDabScan(scanned, _scanFound, swAll.Elapsed.TotalSeconds,
+                        GetSavedDabServices().Select(s => new { ch = s.Channel, ens = s.EnsembleLabel, svc = s.ServiceLabel, kbps = s.BitrateKbps, dabPlus = s.IsDabPlus }).ToList());
+                }
             }
             catch (Exception ex)
             {

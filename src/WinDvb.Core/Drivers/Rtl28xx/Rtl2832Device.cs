@@ -444,7 +444,12 @@ public sealed class Rtl2832Device : IDvbDevice
         {
             try
             {
-                if (a > 0 && _i2cGateOpen) SetI2cGate(true);
+                if (a > 0 && _i2cGateOpen)
+                {
+                    SetI2cGate(false);
+                    Thread.Sleep(15);
+                    SetI2cGate(true);
+                }
                 byte[] copy = new byte[len];
                 Array.Copy(data, copy, len);
                 CtrlMsg((reg << 8) | (addr7 << 1), CMD_I2C_WR, copy, len);
@@ -462,7 +467,12 @@ public sealed class Rtl2832Device : IDvbDevice
         {
             try
             {
-                if (a > 0 && _i2cGateOpen) SetI2cGate(true);
+                if (a > 0 && _i2cGateOpen)
+                {
+                    SetI2cGate(false);
+                    Thread.Sleep(15);
+                    SetI2cGate(true);
+                }
                 CtrlMsg((reg << 8) | (addr7 << 1), CMD_I2C_RD, data, len);
                 return;
             }

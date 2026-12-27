@@ -4,6 +4,29 @@ All notable changes to **WinDvb** are documented in this file.
 
 ---
 
+## [4.1.2] — 2026-12-27 — Real-World Telemetry Polish: Fast-Attack FM AGC, RTL2832 I2C Recovery, DVB-T Dwell & Onboarding Refresh
+
+### Root-Cause Fixes (Driven by Live Field Diagnostics)
+Thank you to everyone testing WinDvb in the wild! Anonymous diagnostic reports from real Windows 11 RTL2832U sessions caught three subtle bugs that we could never have reproduced without real-world RF data:
+- **Fast-Attack FM Smart Auto-Gain (`RadioEngine.cs`) — Fixes ADC Clipping on Strong Local Stations:**
+  - *Root cause 1:* `MainWindow.Radio.cs` calls `ApplyCurrentRadioAudioAndGain()` on every FM tune, and `SetGain(true, ...)` was unconditionally resetting `_gainStepIdx` back to `29.7 dB` even when Auto-Gain was already active — wiping out the AGC-adapted level.
+  - *Root cause 2:* Calm `1500 ms` stepping (`-2` max) reacted too slowly on strong local FM broadcasters entering around `-0.6 dBFS` (causing `2.7%–15.1%` ADC clipping despite clean 100% RDS decode).
+  - *Fix:* Preserves the AGC-adapted gain step across auto-mode retunes, adds a **dual-speed attack/release loop** (`350 ms` fast attack with `-4` step drops when `clipPct > 1.0` or `signalDbfs > -4.0`), and keeps calm `1500 ms` hysteresis during normal listening so there are zero I2C clicks or RDS phase jumps.
+- **RTL2832U I2C Repeater Gate Reset (`Rtl2832Device.cs`) — Recovers `WinUsb_ControlTransfer err=31`:**
+  - Retries inside `I2cWrite` and `I2cRead` now explicitly close and reopen the RTL2832U I2C gate (`SetI2cGate(false)` → `15 ms` → `SetI2cGate(true)`), recovering USB 3.0 xHCI transient NAK stalls cleanly.
+- **Extended DVB-T `fsmStage >= 9` Scan Convergence Dwell (`WinDvbEngine.cs`):**
+  - During regional DVB-T scans, channels that reach `fsmStage >= 9` (active carrier/TPS sync) now automatically receive **+1.0 s extra dwell time** (`maxChecks = 12` × `250 ms` = `3.0 s` max) before moving on, reducing near-lock misses on 7 MHz and 8 MHz multiplexes.
+- **Accurate Cancelled Radio Scan Telemetry (`RadioEngine.cs`):**
+  - FM, DAB+, and ISDB-T 1-Seg scanners now track actual steps/channels scanned and report cancellation accurately instead of forcing `100%` or emitting full-band scan summaries when interrupted.
+- **Modernized First-Run Onboarding (`OnboardingWindow.xaml/.cs`):**
+  - Updated all stale `WinDvb 3.2` and external **Zadig** references to `WinDvb 4.1.2` and wired the **Install USB Driver (1-Click)** button directly to the built-in elevated installer (`--install-driver`), detecting both **WinUSB** and **`libusbK`** tuners as ready.
+- **True `startup_perf` Latency & Atomic First-Run Telemetry:**
+  - Restarted `StartupWatch` after `OnboardingWindow` closes so `startup_perf` reflects actual `MainWindow` load speed rather than time spent reading the welcome guide.
+  - Persisted `AnonymousInstallId` immediately on first `AppSettings.Load()`, claimed `install_meta.json` atomically via `File.Move` to prevent duplicate `install_complete` reports from racing instances, and added `tunerModel` (`dev.DebugInfo`) to `device_open` events.
+  - Updated `WinDvbEngine.OpenDevice` missing-driver error message to point users to the built-in **USB Driver** button (Zero Zadig).
+
+---
+
 ## [4.1.1] — 2026-12-27 — Hotfix: `.cat` v2.0 Hash Verification, TM6010 3072B Isoch, Smooth Audio & HVR-900H FM `INPUT1`
 
 ### Root-Cause Fixes (Verified Live on Hauppauge WinTV-HVR-900H!)

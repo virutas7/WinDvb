@@ -81,6 +81,9 @@ public partial class App : Application
             }
         }
 
+        // Restart timer after onboarding so startup_perf measures true MainWindow load latency
+        StartupWatch.Restart();
+
         // Show main window IMMEDIATELY — LibVLC & USB scan initialize asynchronously inside MainWindow
         var main = new MainWindow(Settings, Telemetry, StartupWatch);
         MainWindow = main;

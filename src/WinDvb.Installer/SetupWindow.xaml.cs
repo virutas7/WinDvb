@@ -24,7 +24,7 @@ namespace WinDvb.Installer;
 public partial class SetupWindow : Window
 {
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
-    private const string SetupVersion = "4.1.1";
+    private const string SetupVersion = "4.1.2";
 
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -88,21 +88,21 @@ public partial class SetupWindow : Window
         BtnCancel.Content = _es ? "Cancelar" : "Cancel";
 
         P0Sub.Text = _es
-            ? "Instala WinDvb 4.1.0 con instalador automático de drivers en 1 clic (cero Zadig), 40+ capturadoras analógicas y radio FM hardware."
-            : "Installs WinDvb 4.1.0 with built-in 1-click USB driver installer (zero Zadig), 40+ analog capture devices & hardware FM radio.";
-        P0H.Text = _es ? "Novedades en WinDvb 4.1.0 — Auto Driver & Analog Expansion:" : "What's new in WinDvb 4.1.0 — Auto Driver & Analog Expansion:";
+            ? $"Instala WinDvb {SetupVersion} con instalador automático de drivers en 1 clic (cero Zadig), FM RDS con AGC rápido, DVB-T mejorado y 40+ capturadoras analógicas."
+            : $"Installs WinDvb {SetupVersion} with built-in 1-click USB driver installer (zero Zadig), fast-attack FM RDS AGC, improved DVB-T convergence & 40+ analog devices.";
+        P0H.Text = _es ? $"Novedades en WinDvb {SetupVersion} — Telemetría Real & Polish:" : $"What's new in WinDvb {SetupVersion} — Real-World Telemetry & Polish:";
         P0F1.Text = _es
-            ? "•  Instalador automático WinUSB / libusbK integrado (148 KB) — adiós a Zadig y tutoriales manuales"
-            : "•  Built-in 1-click WinUSB / libusbK installer (148 KB) — no Zadig popup or manual steps";
+            ? "•  Instalador automático WinUSB / libusbK en 1 clic (148 KB) — integrado también en la guía inicial"
+            : "•  Built-in 1-click WinUSB / libusbK installer (148 KB) — now wired into first-run onboarding too";
         P0F2.Text = _es
-            ? "•  Soporte universal DirectShow / UVC (EasyCAP, MS210x, USB-Live2, EM28xx, CX231xx) + 21 placas TM6010"
-            : "•  Universal DirectShow / UVC capture (EasyCAP, MS210x, USB-Live2, EM28xx, CX231xx) + 21 TM6010 boards";
+            ? "•  AGC FM de ataque rápido: elimina el clipping ADC en emisoras fuertes conservando RDS al 100%"
+            : "•  Fast-attack FM AGC: eliminates ADC clipping on strong local stations while keeping 100% RDS";
         P0F3.Text = _es
-            ? "•  Radio FM hardware en Hauppauge HVR-900H (XC3028L + SIF1) + bloqueo HSync para RTL2832 analógico"
-            : "•  Hardware FM radio on Hauppauge HVR-900H (XC3028L + SIF1) + HSync lock for RTL2832 analog beta";
+            ? "•  Recuperación I2C en RTL2832 (err=31) y +1.0 s extra de convergencia DVB-T en etapa FSM >= 9"
+            : "•  RTL2832 I2C gate recovery (err=31) & +1.0 s extra DVB-T convergence dwell at FSM >= 9";
         P0F4.Text = _es
-            ? "•  Paquete optimizado y más ligero (~30% menos peso) manteniendo DXVA2/D3D11VA, EQ y DirectShow"
-            : "•  Optimized slimmer bundle (~30% smaller) keeping DXVA2/D3D11VA, 10-band EQ & DirectShow intact";
+            ? "•  HVR-900H analógico y FM hardware verificados, paquete ligero (~30% menos peso) y DXVA2/DirectShow"
+            : "•  Live-verified HVR-900H analog & HW FM, slim bundle (~30% smaller), DXVA2 & DirectShow";
 
         P1Sub.Text = _es
             ? "WinDvb es software libre de código abierto bajo licencia GNU GPL-3.0:"
