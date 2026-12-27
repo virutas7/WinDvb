@@ -56,8 +56,8 @@ public partial class MainWindow
             _engine.Analog.BgraFrameReady += OnAnalogFrameFromEngine;
         }
 
-        RefreshDirectShowDevices();
-        UpdateAnalogDriverBanner();
+        _ = RefreshDirectShowDevicesAsync();
+        _ = UpdateAnalogDriverBannerAsync();
         ReloadSavedAnalogList(force: true);
     }
 
@@ -71,20 +71,23 @@ public partial class MainWindow
         StopDirectShowCapture();
     }
 
-    private void RefreshDirectShowDevices()
+    private async Task RefreshDirectShowDevicesAsync()
     {
+        var (vids, auds) = await Task.Run(() => (
+            DirectShowAnalogHelper.EnumerateVideoDevices(),
+            DirectShowAnalogHelper.EnumerateAudioDevices()));
+
         CmbDshowVideo.Items.Clear();
         CmbDshowAudio.Items.Clear();
         CmbDshowAudio.Items.Add("(None — Video Only)");
-
-        var vids = DirectShowAnalogHelper.EnumerateVideoDevices();
-        var auds = DirectShowAnalogHelper.EnumerateAudioDevices();
         foreach (var v in vids) CmbDshowVideo.Items.Add(v.FriendlyName);
         foreach (var a in auds) CmbDshowAudio.Items.Add(a.FriendlyName);
 
         if (CmbDshowVideo.Items.Count > 0) CmbDshowVideo.SelectedIndex = 0;
         CmbDshowAudio.SelectedIndex = 0;
     }
+
+    private void RefreshDirectShowDevices() => _ = RefreshDirectShowDevicesAsync();
 
     private void OnAnalogSourceModeChanged(object sender, RoutedEventArgs e)
     {
@@ -184,22 +187,24 @@ public partial class MainWindow
         if (VlcAnalogView != null) VlcAnalogView.Visibility = Visibility.Collapsed;
     }
 
-    private void UpdateAnalogDriverBanner()
+    private async Task UpdateAnalogDriverBannerAsync()
     {
-        var tuners = DvbDeviceRegistry.DiscoverAllPhysicalTuners();
+        var tuners = await Task.Run(() => DvbDeviceRegistry.DiscoverAllPhysicalTuners());
         var badTm = tuners.FirstOrDefault(t => t.NeedsLibUsbK);
         if (badTm != null)
         {
             BannerAnalogLibUsbK.Visibility = Visibility.Visible;
-            TxtAnalogBanner.Text = $"⚠ {badTm.Name} ({badTm.VidPid}) is bound to '{badTm.CurrentDriverService}'" +
-                (badTm.ProblemCode != 0 ? $" (Windows Code {badTm.ProblemCode})" : "") +
-                ". Click Auto-Install Driver to switch to libusbK in 1 click (no Zadig needed).";
+            TxtAnalogBanner.Text = $"{badTm.Name} ({badTm.VidPid}) — '{badTm.CurrentDriverService}'" +
+                (badTm.ProblemCode != 0 ? $" (Code {badTm.ProblemCode})" : "") +
+                " → libusbK";
         }
         else
         {
             BannerAnalogLibUsbK.Visibility = Visibility.Collapsed;
         }
     }
+
+    private void UpdateAnalogDriverBanner() => _ = UpdateAnalogDriverBannerAsync();
 
     private void OnAnalogFrameFromEngine(byte[] bgra, int w, int h)
     {
@@ -269,21 +274,31 @@ public partial class MainWindow
         StartAnalogFrequency(mhz);
     }
 
-    private void StartAnalogFrequency(double mhz)
+    private async void StartAnalogFrequency(double mhz)
     {
         TxtAnalogFreq.Text = mhz.ToString("F2", CultureInfo.InvariantCulture);
         try
         {
             StopDirectShowCapture();
             StopPlayer();
-            _engine.StartAnalogTv((long)Math.Round(mhz * 1_000_000.0),
-                GetSelectedAnalogStd(), GetSelectedAnalogInput(), GetSelectedAnalogAudio());
-            _engine.Analog.SwapUv = ChkAnalogSwapUv.IsChecked == true;
-            _engine.Analog.SetAudioVolume((float)(SldAnalogVol.Value / 100.0), _analogMuted);
+            var std = GetSelectedAnalogStd();
+            var input = GetSelectedAnalogInput();
+            var amux = GetSelectedAnalogAudio();
+            bool swapUv = ChkAnalogSwapUv.IsChecked == true;
+            float vol = (float)(SldAnalogVol.Value / 100.0);
+            bool muted = _analogMuted;
+            long hz = (long)Math.Round(mhz * 1_000_000.0);
+
             ImgAnalogVideo.Visibility = Visibility.Visible;
             TxtAnalogStandby.Text = $"Starting Analog TV @ {mhz:F2} MHz...";
             TxtAnalogStandby.Visibility = Visibility.Visible;
-            TxtAnalogStatus.Text = $"Active @ {mhz:F2} MHz ({GetSelectedAnalogStd()})";
+            await Task.Run(() =>
+            {
+                _engine.StartAnalogTv(hz, std, input, amux);
+                _engine.Analog.SwapUv = swapUv;
+                _engine.Analog.SetAudioVolume(vol, muted);
+            });
+            TxtAnalogStatus.Text = $"Active @ {mhz:F2} MHz ({std})";
         }
         catch (Exception ex)
         {

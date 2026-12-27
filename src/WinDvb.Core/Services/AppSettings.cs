@@ -40,12 +40,25 @@ public sealed class AppSettings
     public string AnonymousInstallId { get; set; } = Guid.NewGuid().ToString("N");
     public string TelemetryEndpoint { get; set; } = "https://windvb-telemetry.virutas7.workers.dev/v1/event";
 
+    public static readonly string[] SupportedLanguageCodes =
+        ["en", "es", "zh", "hi", "ar", "pt", "fr", "de", "ru", "ja", "ko", "it", "tr", "pl", "nl"];
+
+    public static string NormalizeLanguage(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return "en";
+        string norm = code.Trim().ToLowerInvariant();
+        int dash = norm.IndexOf('-');
+        if (dash > 0) norm = norm[..dash];
+        int under = norm.IndexOf('_');
+        if (under > 0) norm = norm[..under];
+        return SupportedLanguageCodes.Contains(norm) ? norm : "en";
+    }
+
     private static string DetectDefaultLanguage()
     {
         try
         {
-            return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("es", StringComparison.OrdinalIgnoreCase)
-                ? "es" : "en";
+            return NormalizeLanguage(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName);
         }
         catch { return "en"; }
     }
@@ -66,8 +79,12 @@ public sealed class AppSettings
                         s.AnonymousInstallId = Guid.NewGuid().ToString("N");
                         dirty = true;
                     }
-                    if (s.Language != "es" && s.Language != "en")
-                        s.Language = DetectDefaultLanguage();
+                    string normalizedLang = NormalizeLanguage(s.Language);
+                    if (s.Language != normalizedLang)
+                    {
+                        s.Language = normalizedLang;
+                        dirty = true;
+                    }
                     if (string.IsNullOrWhiteSpace(s.TelemetryEndpoint))
                         s.TelemetryEndpoint = "https://windvb-telemetry.virutas7.workers.dev/v1/event";
                     if (dirty) s.Save();

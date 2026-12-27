@@ -24,7 +24,7 @@ namespace WinDvb.Installer;
 public partial class SetupWindow : Window
 {
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
-    private const string SetupVersion = "4.1.3";
+    private const string SetupVersion = "4.2.0";
 
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -88,21 +88,21 @@ public partial class SetupWindow : Window
         BtnCancel.Content = _es ? "Cancelar" : "Cancel";
 
         P0Sub.Text = _es
-            ? $"Instala WinDvb {SetupVersion} con auto-actualizador en 1 clic (sin abrir Setup), instalador USB automático, FM RDS con AGC rápido y 40+ capturadoras."
-            : $"Installs WinDvb {SetupVersion} with 1-click automatic in-place updates (no Setup wizard), built-in USB driver installer, fast-attack FM AGC & 40+ analog devices.";
-        P0H.Text = _es ? $"Novedades en WinDvb {SetupVersion} — Auto-Update 1 Clic:" : $"What's new in WinDvb {SetupVersion} — 1-Click Auto-Updater:";
+            ? $"Instala WinDvb {SetupVersion} con soporte para 15 idiomas, nuevo tema oscuro refinado, navegación fluida sin lag y auto-actualización en 1 clic."
+            : $"Installs WinDvb {SetupVersion} with 15-language auto-localization, refreshed dark studio theme, lag-free navigation & 1-click auto-updates.";
+        P0H.Text = _es ? $"Novedades en WinDvb {SetupVersion}:" : $"What's new in WinDvb {SetupVersion}:";
         P0F1.Text = _es
-            ? "•  Actualizador siempre activo al abrir con aviso visual de mejoras (se puede cerrar solo esa versión)"
-            : "•  Always-on startup update check with rich release-notes popup (dismissible per version only)";
+            ? "•  15 idiomas con detección automática del sistema y selector desplegable en Ajustes"
+            : "•  15 world languages with automatic OS detection & dropdown selector in Settings";
         P0F2.Text = _es
-            ? "•  Descarga, verifica, aplica y reinicia automáticamente en 1 clic — sin abrir ningún instalador"
-            : "•  1-click automatic in-place update & restart — zero Setup wizard popup";
+            ? "•  Nuevo tema Carbon Graphite + Electric Indigo, iconos vectoriales nítidos y barras de scroll oscuras"
+            : "•  Refreshed Carbon Graphite + Indigo studio theme, razor-sharp vector icons & dark scrollbars";
         P0F3.Text = _es
-            ? "•  AGC FM de ataque rápido, recuperación I2C RTL2832 (err=31) y +1.0 s DVB-T en FSM >= 9"
-            : "•  Fast-attack FM AGC, RTL2832 I2C recovery (err=31) & +1.0 s DVB-T dwell at FSM >= 9";
+            ? "•  Cambio de pestañas y sintonización asíncrona sin bloqueos ni lag en Radio y TV Analógica"
+            : "•  Non-blocking async tuning, pooled radio spectrum bars & instant tab switching";
         P0F4.Text = _es
-            ? "•  Driver automático WinUSB / libusbK (148 KB), HVR-900H verificado y paquete ligero (~80 MB)"
-            : "•  Built-in WinUSB / libusbK installer (148 KB), HVR-900H verified & slim ~80 MB bundle";
+            ? "•  Auto-actualizador en 1 clic integrado y drivers automáticos WinUSB / libusbK"
+            : "•  Built-in 1-click in-place auto-updater & automatic WinUSB / libusbK drivers";
 
         P1Sub.Text = _es
             ? "WinDvb es software libre de código abierto bajo licencia GNU GPL-3.0:"

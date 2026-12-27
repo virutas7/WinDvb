@@ -140,6 +140,7 @@ public partial class App : Application
         Check("UsbDriverInstaller (WinUSB+libusbK INF/CAT/Sign)", UsbDriverInstaller.RunSelfTest());
         Check("DirectShowAnalogHelper (COM ICreateDevEnum)", DirectShowAnalogHelper.RunSelfTest());
         Check("UpdateService (Version + Dismiss + ZIP Self-Update)", UpdateService.RunSelfTest());
+        Check("Localization (15 Languages + Auto-Detect + Fallback)", Strings.RunSelfTest());
 
         var phys = DvbDeviceRegistry.DiscoverAllPhysicalTuners();
         lines.Add($"[INFO] Physical USB Tuners Detected: {phys.Count}");

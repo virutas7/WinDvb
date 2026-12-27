@@ -45,14 +45,14 @@ public partial class MainWindow : Window
 
     // Static frozen brushes eliminate per-tick GC allocations across Live, Radio, and Analog views
     private static readonly SolidColorBrush BrushGreen = Freeze(Color.FromRgb(0x10, 0xB9, 0x81));
-    private static readonly SolidColorBrush BrushMint = Freeze(Color.FromRgb(0x20, 0xE3, 0xA2));
-    private static readonly SolidColorBrush BrushCyan = Freeze(Color.FromRgb(0x22, 0xD3, 0xEE));
+    private static readonly SolidColorBrush BrushMint = Freeze(Color.FromRgb(0x34, 0xD3, 0x99));
+    private static readonly SolidColorBrush BrushCyan = Freeze(Color.FromRgb(0x60, 0xA5, 0xFA));
     private static readonly SolidColorBrush BrushAmber = Freeze(Color.FromRgb(0xF5, 0x9E, 0x0B));
     private static readonly SolidColorBrush BrushSlate = Freeze(Color.FromRgb(0x47, 0x55, 0x69));
-    private static readonly SolidColorBrush BrushBorderDim = Freeze(Color.FromRgb(0x25, 0x36, 0x57));
-    private static readonly SolidColorBrush BrushBorderDim2 = Freeze(Color.FromRgb(0x28, 0x35, 0x4D));
-    private static readonly SolidColorBrush BrushGreenBg = Freeze(Color.FromArgb(0x28, 0x10, 0xB9, 0x81));
-    private static readonly SolidColorBrush BrushLedOffBg = Freeze(Color.FromRgb(0x12, 0x1D, 0x32));
+    private static readonly SolidColorBrush BrushBorderDim = Freeze(Color.FromRgb(0x28, 0x31, 0x4A));
+    private static readonly SolidColorBrush BrushBorderDim2 = Freeze(Color.FromRgb(0x28, 0x31, 0x4A));
+    private static readonly SolidColorBrush BrushGreenBg = Freeze(Color.FromArgb(0x26, 0x10, 0xB9, 0x81));
+    private static readonly SolidColorBrush BrushLedOffBg = Freeze(Color.FromRgb(0x12, 0x17, 0x26));
     private static SolidColorBrush Freeze(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
 
     private readonly DispatcherTimer _settingsSaveTimer;
@@ -89,6 +89,7 @@ public partial class MainWindow : Window
     private List<SavedChannel> _allChannels = [];
     private UpdateInfo? _pendingUpdate;
     private bool _updateDialogOpen;
+    private bool _hwBusy;
     private string _lastChannelsSignature = "";
     private string _chFilter = "all";
     private string _scanRegion;
@@ -365,8 +366,9 @@ public partial class MainWindow : Window
     private void InitSettingsControls()
     {
         _settingsInitializing = true;
-        RbLangEs.IsChecked = _settings.Language == "es";
-        RbLangEn.IsChecked = _settings.Language != "es";
+        CmbSetLang.Items.Clear();
+        foreach (var (code, native) in Strings.SupportedLanguages)
+            CmbSetLang.Items.Add(new ComboBoxItem { Content = native, Tag = code });
         SelectComboByTag(CmbSetLang, _settings.Language);
         SelectComboByTag(CmbSetRegion, _settings.DefaultRegion);
         SelectComboByTag(CmbDeint, _settings.DeinterlaceMode);
@@ -428,31 +430,47 @@ public partial class MainWindow : Window
         CmbDevices.SelectedIndex = 0;
     }
 
-    private void RefreshDevices() => ApplyDiscoveredDevices(_engine.DiscoverDevices());
-
-    private void OnRefreshDevices(object sender, RoutedEventArgs e) => RefreshDevices();
-
-    private void OnToggleConnect(object sender, RoutedEventArgs e)
+    private async Task RefreshDevicesAsync()
     {
+        var devs = await Task.Run(() => _engine.DiscoverDevices());
+        ApplyDiscoveredDevices(devs);
+    }
+
+    private void RefreshDevices() => _ = RefreshDevicesAsync();
+
+    private async void OnRefreshDevices(object sender, RoutedEventArgs e) => await RefreshDevicesAsync();
+
+    private async void OnToggleConnect(object sender, RoutedEventArgs e)
+    {
+        if (_hwBusy) return;
+        _hwBusy = true;
+        BtnConnect.IsEnabled = false;
         try
         {
             if (!_isOpen)
             {
-                if (_devices.Count == 0) RefreshDevices();
+                if (_devices.Count == 0) await RefreshDevicesAsync();
                 if (_devices.Count == 0)
                 {
                     MessageBox.Show(Strings.Instance.NoDevices, "WinDvb", MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
                 int idx = Math.Clamp(CmbDevices.SelectedIndex, 0, _devices.Count - 1);
-                _engine.OpenDeviceByInfo(_devices[idx]);
-                _engine.SetBlogV4Options(_settings.BlogV4VgaCode, _settings.BlogV4NotchEnabled);
-                TuneFromInputs();
+                var chosen = _devices[idx];
+                var (freqHz, bwHz, sys, mhz) = ReadTuneInputs();
+                _autoPlayedForCurrentTune = false;
+                await Task.Run(() =>
+                {
+                    _engine.OpenDeviceByInfo(chosen);
+                    _engine.SetBlogV4Options(_settings.BlogV4VgaCode, _settings.BlogV4NotchEnabled);
+                    _engine.Tune(freqHz, bwHz, sys);
+                });
+                TxtOsdChannel.Text = $"{mhz:0.#} MHz · {sys}";
             }
             else
             {
                 StopPlayer();
-                _engine.CloseDevice();
+                await Task.Run(() => _engine.CloseDevice());
             }
             RefreshUiTick();
         }
@@ -461,34 +479,53 @@ public partial class MainWindow : Window
             _telemetry?.RecordError("connect_toggle", ex);
             MessageBox.Show(ex.Message, "WinDvb", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+        finally
+        {
+            _hwBusy = false;
+            BtnConnect.IsEnabled = true;
+        }
     }
 
-    private void TuneFromInputs()
+    private (long FreqHz, int BwHz, DeliverySystem Sys, double Mhz) ReadTuneInputs()
     {
-        // Bug B fix: invariant decimal parsing accepting both '.' and ','
         string norm = (TxtFreqMhz.Text ?? "").Trim().Replace(',', '.');
         if (!double.TryParse(norm, NumberStyles.Float, CultureInfo.InvariantCulture, out double mhz) || mhz < 48 || mhz > 900)
             mhz = 538;
         int bwMhz = int.TryParse((CmbBw.SelectedItem as ComboBoxItem)?.Tag as string, out int b) ? b : 8;
         var sysStr = (CmbSys.SelectedItem as ComboBoxItem)?.Tag as string ?? "DVBT";
         var sys = Enum.TryParse<DeliverySystem>(sysStr, true, out var s) ? s : DeliverySystem.DVBT;
+        return ((long)(mhz * 1_000_000.0), bwMhz * 1_000_000, sys, mhz);
+    }
+
+    private void TuneFromInputs()
+    {
+        var (freqHz, bwHz, sys, mhz) = ReadTuneInputs();
         _autoPlayedForCurrentTune = false;
-        _engine.Tune((long)(mhz * 1_000_000.0), bwMhz * 1_000_000, sys);
+        _engine.Tune(freqHz, bwHz, sys);
         TxtOsdChannel.Text = $"{mhz:0.#} MHz · {sys}";
     }
 
-    private void OnManualTune(object sender, RoutedEventArgs e)
+    private async void OnManualTune(object sender, RoutedEventArgs e)
     {
+        if (_hwBusy) return;
+        _hwBusy = true;
         try
         {
             StopPlayer();
             _selectedSid = 0;
-            TuneFromInputs();
+            var (freqHz, bwHz, sys, mhz) = ReadTuneInputs();
+            _autoPlayedForCurrentTune = false;
             ShowStandby(Strings.Instance.BufferingTitle, Strings.Instance.BufferingSub);
+            await Task.Run(() => _engine.Tune(freqHz, bwHz, sys));
+            TxtOsdChannel.Text = $"{mhz:0.#} MHz · {sys}";
         }
         catch (Exception ex)
         {
             MessageBox.Show(ex.Message, "WinDvb", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _hwBusy = false;
         }
     }
 
@@ -913,8 +950,8 @@ public partial class MainWindow : Window
         if (tag == "dvr") ReloadRecordings();
         if (tag == "settings") TxtPendingEvents.Text = (_telemetry?.GetPendingCount() ?? 0).ToString();
 
-        ViewsHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0.25, 1.0, TimeSpan.FromMilliseconds(180)));
-        ViewSlide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(200))
+        // Crisp 85 ms fade (no heavy TranslateTransform layout thrash)
+        ViewsHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0.78, 1.0, TimeSpan.FromMilliseconds(85))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         });
@@ -963,9 +1000,9 @@ public partial class MainWindow : Window
         RenderFilteredChannels();
     }
 
-    private void OnChannelSelected(object sender, SelectionChangedEventArgs e)
+    private async void OnChannelSelected(object sender, SelectionChangedEventArgs e)
     {
-        if (LstChannels.SelectedItem is not ChannelRowVm vm) return;
+        if (_hwBusy || LstChannels.SelectedItem is not ChannelRowVm vm) return;
         var ch = vm.Channel;
         _selectedSid = ch.ServiceId;
         TxtFreqMhz.Text = (ch.FrequencyHz / 1_000_000L).ToString(CultureInfo.InvariantCulture);
@@ -973,17 +1010,23 @@ public partial class MainWindow : Window
         if (_engine.IsLanServerRunning)
             TxtStreamUrl.Text = _engine.GetCurrentStreamUrl(_selectedSid);
 
+        _hwBusy = true;
         try
         {
             _autoPlayedForCurrentTune = true;
             var sys = Enum.TryParse<DeliverySystem>(ch.DeliverySystem, true, out var s) ? s : DeliverySystem.DVBT;
             ReleaseActivePlaybackResources();
-            _engine.Tune(ch.FrequencyHz, ch.BandwidthHz, sys);
+            ShowStandby(Strings.Instance.BufferingTitle, Strings.Instance.BufferingSub);
+            await Task.Run(() => _engine.Tune(ch.FrequencyHz, ch.BandwidthHz, sys));
             PlayNativeLive(ch.ServiceId);
         }
         catch (Exception ex)
         {
             ShowStandby(vm.Name, ex.Message);
+        }
+        finally
+        {
+            _hwBusy = false;
         }
     }
 
@@ -1210,36 +1253,19 @@ public partial class MainWindow : Window
     }
 
     // Settings, Language, Updates, Telemetry
-    private void OnTopLangChanged(object sender, RoutedEventArgs e)
-    {
-        if (_settingsInitializing || !IsLoaded) return;
-        string lang = RbLangEs.IsChecked == true ? "es" : "en";
-        _settings.Language = lang;
-        _settings.Save();
-        Strings.Instance.Language = lang;
-        _settingsInitializing = true;
-        try { SelectComboByTag(CmbSetLang, lang); }
-        finally { _settingsInitializing = false; }
-        if (_devices.Count == 0) RefreshDevices();
-    }
-
     private void OnSettingsChanged(object sender, RoutedEventArgs e)
     {
         if (_settingsInitializing || !IsLoaded) return;
         if (CmbSetLang.SelectedItem is ComboBoxItem li && li.Tag is string l)
         {
-            _settings.Language = l;
-            Strings.Instance.Language = l;
-            bool prev = _settingsInitializing;
-            _settingsInitializing = true;
-            try
+            string norm = AppSettings.NormalizeLanguage(l);
+            _settings.Language = norm;
+            Strings.Instance.Language = norm;
+            if (_devices.Count == 0)
             {
-                RbLangEs.IsChecked = l == "es";
-                RbLangEn.IsChecked = l != "es";
-            }
-            finally
-            {
-                _settingsInitializing = prev;
+                CmbDevices.Items.Clear();
+                CmbDevices.Items.Add(Strings.Instance.NoDevices);
+                CmbDevices.SelectedIndex = 0;
             }
         }
         if (CmbSetRegion.SelectedItem is ComboBoxItem ri && ri.Tag is string r)
@@ -1308,11 +1334,11 @@ public partial class MainWindow : Window
 
     private async void OnCheckUpdatesNow(object sender, RoutedEventArgs e)
     {
-        TxtUpdateStatus.Text = _settings.Language == "es" ? "Buscando actualizaciones..." : "Checking GitHub Releases...";
+        TxtUpdateStatus.Text = Strings.Instance.CheckingUpdates;
         var info = await _updater.CheckForUpdateAsync(WinDvbEngine.CurrentVersion);
         if (info == null)
         {
-            TxtUpdateStatus.Text = _settings.Language == "es" ? "No se pudo conectar con GitHub." : "Could not reach GitHub.";
+            TxtUpdateStatus.Text = Strings.Instance.UpdateCheckFailed;
             return;
         }
         ApplyUpdateInfo(info, silent: false);
@@ -1326,18 +1352,14 @@ public partial class MainWindow : Window
             TxtUpdatePill.Text = $"v{info.LatestVersion}";
             BtnUpdatePill.Visibility = Visibility.Visible;
             BtnInstallUpdate.Visibility = Visibility.Visible;
-            TxtUpdateStatus.Text = _settings.Language == "es"
-                ? $"Nueva versión disponible: v{info.LatestVersion}"
-                : $"New version available: v{info.LatestVersion}";
+            TxtUpdateStatus.Text = string.Format(Strings.Instance.UpdateAvailableFmt, info.LatestVersion);
 
             if (!silent || UpdateService.ShouldShowUpdatePopup(info, _settings.DismissedUpdateVersion))
                 ShowUpdateDialog(info);
         }
         else if (!silent)
         {
-            TxtUpdateStatus.Text = _settings.Language == "es"
-                ? $"Tienes la última versión (v{WinDvbEngine.CurrentVersion})."
-                : $"You're up to date (v{WinDvbEngine.CurrentVersion}).";
+            TxtUpdateStatus.Text = string.Format(Strings.Instance.UpToDateFmt, WinDvbEngine.CurrentVersion);
         }
     }
 
@@ -1359,7 +1381,7 @@ public partial class MainWindow : Window
         _updateDialogOpen = true;
         try
         {
-            var dlg = new UpdateDialogWindow(_updater, info, _settings.Language == "es") { Owner = this };
+            var dlg = new UpdateDialogWindow(_updater, info) { Owner = this };
             dlg.ShowDialog();
             if (dlg.UpdateLaunched)
             {
@@ -1384,89 +1406,93 @@ public partial class MainWindow : Window
         _isRecording = s.Recording;
 
         TopStatusDot.Fill = s.Open ? BrushGreen : BrushSlate;
-        LiveDot.Fill = s.HasLock ? BrushGreen : (s.Open ? BrushAmber : BrushSlate);
         BtnConnect.Content = s.Open ? Strings.Instance.Disconnect : Strings.Instance.Connect;
         BtnConnect.Style = (Style)FindResource(s.Open ? "DangerButton" : "PrimaryButton");
-
         BadgeBlogV4.Visibility = s.IsBlogV4 ? Visibility.Visible : Visibility.Collapsed;
-        CardBlogV4.Visibility = s.IsBlogV4 ? Visibility.Visible : Visibility.Collapsed;
-        TxtDebugInfo.Text = s.Open ? s.DebugInfo : "No active device";
 
-        TxtOsdFreq.Text = s.Open ? $"{s.FreqHz / 1_000_000.0:0.#} MHz · {s.DeliverySystem}" : "STANDBY";
-        TxtOsdSnr.Text = $"{s.SnrDb:F1} dB";
-        TxtOsdRate.Text = $"{s.BitrateMbps:F1} Mbps";
-        TxtClock.Text = DateTime.Now.ToString("HH:mm");
-        TxtNowPlaying.Text = !string.IsNullOrEmpty(s.NowPlayingTitle) ? $"• {s.NowPlayingTitle}" : "";
-
-        // Live 3-step Quick-Start Checklist jewel indicators
-        QsDot1.Fill = _devices.Count > 0 ? BrushMint : BrushSlate;
-        QsDot2.Fill = _allChannels.Count > 0 ? BrushMint : BrushSlate;
-        QsDot3.Fill = _isPlaying ? BrushMint : BrushSlate;
-
-        BtnRecord.Content = s.Recording ? $"■ {s.RecordingSec}s ({s.RecordingMb:F1} MB)" : Strings.Instance.Record;
-        BtnRecord.Style = (Style)FindResource(s.Recording ? "DangerButton" : "DarkButton");
-
-        // Signal Studio
-        TxtAdvice.Text = Strings.Instance.FormatAdvice(s.AdviceCode, s.SnrDb, s.Ber, s.FreqHz, s.QuarterWaveCm);
-        TxtRfPct.Text = $"{s.RfStrengthPct}%";
-        PbRf.Value = s.RfStrengthPct;
-        TxtSnrBar.Text = $"{s.SnrDb:F1} dB";
-        PbSnr.Value = Math.Clamp(s.SnrDb, 0, 32);
-        TxtDipoleQ.Text = $"{s.QuarterWaveCm:F1} cm";
-        TxtDipoleFull.Text = $"{s.QuarterWaveCm * 2:F1} cm";
-
-        SetLed(DotPll, LedPll, s.PllLocked);
-        SetLed(DotSig, LedSig, s.HasSignal);
-        SetLed(DotCar, LedCar, s.HasCarrier);
-        SetLed(DotVit, LedVit, s.HasViterbi);
-        SetLed(DotLock, LedLock, s.HasLock);
-
-        MSnr.Text = $"{s.SnrDb:F1} dB";
-        MBer.Text = s.Open ? s.Ber.ToString() : "—";
-        MRate.Text = $"{s.BitrateMbps:F2} Mbps";
-        MAgc.Text = s.Open ? $"{s.Dagc} / {s.IfAgc}" : "—";
-        MTps.Text = s.HasCarrier ? $"{s.Constellation} {s.FftMode} {s.CodeRate}" : "—";
-        MPkts.Text = s.ValidTsPackets.ToString("N0");
-
+        // Track SNR history cheaply even when Signal view is hidden
         _snrHistory.Add(s.SnrDb);
         if (_snrHistory.Count > 60) _snrHistory.RemoveAt(0);
-        var pts = new PointCollection(60);
-        double w = Math.Max(100, SnrScopeCanvas.ActualWidth > 0 ? SnrScopeCanvas.ActualWidth : 880);
-        double h = 130;
-        for (int i = 0; i < _snrHistory.Count; i++)
-        {
-            double x = (i / 59.0) * w;
-            double y = h - (Math.Clamp(_snrHistory[i], 0, 32) / 32.0) * (h - 10) - 5;
-            pts.Add(new Point(x, y));
-        }
-        SnrLine.Points = pts;
 
-        // PID Inspector refresh only when Lab tab visible
+        if (ViewLive.Visibility == Visibility.Visible)
+        {
+            LiveDot.Fill = s.HasLock ? BrushGreen : (s.Open ? BrushAmber : BrushSlate);
+            TxtOsdFreq.Text = s.Open ? $"{s.FreqHz / 1_000_000.0:0.#} MHz · {s.DeliverySystem}" : Strings.Instance.LiveStandbyLabel;
+            TxtOsdSnr.Text = $"{s.SnrDb:F1} dB";
+            TxtOsdRate.Text = $"{s.BitrateMbps:F1} Mbps";
+            TxtClock.Text = DateTime.Now.ToString("HH:mm");
+            TxtNowPlaying.Text = !string.IsNullOrEmpty(s.NowPlayingTitle) ? $"• {s.NowPlayingTitle}" : "";
+            BtnRecord.Content = s.Recording ? $"■ {s.RecordingSec}s ({s.RecordingMb:F1} MB)" : Strings.Instance.Record;
+            BtnRecord.Style = (Style)FindResource(s.Recording ? "DangerButton" : "DarkButton");
+
+            if (s.HasLock && s.VideoPid > 0 && !_isPlaying && !_autoPlayedForCurrentTune)
+            {
+                _autoPlayedForCurrentTune = true;
+                if (_selectedSid == 0) _selectedSid = s.ActiveSid;
+                PlayNativeLive(_selectedSid);
+            }
+        }
+
+        if (ViewSettings.Visibility == Visibility.Visible)
+        {
+            CardBlogV4.Visibility = s.IsBlogV4 ? Visibility.Visible : Visibility.Collapsed;
+            TxtDebugInfo.Text = s.Open ? s.DebugInfo : "—";
+        }
+
+        if (ViewSignal.Visibility == Visibility.Visible)
+        {
+            TxtAdvice.Text = Strings.Instance.FormatAdvice(s.AdviceCode, s.SnrDb, s.Ber, s.FreqHz, s.QuarterWaveCm);
+            TxtRfPct.Text = $"{s.RfStrengthPct}%";
+            PbRf.Value = s.RfStrengthPct;
+            TxtSnrBar.Text = $"{s.SnrDb:F1} dB";
+            PbSnr.Value = Math.Clamp(s.SnrDb, 0, 32);
+            TxtDipoleQ.Text = $"{s.QuarterWaveCm:F1} cm";
+            TxtDipoleFull.Text = $"{s.QuarterWaveCm * 2:F1} cm";
+
+            SetLed(DotPll, LedPll, s.PllLocked);
+            SetLed(DotSig, LedSig, s.HasSignal);
+            SetLed(DotCar, LedCar, s.HasCarrier);
+            SetLed(DotVit, LedVit, s.HasViterbi);
+            SetLed(DotLock, LedLock, s.HasLock);
+
+            MSnr.Text = $"{s.SnrDb:F1} dB";
+            MBer.Text = s.Open ? s.Ber.ToString() : "—";
+            MRate.Text = $"{s.BitrateMbps:F2} Mbps";
+            MAgc.Text = s.Open ? $"{s.Dagc} / {s.IfAgc}" : "—";
+            MTps.Text = s.HasCarrier ? $"{s.Constellation} {s.FftMode} {s.CodeRate}" : "—";
+            MPkts.Text = s.ValidTsPackets.ToString("N0");
+
+            var pts = new PointCollection(60);
+            double w = Math.Max(100, SnrScopeCanvas.ActualWidth > 0 ? SnrScopeCanvas.ActualWidth : 880);
+            double h = 130;
+            for (int i = 0; i < _snrHistory.Count; i++)
+            {
+                double x = (i / 59.0) * w;
+                double y = h - (Math.Clamp(_snrHistory[i], 0, 32) / 32.0) * (h - 10) - 5;
+                pts.Add(new Point(x, y));
+            }
+            SnrLine.Points = pts;
+        }
+
         if (ViewLab.Visibility == Visibility.Visible)
             LvPids.ItemsSource = _engine.GetPidStats();
 
-        PbScan.Value = s.ScanPct;
-        TxtScanPct.Text = $"{s.ScanPct}%";
-        if (!string.IsNullOrEmpty(s.ScanText))
-            TxtScanStatus.Text = s.ScanText;
+        if (ViewScan.Visibility == Visibility.Visible)
+        {
+            PbScan.Value = s.ScanPct;
+            TxtScanPct.Text = $"{s.ScanPct}%";
+            if (!string.IsNullOrEmpty(s.ScanText))
+                TxtScanStatus.Text = s.ScanText;
+        }
 
-        // Radio Studio live telemetry refresh
         if (ViewRadio.Visibility == Visibility.Visible)
             RefreshRadioUiTick();
 
-        // Analog TV Studio live telemetry refresh
         if (ViewAnalog.Visibility == Visibility.Visible)
             RefreshAnalogUiTick();
 
         if (s.LiveServices.Count > 0)
             ReloadChannels();
-
-        if (s.HasLock && s.VideoPid > 0 && !_isPlaying && !_autoPlayedForCurrentTune && ViewLive.Visibility == Visibility.Visible)
-        {
-            _autoPlayedForCurrentTune = true;
-            if (_selectedSid == 0) _selectedSid = s.ActiveSid;
-            PlayNativeLive(_selectedSid);
-        }
     }
 
     private static void SetLed(Ellipse dot, Border box, bool on)

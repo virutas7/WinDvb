@@ -4,6 +4,27 @@ All notable changes to **WinDvb** are documented in this file.
 
 ---
 
+## [4.2.0] — 2026-12-27 — 15 Languages, Refreshed Studio Theme & Lag-Free Navigation
+
+### Major Enhancements
+- **15 World Languages with Automatic Detection (`Strings.cs`, `AppSettings.cs`):**
+  - Automatically detects the Windows display language on launch (falling back cleanly to English if unsupported) across **15 languages**: English, Español, 中文 (简体), हिन्दी, العربية, Português, Français, Deutsch, Русский, 日本語, 한국어, Italiano, Türkçe, Polski, and Nederlands.
+  - Moved the language selector out of the top chrome into a clean **Settings → Language** dropdown (and the welcome guide Step 0 dropdown).
+- **Refreshed Carbon Graphite + Electric Sapphire-Indigo Studio Theme (`DarkStudioTheme.xaml`):**
+  - Updated surfaces, accent buttons, active nav rail indicators, segmented pills, combo boxes, list selection highlights, and progress bars to a cohesive high-contrast palette.
+  - Added custom slim dark scrollbars across all scrollable views.
+- **Cleaner Interface & Razor-Sharp Vector Icons (`MainWindow.xaml`, `OnboardingWindow.xaml`, `DriverInstallWindow.xaml`, `UpdateDialogWindow.xaml`):**
+  - Removed noisy top-bar status pills and clutter from the Live TV standby card.
+  - Replaced blurry raster `.ico` scaling in the brand mark, Live TV standby view, welcome guide, and update modal with crisp scalable WPF vector emblems that stay sharp at any DPI.
+- **Zero-Lag Tab Switching & Async Tuning (`MainWindow.xaml.cs`, `MainWindow.Radio.cs`, `MainWindow.Analog.cs`):**
+  - Moved device discovery, connect/disconnect, DVB-T tuning, FM/DAB+/ISDB-T tuning, DirectShow enumeration, and Analog TV startup off the UI thread so the interface stays completely responsive.
+  - Added 70 ms debouncing on the FM frequency dial and pooled 64 reusable spectrum bars instead of rebuilding the canvas on every tick.
+  - Replaced heavy tab transform animations with a crisp 85 ms opacity transition and visibility-gated UI telemetry updates.
+- **Expanded Self-Test Suite (9/9):**
+  - Added `Strings.RunSelfTest()` verifying all 15 language dictionaries, required keys, locale normalization, and English fallback.
+
+---
+
 ## [4.1.3] — 2026-12-27 — 1-Click Automatic In-Place Updater & Mandatory Update Notifier
 
 ### Major New Feature

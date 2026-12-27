@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
+using WinDvb.App.Localization;
 using WinDvb.Core.Radio;
 
 namespace WinDvb.App;
@@ -12,6 +14,9 @@ public partial class MainWindow
     private bool _radioUiInit;
     private bool _radioMuted;
     private bool _fmSliderUpdating;
+    private double _pendingFmMhz;
+    private DispatcherTimer? _fmTuneDebounce;
+    private Rectangle[]? _radioSpecBars;
     private string _lastFmListSig = "";
     private string _lastDabListSig = "";
     private string _lastIsdbtListSig = "";
@@ -59,7 +64,7 @@ public partial class MainWindow
         LstFmStations.Visibility = isFm ? Visibility.Visible : Visibility.Collapsed;
         LstDabServices.Visibility = isDab ? Visibility.Visible : Visibility.Collapsed;
         LstIsdbtChannels.Visibility = isIsdbt ? Visibility.Visible : Visibility.Collapsed;
-        TxtRadioListHeader.Text = isFm ? "Saved FM Stations" : (isDab ? "Saved DAB / DAB+ Services" : "Saved ISDB-T 1-Seg Channels");
+        TxtRadioListHeader.Text = isFm ? Strings.Instance.SavedFmStations : (isDab ? Strings.Instance.SavedDabServices : Strings.Instance.SavedIsdbtChannels);
     }
 
     private void OnFmSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -70,7 +75,19 @@ public partial class MainWindow
         TxtFmFreqInput.Text = mhz.ToString("F1", CultureInfo.InvariantCulture);
         if (_engine.Radio.Mode == RadioBandMode.Fm)
         {
-            try { _engine.Radio.TuneFm((long)Math.Round(mhz * 1_000_000.0)); } catch { }
+            _pendingFmMhz = mhz;
+            if (_fmTuneDebounce == null)
+            {
+                _fmTuneDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(70) };
+                _fmTuneDebounce.Tick += (_, _) =>
+                {
+                    _fmTuneDebounce.Stop();
+                    long hz = (long)Math.Round(_pendingFmMhz * 1_000_000.0);
+                    _ = Task.Run(() => { try { _engine.Radio.TuneFm(hz); } catch { } });
+                };
+            }
+            _fmTuneDebounce.Stop();
+            _fmTuneDebounce.Start();
         }
     }
 
@@ -93,7 +110,7 @@ public partial class MainWindow
         TuneFmFrequency(mhz);
     }
 
-    private void TuneFmFrequency(double mhz)
+    private async void TuneFmFrequency(double mhz)
     {
         _fmSliderUpdating = true;
         SldFmFreq.Value = Math.Clamp(mhz, 87.5, 108.0);
@@ -104,9 +121,11 @@ public partial class MainWindow
         try
         {
             StopPlayer();
-            _engine.StartFmRadio((long)Math.Round(mhz * 1_000_000.0));
+            long hz = (long)Math.Round(mhz * 1_000_000.0);
+            TxtRadioScanStatus.Text = $"Tuning FM {mhz:F1} MHz...";
+            await Task.Run(() => _engine.StartFmRadio(hz));
             ApplyCurrentRadioAudioAndGain();
-            TxtRadioScanStatus.Text = $"Tuned FM {mhz:F1} MHz";
+            TxtRadioScanStatus.Text = $"FM {mhz:F1} MHz";
         }
         catch (Exception ex)
         {
@@ -146,16 +165,17 @@ public partial class MainWindow
         TuneDabChannel(ch);
     }
 
-    private void TuneDabChannel(string ch)
+    private async void TuneDabChannel(string ch)
     {
         try
         {
             StopPlayer();
-            _engine.StartDabRadio(ch);
-            ApplyCurrentRadioAudioAndGain();
             TxtDabChBig.Text = ch;
             TxtDabFreqBig.Text = $" · {DabConstants.GetFrequencyHz(ch) / 1_000_000.0:F3} MHz";
-            TxtRadioScanStatus.Text = $"Tuned DAB {ch}";
+            TxtRadioScanStatus.Text = $"Tuning DAB {ch}...";
+            await Task.Run(() => _engine.StartDabRadio(ch));
+            ApplyCurrentRadioAudioAndGain();
+            TxtRadioScanStatus.Text = $"DAB {ch}";
         }
         catch (Exception ex)
         {
@@ -202,16 +222,17 @@ public partial class MainWindow
         TuneIsdbtChannel(ch);
     }
 
-    private void TuneIsdbtChannel(int ch)
+    private async void TuneIsdbtChannel(int ch)
     {
         try
         {
             StopPlayer();
-            _engine.StartIsdbt1Seg(ch);
-            ApplyCurrentRadioAudioAndGain();
             TxtIsdbtChBig.Text = $"Ch {ch}";
             TxtIsdbtFreqBig.Text = $" · {IsdbtConstants.GetFrequencyHz(ch) / 1_000_000.0:F3} MHz";
-            TxtRadioScanStatus.Text = $"Tuned ISDB-T 1-Seg Ch {ch}";
+            TxtRadioScanStatus.Text = $"Tuning ISDB-T Ch {ch}...";
+            await Task.Run(() => _engine.StartIsdbt1Seg(ch));
+            ApplyCurrentRadioAudioAndGain();
+            TxtRadioScanStatus.Text = $"ISDB-T Ch {ch}";
         }
         catch (Exception ex)
         {
@@ -408,28 +429,36 @@ public partial class MainWindow
 
     private void RenderRadioSpectrum(float[] bins)
     {
-        RadioSpectrumCanvas.Children.Clear();
         if (bins == null || bins.Length == 0) return;
+
+        // Pool Rectangle elements to eliminate per-tick WPF visual-tree allocation lag
+        if (_radioSpecBars == null || _radioSpecBars.Length != bins.Length)
+        {
+            RadioSpectrumCanvas.Children.Clear();
+            _radioSpecBars = new Rectangle[bins.Length];
+            for (int i = 0; i < bins.Length; i++)
+            {
+                var r = new Rectangle { RadiusX = 2, RadiusY = 2, Fill = BrushCyan };
+                _radioSpecBars[i] = r;
+                RadioSpectrumCanvas.Children.Add(r);
+            }
+        }
 
         double w = RadioSpectrumCanvas.ActualWidth > 10 ? RadioSpectrumCanvas.ActualWidth : 640;
         double h = RadioSpectrumCanvas.ActualHeight > 10 ? RadioSpectrumCanvas.ActualHeight : 94;
-        double barW = Math.Max(2.0, (w / bins.Length) - 2.0);
+        double step = w / bins.Length;
+        double barW = Math.Max(2.0, step - 2.0);
 
         for (int i = 0; i < bins.Length; i++)
         {
             double pct = Math.Clamp(bins[i], 3.0, 100.0) / 100.0;
             double bh = Math.Max(3.0, pct * (h - 6.0));
-            var rect = new Rectangle
-            {
-                Width = barW,
-                Height = bh,
-                RadiusX = 2,
-                RadiusY = 2,
-                Fill = pct > 0.7 ? BrushGreen : BrushCyan
-            };
-            Canvas.SetLeft(rect, i * (w / bins.Length));
+            var rect = _radioSpecBars[i];
+            rect.Width = barW;
+            rect.Height = bh;
+            rect.Fill = pct > 0.7 ? BrushGreen : BrushCyan;
+            Canvas.SetLeft(rect, i * step);
             Canvas.SetTop(rect, h - bh);
-            RadioSpectrumCanvas.Children.Add(rect);
         }
     }
 }

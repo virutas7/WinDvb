@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
         xmlns:loc="clr-namespace:WinDvb.App.Localization"
-        Title="WinDvb 4.1.3"
+        Title="WinDvb 4.2.0"
         Icon="windvb.ico"
         Width="1400" Height="860"
         MinWidth="1080" MinHeight="700"
@@ -25,7 +25,7 @@
         <!-- TOP CHROME BAR -->
         <Border x:Name="TopBar" Grid.Row="0" Grid.ColumnSpan="2"
                 Background="{StaticResource ChromeBrush}"
-                BorderBrush="#223455" BorderThickness="0,0,0,1" Padding="14,0">
+                BorderBrush="#22283C" BorderThickness="0,0,0,1" Padding="14,0">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -33,17 +33,30 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Brand -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
-                    <Image Source="windvb.ico" Width="28" Height="28" Margin="0,0,9,0"/>
-                    <TextBlock Text="WinDvb" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"/>
-                    <Border Background="#1822D3EE" BorderBrush="#5522D3EE" BorderThickness="1" CornerRadius="8" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="4.1" FontSize="10.5" FontWeight="Bold" Foreground="#67E8F9"/>
-                    </Border>
+                <!-- Brand (crisp scalable vector mark) -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
+                    <Viewbox Width="28" Height="28" Margin="0,0,10,0">
+                        <Grid Width="64" Height="64">
+                            <Border CornerRadius="16" BorderBrush="#66818CF8" BorderThickness="2">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#2563EB" Offset="0"/>
+                                        <GradientStop Color="#4F46E5" Offset="0.6"/>
+                                        <GradientStop Color="#0D9488" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <Path Data="M16,24 L48,24 A4,4 0 0,1 52,28 L52,44 A4,4 0 0,1 48,48 L16,48 A4,4 0 0,1 12,44 L12,28 A4,4 0 0,1 16,24 Z M24,52 L40,52 M32,48 L32,52"
+                                  Stroke="#FFFFFF" StrokeThickness="3.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"/>
+                            <Path Data="M25,18 A10,10 0 0,1 39,18 M20,12 A17,17 0 0,1 44,12"
+                                  Stroke="#A5F3FC" StrokeThickness="3" StrokeStartLineCap="Round" Fill="Transparent"/>
+                        </Grid>
+                    </Viewbox>
+                    <TextBlock Text="WinDvb" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="#F1F5F9"/>
                 </StackPanel>
 
                 <!-- Device Selector Pill -->
-                <Border Grid.Column="1" Background="#0B1322" BorderBrush="#263859" BorderThickness="1" CornerRadius="10"
+                <Border Grid.Column="1" Background="#0C0F17" BorderBrush="#283047" BorderThickness="1" CornerRadius="9"
                         Padding="10,4,5,4" HorizontalAlignment="Left" VerticalAlignment="Center" MaxWidth="560" MinWidth="360">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -52,7 +65,7 @@
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <Ellipse x:Name="TopStatusDot" Grid.Column="0" Width="9" Height="9" Fill="#475569" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                        <Ellipse x:Name="TopStatusDot" Grid.Column="0" Width="8" Height="8" Fill="#475569" Margin="0,0,9,0" VerticalAlignment="Center"/>
                         <ComboBox x:Name="CmbDevices" Grid.Column="1" Margin="0,0,6,0" MinWidth="220"/>
                         <Button Grid.Column="2" Style="{StaticResource DarkButton}" Content="↻" Padding="9,5" Margin="0,0,6,0"
                                 ToolTip="{Binding Refresh}" Click="OnRefreshDevices"/>
@@ -61,45 +74,28 @@
                     </Grid>
                 </Border>
 
-                <!-- Right Pills & Language -->
+                <!-- Right Actions (clean, zero status clutter; language moved to Settings) -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="BtnUpdatePill" Style="{StaticResource PrimaryButton}" Visibility="Collapsed" Margin="0,0,8,0"
-                            Padding="10,5" Click="OnUpdatePillClick">
+                            Padding="11,5" Click="OnUpdatePillClick">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="⬆ " FontSize="12"/>
+                            <TextBlock Text="↑ " FontSize="12" FontWeight="Bold"/>
                             <TextBlock x:Name="TxtUpdatePill" Text="Update" FontSize="12"/>
                         </StackPanel>
                     </Button>
 
-                    <Border x:Name="BadgeNativeMode" Background="#1D8B5CF6" BorderBrush="#668B5CF6" BorderThickness="1" CornerRadius="10"
-                            Padding="9,4" Margin="0,0,8,0" VerticalAlignment="Center">
-                        <TextBlock Text="Zero-HTTP RAM" FontSize="11" FontWeight="SemiBold" Foreground="#C4B5FD"/>
-                    </Border>
-
-                    <Border x:Name="BadgeBlogV4" Background="#1E38BDF8" BorderBrush="#5538BDF8" BorderThickness="1" CornerRadius="10"
+                    <Border x:Name="BadgeBlogV4" Background="#1D3B82F6" BorderBrush="#5560A5FA" BorderThickness="1" CornerRadius="8"
                             Padding="9,4" Margin="0,0,8,0" Visibility="Collapsed" VerticalAlignment="Center">
-                        <TextBlock Text="Blog V4" FontSize="11" FontWeight="Bold" Foreground="#7DD3FC"/>
+                        <TextBlock Text="Blog V4" FontSize="11" FontWeight="SemiBold" Foreground="#93C5FD"/>
                     </Border>
 
-                    <Border Background="#1810B981" BorderBrush="#4D10B981" BorderThickness="1" CornerRadius="10"
-                            Padding="9,4" Margin="0,0,8,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding BiasSafe}" FontSize="11" FontWeight="SemiBold" Foreground="#34D399"/>
-                    </Border>
-
-                    <Border Background="#0B1322" BorderBrush="#263859" BorderThickness="1" CornerRadius="8" Padding="2" Margin="0,0,8,0">
-                        <StackPanel Orientation="Horizontal">
-                            <RadioButton x:Name="RbLangEn" Style="{StaticResource PillRadio}" Content="EN" GroupName="TopLang" BorderThickness="0" Padding="8,4" Checked="OnTopLangChanged"/>
-                            <RadioButton x:Name="RbLangEs" Style="{StaticResource PillRadio}" Content="ES" GroupName="TopLang" BorderThickness="0" Padding="8,4" Checked="OnTopLangChanged"/>
-                        </StackPanel>
-                    </Border>
-
-                    <Button Style="{StaticResource DarkButton}" Content="{Binding Zadig}" Padding="11,5" Click="OnOpenZadig"/>
+                    <Button Style="{StaticResource DarkButton}" Content="{Binding UsbDriver}" Padding="12,5" Click="OnOpenZadig"/>
                 </StackPanel>
             </Grid>
         </Border>
 
         <!-- LEFT NAVIGATION RAIL -->
-        <Border x:Name="NavRail" Grid.Row="1" Grid.Column="0" Background="#0A101D" BorderBrush="#1C2B46" BorderThickness="0,0,1,0" Padding="7,12">
+        <Border x:Name="NavRail" Grid.Row="1" Grid.Column="0" Background="#0D1018" BorderBrush="#1F2536" BorderThickness="0,0,1,0" Padding="7,12">
             <DockPanel>
                 <RadioButton x:Name="NavSettingsBtn" DockPanel.Dock="Bottom" Style="{StaticResource NavRailButton}" GroupName="MainNav" Tag="settings" Checked="OnNavChecked">
                     <StackPanel HorizontalAlignment="Center">
@@ -122,7 +118,7 @@
                         <StackPanel HorizontalAlignment="Center">
                             <Path Data="M4,9 L20,9 L20,20 L4,20 Z M6,9 L17,3 M9,14.5 A2.5,2.5 0 1,1 9,14.49 M14,13 L17,13 M14,16 L17,16"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.6" Fill="Transparent" Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Radio" FontSize="10.5" Margin="0,4,0,0" HorizontalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                            <TextBlock Text="{Binding NavRadio}" FontSize="10.5" Margin="0,4,0,0" HorizontalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                         </StackPanel>
                     </RadioButton>
 
@@ -130,7 +126,7 @@
                         <StackPanel HorizontalAlignment="Center">
                             <Path Data="M3,6 L21,6 L21,18 L3,18 Z M7,2 L12,6 L17,2 M7,10 L14,10 L14,15 L7,15 Z M17,10 L18.5,10 M17,13 L18.5,13"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.6" Fill="Transparent" Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Analog" FontSize="10.5" Margin="0,4,0,0" HorizontalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                            <TextBlock Text="{Binding NavAnalog}" FontSize="10.5" Margin="0,4,0,0" HorizontalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                         </StackPanel>
                     </RadioButton>
 
@@ -189,64 +185,68 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <!-- Row 0: Recessed Hardware VFD / LCD Status Deck -->
-                    <Border Grid.Row="0" Background="{StaticResource ChromeBrush}" BorderBrush="#355F8A" BorderThickness="0,0,0,1" Padding="12,7">
+                    <!-- Row 0: Clean Status Header -->
+                    <Border Grid.Row="0" Background="{StaticResource ChromeBrush}" BorderBrush="#22283C" BorderThickness="0,0,0,1" Padding="12,7">
                         <Border Style="{StaticResource LcdPanel}">
                             <Grid>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Ellipse x:Name="LiveDot" Width="9" Height="9" Fill="#475569" Margin="0,0,9,0"/>
-                                    <TextBlock x:Name="TxtOsdChannel" Text="WinDvb RF Deck" FontFamily="Consolas" FontSize="14" FontWeight="Bold" Foreground="#A5F3FC"/>
-                                    <TextBlock x:Name="TxtNowPlaying" Text="" FontSize="12" Foreground="#7DD3FC" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                    <Ellipse x:Name="LiveDot" Width="8" Height="8" Fill="#475569" Margin="0,0,9,0"/>
+                                    <TextBlock x:Name="TxtOsdChannel" Text="{Binding NavLive}" FontSize="13.5" FontWeight="SemiBold" Foreground="#E2E8F0"/>
+                                    <TextBlock x:Name="TxtNowPlaying" Text="" FontSize="12" Foreground="#93C5FD" Margin="10,0,0,0" VerticalAlignment="Center"/>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                    <TextBlock x:Name="TxtOsdFreq" Text="STANDBY" FontFamily="Consolas" FontSize="12" Foreground="#7DD3FC" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                                    <TextBlock x:Name="TxtOsdSnr" Text="0.0 dB" FontFamily="Consolas" FontSize="12" FontWeight="Bold" Foreground="#20E3A2" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                                    <TextBlock x:Name="TxtOsdRate" Text="0.0 Mbps" FontFamily="Consolas" FontSize="12" Foreground="#56E0F5" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                                    <Border Background="#1D10B981" BorderBrush="#5510B981" BorderThickness="1" CornerRadius="5" Padding="6,1" Margin="0,0,10,0">
+                                    <TextBlock x:Name="TxtOsdFreq" Text="{Binding LiveStandbyLabel}" FontFamily="Consolas" FontSize="11.5" Foreground="#94A3B8" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="TxtOsdSnr" Text="0.0 dB" FontFamily="Consolas" FontSize="11.5" FontWeight="SemiBold" Foreground="#10B981" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="TxtOsdRate" Text="0.0 Mbps" FontFamily="Consolas" FontSize="11.5" Foreground="#60A5FA" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                    <Border Background="#1810B981" BorderBrush="#4410B981" BorderThickness="1" CornerRadius="5" Padding="6,1" Margin="0,0,10,0">
                                         <TextBlock x:Name="TxtHwBadge" Text="HW" FontFamily="Consolas" FontSize="10.5" FontWeight="Bold" Foreground="#34D399"/>
                                     </Border>
-                                    <TextBlock x:Name="TxtClock" Text="00:00" FontFamily="Consolas" FontSize="11.5" Foreground="#94C5E8" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="TxtClock" Text="00:00" FontFamily="Consolas" FontSize="11.5" Foreground="#94A3B8" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Grid>
                         </Border>
                     </Border>
 
-                    <!-- Row 1: Native VideoView OR Glossy Standby Card (zero airspace overlap!) -->
-                    <Grid Grid.Row="1" Background="#020408">
+                    <!-- Row 1: Native VideoView OR Clean Crisp Standby Card -->
+                    <Grid Grid.Row="1" Background="#07090E">
                         <vlc:VideoView x:Name="VlcVideoView" Visibility="Collapsed"/>
 
-                        <Border x:Name="StandbyCard" Background="#050F1E" Padding="24">
-                            <Border Style="{StaticResource GlassCard}" MaxWidth="620" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="28">
+                        <Border x:Name="StandbyCard" Background="#090C13" Padding="24">
+                            <Border Style="{StaticResource GlassCard}" MaxWidth="540" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="36,34">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <Image Source="windvb.ico" Width="64" Height="64" Margin="0,0,0,12"/>
-                                    <TextBlock x:Name="TxtStandbyTitle" Text="{Binding StandbyTitle}" FontSize="21" FontWeight="Bold" HorizontalAlignment="Center" TextAlignment="Center"/>
-                                    <TextBlock x:Name="TxtStandbySub" Text="{Binding StandbySub}" FontSize="13" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,7,0,14" LineHeight="19"/>
+                                    <!-- Razor-sharp scalable vector TV + RF signal emblem (100% crisp at any DPI) -->
+                                    <Viewbox Width="78" Height="78" Margin="0,0,0,18">
+                                        <Grid Width="96" Height="96">
+                                            <Border CornerRadius="24" BorderBrush="#66818CF8" BorderThickness="2">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                        <GradientStop Color="#1E3A8A" Offset="0"/>
+                                                        <GradientStop Color="#312E81" Offset="0.55"/>
+                                                        <GradientStop Color="#0F766E" Offset="1"/>
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+                                            <!-- Subtle broadcast arcs -->
+                                            <Path Data="M35,28 A18,18 0 0,1 61,28 M27,20 A29,29 0 0,1 69,20"
+                                                  Stroke="#67E8F9" StrokeThickness="4" StrokeStartLineCap="Round" Fill="Transparent"/>
+                                            <!-- Modern display frame + stand -->
+                                            <Path Data="M22,36 L74,36 A6,6 0 0,1 80,42 L80,66 A6,6 0 0,1 74,72 L22,72 A6,6 0 0,1 16,66 L16,42 A6,6 0 0,1 22,36 Z M36,79 L60,79 M48,72 L48,79"
+                                                  Stroke="#F1F5F9" StrokeThickness="4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"/>
+                                            <!-- Center play triangle -->
+                                            <Path Data="M43,47 L57,54 L43,61 Z" Fill="#60A5FA"/>
+                                        </Grid>
+                                    </Viewbox>
 
-                                    <!-- Live 3-Step Quick-Start Status Deck -->
-                                    <Border Style="{StaticResource LcdPanel}" Margin="0,0,0,16" Padding="14,9">
-                                        <UniformGrid Columns="3">
-                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="4,0">
-                                                <Ellipse x:Name="QsDot1" Width="9" Height="9" Fill="#475569" Margin="0,0,6,0"/>
-                                                <TextBlock Text="{Binding QsStep1}" FontSize="11" Foreground="#C8E6F8"/>
-                                            </StackPanel>
-                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="4,0">
-                                                <Ellipse x:Name="QsDot2" Width="9" Height="9" Fill="#475569" Margin="0,0,6,0"/>
-                                                <TextBlock Text="{Binding QsStep2}" FontSize="11" Foreground="#C8E6F8"/>
-                                            </StackPanel>
-                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="4,0">
-                                                <Ellipse x:Name="QsDot3" Width="9" Height="9" Fill="#475569" Margin="0,0,6,0"/>
-                                                <TextBlock Text="{Binding QsStep3}" FontSize="11" Foreground="#C8E6F8"/>
-                                            </StackPanel>
-                                        </UniformGrid>
-                                    </Border>
+                                    <TextBlock x:Name="TxtStandbyTitle" Text="{Binding StandbyTitle}" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center"/>
+                                    <TextBlock x:Name="TxtStandbySub" Text="{Binding StandbySub}" FontSize="13" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,22" LineHeight="20" MaxWidth="420"/>
 
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                        <Button Style="{StaticResource PrimaryButton}" Content="{Binding WatchStream}" Margin="0,0,10,0" Padding="18,8" Click="OnPlayLiveClick"/>
-                                        <Button Style="{StaticResource DarkButton}" Content="{Binding ScanChannels}" Margin="0,0,10,0" Padding="14,8" Click="OnQuickGoScan"/>
-                                        <Button Style="{StaticResource DarkButton}" Content="{Binding OpenExternalVlc}" Padding="14,8" Click="OnOpenExternalVlc"/>
+                                        <Button Style="{StaticResource PrimaryButton}" Content="{Binding WatchStream}" Margin="0,0,10,0" Padding="20,9" Click="OnPlayLiveClick"/>
+                                        <Button Style="{StaticResource DarkButton}" Content="{Binding ScanChannels}" Margin="0,0,10,0" Padding="16,9" Click="OnQuickGoScan"/>
+                                        <Button Style="{StaticResource DarkButton}" Content="{Binding OpenExternalVlc}" Padding="16,9" Click="OnOpenExternalVlc"/>
                                     </StackPanel>
-                                    <TextBlock Text="{Binding SmartTipLabel}" FontSize="11.5" Foreground="#7DD3FC" HorizontalAlignment="Center" Margin="0,14,0,4" TextWrapping="Wrap" TextAlignment="Center"/>
-                                    <TextBlock Text="{Binding ShortcutsTip}" FontSize="10.5" Foreground="#6E8AA8" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
+
+                                    <TextBlock Text="{Binding ShortcutsTip}" FontSize="11" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,20,0,0" TextWrapping="Wrap" TextAlignment="Center"/>
                                 </StackPanel>
                             </Border>
                         </Border>
@@ -720,10 +720,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="{Binding LangLabel}" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,0,0,5"/>
-                                    <ComboBox x:Name="CmbSetLang" SelectionChanged="OnSettingsChanged">
-                                        <ComboBoxItem Content="English" Tag="en"/>
-                                        <ComboBoxItem Content="Español" Tag="es"/>
-                                    </ComboBox>
+                                    <ComboBox x:Name="CmbSetLang" SelectionChanged="OnSettingsChanged"/>
                                     <CheckBox x:Name="ChkHwDecode" Content="{Binding HwDecodeLabel}" Margin="0,14,0,0" Checked="OnSettingsChanged" Unchecked="OnSettingsChanged"/>
                                     <Grid Margin="0,12,0,0">
                                         <TextBlock Text="{Binding BufferLabel}" FontSize="12" Foreground="{StaticResource TextMuted}"/>
@@ -762,7 +759,7 @@
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <Button Style="{StaticResource PrimaryButton}" Content="{Binding CheckNow}" Margin="0,0,10,0" Click="OnCheckUpdatesNow"/>
                                 <Button x:Name="BtnInstallUpdate" Style="{StaticResource DarkButton}" Content="{Binding InstallUpdate}" Visibility="Collapsed" Margin="0,0,12,0" Click="OnInstallUpdate"/>
-                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v4.1.3" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
+                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v4.2.0" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -815,7 +812,7 @@
                         <StackPanel>
                             <TextBlock Text="Open-Source Credits &amp; Attributions (GPL-3.0)" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
                             <TextBlock FontSize="12" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" LineHeight="19">
-                                WinDvb v4.1.3 is built for learning &amp; RF experimentation with inspiration and ports from:&#x0a;
+                                WinDvb v4.2.0 — open-source desktop TV &amp; radio receiver (GPL-3.0). Built with contributions and reference drivers from:&#x0a;
                                 • signalwareltd/AndroidDvbDriver (RTL2832U, CXUSB Si2168/Si2157, AF9035/IT9135)&#x0a;
                                 • osmocom/rtl-sdr &amp; rtlsdrblog/rtl-sdr-blog (Blog V4 28.8 MHz R828D tuning)&#x0a;
                                 • AlbrechtL/welle.io (DAB / DAB+ Mode I OFDM &amp; FIC architecture)&#x0a;
@@ -841,19 +838,19 @@
                         <!-- Header & Sub-Band Switcher -->
                         <Grid Margin="0,0,0,14">
                             <StackPanel>
-                                <TextBlock Text="Radio Studio — FM RDS &amp; DAB/DAB+" FontSize="22" FontWeight="Bold"/>
-                                <TextBlock Text="Native RTL2832U IQ receiver · WBFM Stereo + IEC 62106 RDS · Band III Mode I DAB/DAB+ (welle.io)"
+                                <TextBlock Text="{Binding RadioTitle}" FontSize="22" FontWeight="SemiBold"/>
+                                <TextBlock Text="{Binding RadioSub}"
                                            FontSize="12.5" Foreground="{StaticResource TextMuted}" Margin="0,3,0,0"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <Border Background="#0C1018" BorderBrush="#26334B" BorderThickness="1" CornerRadius="8" Padding="3" Margin="0,0,10,0">
+                                <Border Background="#0C0F17" BorderBrush="#262E44" BorderThickness="1" CornerRadius="8" Padding="3" Margin="0,0,10,0">
                                     <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="RbRadioFm" Style="{StaticResource PillRadio}" Content="FM Radio (RDS)" GroupName="RadioSubBand" IsChecked="True" Checked="OnRadioSubBandChanged"/>
-                                        <RadioButton x:Name="RbRadioDab" Style="{StaticResource PillRadio}" Content="DAB / DAB+" GroupName="RadioSubBand" Checked="OnRadioSubBandChanged"/>
-                                        <RadioButton x:Name="RbRadioIsdbt" Style="{StaticResource PillRadio}" Content="ISDB-T 1-Seg" GroupName="RadioSubBand" Checked="OnRadioSubBandChanged"/>
+                                        <RadioButton x:Name="RbRadioFm" Style="{StaticResource PillRadio}" Content="{Binding FmBand}" GroupName="RadioSubBand" IsChecked="True" Checked="OnRadioSubBandChanged"/>
+                                        <RadioButton x:Name="RbRadioDab" Style="{StaticResource PillRadio}" Content="{Binding DabBand}" GroupName="RadioSubBand" Checked="OnRadioSubBandChanged"/>
+                                        <RadioButton x:Name="RbRadioIsdbt" Style="{StaticResource PillRadio}" Content="{Binding IsdbtBand}" GroupName="RadioSubBand" Checked="OnRadioSubBandChanged"/>
                                     </StackPanel>
                                 </Border>
-                                <Button x:Name="BtnRadioStop" Style="{StaticResource DangerButton}" Content="■ Stop" Padding="12,6" Click="OnRadioStopClick"/>
+                                <Button x:Name="BtnRadioStop" Style="{StaticResource DangerButton}" Content="{Binding StopBtn}" Padding="12,6" Click="OnRadioStopClick"/>
                             </StackPanel>
                         </Grid>
 
@@ -1264,9 +1261,9 @@
                                 </Border>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="Analog TV Studio" FontSize="17" FontWeight="Bold" Margin="0,0,10,0"/>
-                                <Border Background="#1822D3EE" BorderBrush="#5522D3EE" BorderThickness="1" CornerRadius="7" Padding="8,2" VerticalAlignment="Center" Margin="0,0,10,0">
-                                    <TextBlock x:Name="TxtAnalogModeBadge" Text="STANDBY" FontSize="10.5" FontWeight="Bold" Foreground="#67E8F9"/>
+                                <TextBlock Text="{Binding AnalogTitle}" FontSize="17" FontWeight="SemiBold" Margin="0,0,10,0"/>
+                                <Border Background="#183B82F6" BorderBrush="#5560A5FA" BorderThickness="1" CornerRadius="7" Padding="8,2" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <TextBlock x:Name="TxtAnalogModeBadge" Text="{Binding LiveStandbyLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="#93C5FD"/>
                                 </Border>
                                 <TextBlock x:Name="TxtAnalogResFps" Text="IDLE" FontFamily="Consolas" FontSize="12" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
                             </StackPanel>
@@ -1287,7 +1284,7 @@
                         <Grid>
                             <vlc:VideoView x:Name="VlcAnalogView" Visibility="Collapsed"/>
                             <Image x:Name="ImgAnalogVideo" Stretch="Uniform" RenderOptions.BitmapScalingMode="LowQuality"/>
-                            <TextBlock x:Name="TxtAnalogStandby" Text="Analog TV ready (Hauppauge HVR-900H / TM6010 · DirectShow/UVC Capture · RTL2832U beta).&#x0a;Press Start to begin capture."
+                            <TextBlock x:Name="TxtAnalogStandby" Text="{Binding AnalogStandby}"
                                        Foreground="{StaticResource TextMuted}" FontSize="13.5" TextAlignment="Center"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Grid>

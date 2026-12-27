@@ -6,8 +6,8 @@
         Width="660" Height="500"
         MinWidth="580" MinHeight="440"
         WindowStartupLocation="CenterOwner"
-        Background="#070D19"
-        Foreground="#EAF2FF">
+        Background="#0B0D12"
+        Foreground="#F1F5F9">
 
     <Grid Margin="22">
         <Grid.RowDefinitions>
@@ -23,13 +23,26 @@
                     BorderBrush="#2A3E63" BorderThickness="1" Click="OnRefreshClick" Cursor="Hand" VerticalAlignment="Center"/>
             <StackPanel>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Image Source="windvb.ico" Width="28" Height="28" Margin="0,0,10,0"/>
-                    <TextBlock Text="Automatic USB Driver Installer" FontSize="20" FontWeight="Bold" Foreground="#F1F5F9"/>
-                    <Border Background="#1822D3EE" BorderBrush="#5522D3EE" BorderThickness="1" CornerRadius="6" Padding="7,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="ZERO ZADIG" FontSize="10" FontWeight="Bold" Foreground="#67E8F9"/>
-                    </Border>
+                    <Viewbox Width="28" Height="28" Margin="0,0,10,0">
+                        <Grid Width="64" Height="64">
+                            <Border CornerRadius="16" BorderBrush="#66818CF8" BorderThickness="2">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#2563EB" Offset="0"/>
+                                        <GradientStop Color="#4F46E5" Offset="0.6"/>
+                                        <GradientStop Color="#0D9488" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <Path Data="M16,24 L48,24 A4,4 0 0,1 52,28 L52,44 A4,4 0 0,1 48,48 L16,48 A4,4 0 0,1 12,44 L12,28 A4,4 0 0,1 16,24 Z M24,52 L40,52 M32,48 L32,52"
+                                  Stroke="#FFFFFF" StrokeThickness="3.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"/>
+                            <Path Data="M25,18 A10,10 0 0,1 39,18 M20,12 A17,17 0 0,1 44,12"
+                                  Stroke="#A5F3FC" StrokeThickness="3" StrokeStartLineCap="Round" Fill="Transparent"/>
+                        </Grid>
+                    </Viewbox>
+                    <TextBlock Text="USB Driver Installer" FontSize="19" FontWeight="SemiBold" Foreground="#F1F5F9"/>
                 </StackPanel>
-                <TextBlock x:Name="TxtSub" Text="Embedded WinUSB &amp; libusbK v3.1.0.0 installer. Detects your tuner and configures Windows automatically in 1 click."
+                <TextBlock x:Name="TxtSub" Text="Configures WinUSB or embedded libusbK v3.1.0.0 automatically for detected USB tuners."
                            FontSize="12" Foreground="#94A3B8" Margin="38,4,0,0" TextWrapping="Wrap"/>
             </StackPanel>
         </DockPanel>
@@ -82,8 +95,8 @@
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Content="Close" Padding="16,8" Margin="0,0,8,0" Background="#131E34" Foreground="#CFE0F5"
                         BorderBrush="#2A3E63" BorderThickness="1" Click="OnCloseClick" Cursor="Hand"/>
-                <Button x:Name="BtnInstall" Content="⚡ Auto-Install Driver (1-Click)" Padding="20,8" FontWeight="Bold"
-                        Background="#0891B2" Foreground="White" BorderBrush="#22D3EE" BorderThickness="1"
+                <Button x:Name="BtnInstall" Content="Install Driver" Padding="20,8" FontWeight="SemiBold"
+                        Background="#3B82F6" Foreground="White" BorderBrush="#818CF8" BorderThickness="1"
                         Click="OnInstallClick" Cursor="Hand"/>
             </StackPanel>
         </DockPanel>
