@@ -96,7 +96,7 @@ public sealed class WinDvbStatusSnapshot
 /// </summary>
 public sealed class WinDvbEngine : IDisposable
 {
-    public const string CurrentVersion = "4.2.0";
+    public const string CurrentVersion = "4.2.1";
 
     public RadioEngine Radio { get; } = new();
     public AnalogEngine Analog { get; } = new();
@@ -776,6 +776,10 @@ public sealed class WinDvbEngine : IDisposable
                 _ts.Reset(freqHz, bwHz, sys.ToString());
             }
         }
+        catch (NotSupportedException) when (_scanning)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             Telemetry?.RecordTuneSample(
@@ -998,6 +1002,7 @@ public sealed class WinDvbEngine : IDisposable
         string region, int startCh, int endCh, int bwMhz, DeliverySystem sys)
     {
         var list = new List<(string, long, int, DeliverySystem)>();
+        long[] euVhf = [177_500_000, 184_500_000, 191_500_000, 198_500_000, 205_500_000, 212_500_000, 219_500_000, 226_500_000];
         switch (region.ToLowerInvariant())
         {
             case "au":
@@ -1014,14 +1019,24 @@ public sealed class WinDvbEngine : IDisposable
             case "de":
                 for (int ch = 21; ch <= 48; ch++) list.Add(($"Ch {ch}", (306L + ch * 8L) * 1_000_000L, 8_000_000, DeliverySystem.DVBT2));
                 break;
+            case "eu_vhf":
+                for (int i = 0; i < euVhf.Length; i++) list.Add(($"VHF Ch {5 + i}", euVhf[i], 7_000_000, DeliverySystem.DVBT));
+                break;
+            case "eu_uhf":
+                for (int ch = 21; ch <= 60; ch++) list.Add(($"UHF Ch {ch}", (306L + ch * 8L) * 1_000_000L, 8_000_000, sys));
+                break;
+            case "it":
+                for (int i = 0; i < euVhf.Length; i++) list.Add(($"VHF Ch {5 + i}", euVhf[i], 7_000_000, DeliverySystem.DVBT));
+                for (int ch = 21; ch <= 48; ch++) list.Add(($"UHF Ch {ch}", (306L + ch * 8L) * 1_000_000L, 8_000_000, sys));
+                break;
             case "uk":
             case "es":
             case "fr":
-            case "it":
                 for (int ch = 21; ch <= 48; ch++) list.Add(($"Ch {ch}", (306L + ch * 8L) * 1_000_000L, 8_000_000, sys));
                 break;
             case "eu":
-                for (int ch = 21; ch <= 60; ch++) list.Add(($"Ch {ch}", (306L + ch * 8L) * 1_000_000L, 8_000_000, sys));
+                for (int i = 0; i < euVhf.Length; i++) list.Add(($"VHF Ch {5 + i}", euVhf[i], 7_000_000, DeliverySystem.DVBT));
+                for (int ch = 21; ch <= 60; ch++) list.Add(($"UHF Ch {ch}", (306L + ch * 8L) * 1_000_000L, 8_000_000, sys));
                 break;
             default:
                 int bwHz = Math.Clamp(bwMhz, 6, 8) * 1_000_000;
@@ -1032,10 +1047,46 @@ public sealed class WinDvbEngine : IDisposable
         return list;
     }
 
+    public static (bool Passed, string Summary) RunScanPlanSelfTest()
+    {
+        var eu = BuildScanPlan("eu", 21, 60, 8, DeliverySystem.DVBT);
+        var euVhf = BuildScanPlan("eu_vhf", 5, 12, 7, DeliverySystem.DVBT);
+        var euUhf = BuildScanPlan("eu_uhf", 21, 60, 8, DeliverySystem.DVBT);
+        var it = BuildScanPlan("it", 21, 48, 8, DeliverySystem.DVBT);
+        var de = BuildScanPlan("de", 21, 48, 8, DeliverySystem.DVBT);
+        var dvbc = BuildScanPlan("dvbc", 0, 0, 8, DeliverySystem.DVBT);
+        var au = BuildScanPlan("au", 0, 0, 7, DeliverySystem.DVBT);
+        var tw = BuildScanPlan("tw", 24, 50, 6, DeliverySystem.DVBT);
+
+        bool euOk = eu.Count == 48 && eu.Any(p => p.FreqHz == 184_500_000 && p.BwHz == 7_000_000) && eu.Any(p => p.FreqHz == 538_000_000 && p.BwHz == 8_000_000);
+        bool vhfOk = euVhf.Count == 8 && euVhf[0].FreqHz == 177_500_000 && euVhf[^1].FreqHz == 226_500_000 && euVhf.All(p => p.BwHz == 7_000_000);
+        bool uhfOk = euUhf.Count == 40 && euUhf.All(p => p.BwHz == 8_000_000);
+        bool itOk = it.Count == 36 && it.Any(p => p.FreqHz == 184_500_000 && p.BwHz == 7_000_000);
+        bool deOk = de.Count == 28 && de.All(p => p.Sys == DeliverySystem.DVBT2);
+        bool dvbcOk = dvbc.Count == 94 && dvbc.All(p => p.Sys == DeliverySystem.DVBC);
+        bool auOk = au.Count == 32 && au.All(p => p.BwHz == 7_000_000);
+        bool twOk = tw.Count == 27 && tw.All(p => p.BwHz == 6_000_000);
+
+        bool ok = euOk && vhfOk && uhfOk && itOk && deOk && dvbcOk && auOk && twOk;
+        return (ok, $"eu={eu.Count}({euOk}), eu_vhf={euVhf.Count}({vhfOk}), eu_uhf={euUhf.Count}({uhfOk}), it={it.Count}({itOk}), de={de.Count}({deOk}), dvbc={dvbc.Count}({dvbcOk}), au={au.Count}({auOk}), tw={tw.Count}({twOk})");
+    }
+
     public void StartRegionScan(string region, int startCh = 21, int endCh = 48, int bwMhz = 8, DeliverySystem sys = DeliverySystem.DVBT)
     {
         if (_scanning) return;
         EnsureDeviceOpen();
+
+        var plan = BuildScanPlan(region, startCh, endCh, bwMhz, sys);
+        IDvbDevice? dev;
+        lock (_devLock) dev = _device;
+        var neededSystems = plan.Select(p => p.Sys).Distinct().ToArray();
+        if (dev != null && neededSystems.Length > 0 && !neededSystems.Any(s => dev.SupportedSystems.Contains(s)))
+        {
+            _scanning = false;
+            throw new NotSupportedException(
+                $"Your connected tuner ({dev.DeviceName}) supports {string.Join("/", dev.SupportedSystems)} only. This scan preset requires {string.Join("/", neededSystems)} (e.g. a Si2168 / MyGica T230C / Astrometa DVB-T2/C tuner).");
+        }
+
         _scanCts?.Dispose();
         _scanCts = new CancellationTokenSource();
         var ct = _scanCts.Token;
@@ -1043,7 +1094,6 @@ public sealed class WinDvbEngine : IDisposable
         _scanPct = 0;
         _scanFound = 0;
 
-        var plan = BuildScanPlan(region, startCh, endCh, bwMhz, sys);
         Task.Run(() =>
         {
             var sw = Stopwatch.StartNew();
@@ -1061,12 +1111,13 @@ public sealed class WinDvbEngine : IDisposable
                     _scanPct = (i * 100) / total;
                     _scanText = $"{label} ({freqHz / 1_000_000.0:0.#} MHz)...";
                     scannedCount++;
+                    bool appliedVgaRelief = false;
                     try
                     {
                         Tune(freqHz, bwHz, dsys);
                         bool locked = false;
                         DvbTelemetry lastT = new();
-                        int maxChecks = 8;
+                        int maxChecks = 7;
                         for (int w = 0; w < maxChecks && !ct.IsCancellationRequested; w++)
                         {
                             Thread.Sleep(250);
@@ -1076,9 +1127,19 @@ public sealed class WinDvbEngine : IDisposable
                                 _lastTel = lastT;
                             }
                             if (lastT.HasLock) { locked = true; break; }
-                            // Grant +1.0 s convergence grace time when demodulator reaches TPS/carrier stage (FSM >= 9)
-                            if (lastT.FsmStage >= 9 && maxChecks < 12)
-                                maxChecks = 12;
+                            if (lastT.FsmStage == 9 && lastT.SnrDb > 2.0 && maxChecks < 10)
+                                maxChecks = 10;
+                            if (lastT.FsmStage >= 10 && maxChecks < 14)
+                                maxChecks = 14;
+
+                            if (!appliedVgaRelief && w == 7 && lastT.FsmStage == 10 && lastT.DagcVal <= 15 &&
+                                _device != null && _device.IsRtlSdrBlogV4 && _blogV4VgaCode > 5)
+                            {
+                                appliedVgaRelief = true;
+                                lock (_devLock)
+                                    _device?.SetBlogV4Options(Math.Max(4, _blogV4VgaCode - 4), _blogV4NotchEnabled);
+                                if (maxChecks < 16) maxChecks = 16;
+                            }
                         }
                         if (locked)
                         {
@@ -1096,17 +1157,32 @@ public sealed class WinDvbEngine : IDisposable
                             lastT.Constellation, lastT.FftMode, lastT.CodeRate,
                             _ts.GetLiveServices().Count);
                     }
+                    catch (NotSupportedException ex)
+                    {
+                        _scanText = ex.Message;
+                        break;
+                    }
                     catch (Exception ex)
                     {
                         _scanText = $"{label}: {ex.Message}";
                         Thread.Sleep(180);
                     }
+                    finally
+                    {
+                        if (appliedVgaRelief)
+                        {
+                            lock (_devLock)
+                                _device?.SetBlogV4Options(_blogV4VgaCode, _blogV4NotchEnabled);
+                        }
+                    }
                 }
-                _scanPct = 100;
+                _scanPct = ct.IsCancellationRequested ? _scanPct : 100;
                 int totalSaved;
                 lock (_savedChannels) totalSaved = _savedChannels.Count;
-                _scanText = $"Done · {totalSaved} channels";
-                Telemetry?.RecordScanSummary(region, scannedCount, lockedMuxes, Math.Max(0, totalSaved - beforeCount), sw.ElapsedMilliseconds);
+                _scanText = ct.IsCancellationRequested
+                    ? $"Stopped · {totalSaved} channels"
+                    : $"Done · {totalSaved} channels";
+                Telemetry?.RecordScanSummary(region, scannedCount, lockedMuxes, Math.Max(0, totalSaved - beforeCount), sw.ElapsedMilliseconds, ct.IsCancellationRequested);
             }
             finally { _scanning = false; }
         }, ct);

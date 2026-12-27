@@ -24,11 +24,13 @@ public sealed partial class TelemetryService : IDisposable
     private readonly HttpClient _http;
     private readonly Timer _flushTimer;
     private int _flushing;
+    private string _lastSig = "";
+    private DateTime _lastSigUtc = DateTime.MinValue;
 
     [GeneratedRegex(@"[A-Za-z]:\\Users\\[^\\/\r\n""]+", RegexOptions.IgnoreCase)]
     private static partial Regex WinUserPathRegex();
 
-    public TelemetryService(AppSettings settings, string appVersion = "4.2.0")
+    public TelemetryService(AppSettings settings, string appVersion = "4.2.1")
     {
         _settings = settings;
         _appVersion = appVersion;
@@ -38,7 +40,7 @@ public sealed partial class TelemetryService : IDisposable
         Directory.CreateDirectory(dir);
         _queuePath = Path.Combine(dir, "telemetry_queue.jsonl");
 
-        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"WinDvb/{appVersion}");
 
         _flushTimer = new Timer(_ => _ = FlushAsync(), null, TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(60));
@@ -117,7 +119,7 @@ public sealed partial class TelemetryService : IDisposable
         });
     }
 
-    public void RecordScanSummary(string region, int scannedCount, int lockedMuxes, int channelsFound, long durationMs)
+    public void RecordScanSummary(string region, int scannedCount, int lockedMuxes, int channelsFound, long durationMs, bool cancelled = false)
     {
         Enqueue("scan_summary", new
         {
@@ -125,7 +127,8 @@ public sealed partial class TelemetryService : IDisposable
             scannedCount,
             lockedMuxes,
             channelsFound,
-            durationMs
+            durationMs,
+            cancelled
         });
     }
 
@@ -380,24 +383,56 @@ public sealed partial class TelemetryService : IDisposable
         return scrubbed.Length > maxLen ? scrubbed[..maxLen] : scrubbed;
     }
 
+    public static bool ShouldSuppressDuplicate(string sig, ref string lastSig, ref DateTime lastUtc, DateTime nowUtc, double windowSeconds = 3.0)
+    {
+        if (sig == lastSig && (nowUtc - lastUtc).TotalSeconds < windowSeconds)
+            return true;
+        lastSig = sig;
+        lastUtc = nowUtc;
+        return false;
+    }
+
+    public static (bool Passed, string Summary) RunSelfTest()
+    {
+        string scrubbed = Sanitize(@"C:\Users\alice\AppData\WinDvb\err.log");
+        bool sanitizeOk = scrubbed == @"C:\Users\<user>\AppData\WinDvb\err.log";
+
+        string lastSig = "";
+        DateTime lastUtc = DateTime.MinValue;
+        DateTime t0 = new(2026, 12, 28, 0, 0, 0, DateTimeKind.Utc);
+        bool firstPasses = !ShouldSuppressDuplicate("tune_sample|{\"freq\":474}", ref lastSig, ref lastUtc, t0);
+        bool dupSuppressed = ShouldSuppressDuplicate("tune_sample|{\"freq\":474}", ref lastSig, ref lastUtc, t0.AddSeconds(1.5));
+        bool diffPasses = !ShouldSuppressDuplicate("tune_sample|{\"freq\":482}", ref lastSig, ref lastUtc, t0.AddSeconds(2.0));
+        bool afterWindowPasses = !ShouldSuppressDuplicate("tune_sample|{\"freq\":482}", ref lastSig, ref lastUtc, t0.AddSeconds(6.0));
+
+        bool ok = sanitizeOk && firstPasses && dupSuppressed && diffPasses && afterWindowPasses;
+        return (ok, $"sanitize={sanitizeOk}, first={firstPasses}, dedup1.5s={dupSuppressed}, diff={diffPasses}, expire6s={afterWindowPasses}");
+    }
+
     private void Enqueue(string eventType, object data)
     {
         if (!_settings.TelemetryEnabled) return;
         try
         {
-            var envelope = new
-            {
-                schema = 1,
-                type = eventType,
-                ts = DateTimeOffset.UtcNow.ToString("O"),
-                appVersion = _appVersion,
-                installId = _settings.AnonymousInstallId,
-                data
-            };
-            string line = JsonSerializer.Serialize(envelope);
-
+            string dataJson = JsonSerializer.Serialize(data);
+            string sig = $"{eventType}|{dataJson}";
+            string line;
             lock (_fileLock)
             {
+                if (ShouldSuppressDuplicate(sig, ref _lastSig, ref _lastSigUtc, DateTime.UtcNow))
+                    return;
+
+                var envelope = new
+                {
+                    schema = 1,
+                    type = eventType,
+                    ts = DateTimeOffset.UtcNow.ToString("O"),
+                    appVersion = _appVersion,
+                    installId = _settings.AnonymousInstallId,
+                    data
+                };
+                line = JsonSerializer.Serialize(envelope);
+
                 var lines = File.Exists(_queuePath)
                     ? File.ReadAllLines(_queuePath).Where(l => !string.IsNullOrWhiteSpace(l)).ToList()
                     : new List<string>();
@@ -424,6 +459,7 @@ public sealed partial class TelemetryService : IDisposable
             return;
 
         if (Interlocked.CompareExchange(ref _flushing, 1, 0) != 0) return;
+        int sentCount = 0;
         try
         {
             List<string> lines;
@@ -434,7 +470,6 @@ public sealed partial class TelemetryService : IDisposable
                 if (lines.Count == 0) return;
             }
 
-            int sentCount = 0;
             for (int i = 0; i < lines.Count && sentCount < MaxBatchPerFlush && !ct.IsCancellationRequested; i++)
             {
                 using var content = new StringContent(lines[i], Encoding.UTF8, "application/json");
@@ -443,17 +478,6 @@ public sealed partial class TelemetryService : IDisposable
                     break;
                 sentCount++;
             }
-
-            if (sentCount > 0)
-            {
-                lock (_fileLock)
-                {
-                    var remaining = File.Exists(_queuePath)
-                        ? File.ReadAllLines(_queuePath).Where(l => !string.IsNullOrWhiteSpace(l)).Skip(sentCount).ToList()
-                        : new List<string>();
-                    File.WriteAllLines(_queuePath, remaining, Encoding.UTF8);
-                }
-            }
         }
         catch
         {
@@ -461,6 +485,20 @@ public sealed partial class TelemetryService : IDisposable
         }
         finally
         {
+            if (sentCount > 0)
+            {
+                try
+                {
+                    lock (_fileLock)
+                    {
+                        var remaining = File.Exists(_queuePath)
+                            ? File.ReadAllLines(_queuePath).Where(l => !string.IsNullOrWhiteSpace(l)).Skip(sentCount).ToList()
+                            : new List<string>();
+                        File.WriteAllLines(_queuePath, remaining, Encoding.UTF8);
+                    }
+                }
+                catch { }
+            }
             Interlocked.Exchange(ref _flushing, 0);
         }
     }

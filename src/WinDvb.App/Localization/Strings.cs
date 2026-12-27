@@ -124,6 +124,9 @@ public sealed class Strings : INotifyPropertyChanged
     public string ClearChannels => T(nameof(ClearChannels));
     public string ScanIdle => T(nameof(ScanIdle));
     public string ExperimentalNote => T(nameof(ExperimentalNote));
+    public string ScanCapRtlOnlyFmt => T(nameof(ScanCapRtlOnlyFmt));
+    public string ScanCapAllFmt => T(nameof(ScanCapAllFmt));
+    public string ScanUnsupportedFmt => T(nameof(ScanUnsupportedFmt));
 
     // DVR
     public string DvrTitle => T(nameof(DvrTitle));
@@ -302,6 +305,9 @@ public sealed class Strings : INotifyPropertyChanged
             ["ScanTitle"] = "Channel Scan", ["ScanDesc"] = "Choose your region or broadcast standard to scan and save channels.",
             ["StartScan"] = "Start Scan", ["StopScan"] = "Stop", ["ClearChannels"] = "Clear Saved", ["ScanIdle"] = "Ready to scan",
             ["ExperimentalNote"] = "Note: RTL2832U / Blog V4 and Hauppauge HVR-900H are hardware-verified. AF9035 and CXUSB tuners are beta.",
+            ["ScanCapRtlOnlyFmt"] = "Connected tuner: {0} — supports DVB-T (VHF/UHF), FM RDS, DAB+ & ISDB-T 1-Seg. DVB-T2 / DVB-C presets require a DVB-T2/C tuner (e.g. MyGica T230C / Si2168).",
+            ["ScanCapAllFmt"] = "Connected tuner: {0} — supports {1}.",
+            ["ScanUnsupportedFmt"] = "Your connected tuner ({0}) supports {1} only. This preset requires {2}.",
             ["DvrTitle"] = "Recordings", ["DvrDesc"] = "Lossless MPEG-TS recordings stored in Videos\\WinDvb.",
             ["OpenFolder"] = "Open Folder", ["PlayInApp"] = "Play", ["Delete"] = "Delete",
             ["NoRecordings"] = "No recordings yet. Press Record in Live TV to capture a broadcast.",
@@ -378,6 +384,9 @@ public sealed class Strings : INotifyPropertyChanged
             ["ScanTitle"] = "Escáner de canales", ["ScanDesc"] = "Elige tu región o estándar de emisión para buscar y guardar canales.",
             ["StartScan"] = "Iniciar escaneo", ["StopScan"] = "Detener", ["ClearChannels"] = "Borrar lista", ["ScanIdle"] = "Listo para escanear",
             ["ExperimentalNote"] = "Nota: RTL2832U / Blog V4 y Hauppauge HVR-900H están verificados en hardware real. AF9035 y CXUSB están en beta.",
+            ["ScanCapRtlOnlyFmt"] = "Sintonizador conectado: {0} — soporta DVB-T (VHF/UHF), FM RDS, DAB+ e ISDB-T 1-Seg. Los perfiles DVB-T2 / DVB-C requieren un pincho DVB-T2/C (ej. MyGica T230C / Si2168).",
+            ["ScanCapAllFmt"] = "Sintonizador conectado: {0} — soporta {1}.",
+            ["ScanUnsupportedFmt"] = "Tu sintonizador conectado ({0}) solo soporta {1}. Este perfil requiere {2}.",
             ["DvrTitle"] = "Grabaciones", ["DvrDesc"] = "Grabaciones MPEG-TS sin pérdida en Vídeos\\WinDvb.",
             ["OpenFolder"] = "Abrir carpeta", ["PlayInApp"] = "Reproducir", ["Delete"] = "Borrar",
             ["NoRecordings"] = "Todavía no hay grabaciones. Pulsa Grabar en TV Directo para capturar una emisión.",

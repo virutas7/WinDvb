@@ -9,7 +9,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>WinDvb</AssemblyName>
     <RootNamespace>WinDvb.App</RootNamespace>
-    <Version>4.2.0</Version>
+    <Version>4.2.1</Version>
     <SatelliteResourceLanguages>en;es</SatelliteResourceLanguages>
     <ApplicationIcon>windvb.ico</ApplicationIcon>
     <Product>WinDvb</Product>

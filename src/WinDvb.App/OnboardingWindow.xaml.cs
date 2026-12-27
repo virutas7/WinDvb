@@ -47,6 +47,12 @@ public partial class OnboardingWindow : Window
         }
         if (CmbWizardLang.SelectedIndex < 0 && CmbWizardLang.Items.Count > 0)
             CmbWizardLang.SelectedIndex = 0;
+
+        foreach (var child in WizRegionGrid.Children)
+        {
+            if (child is RadioButton rb && string.Equals(rb.Tag as string, _selectedRegion, StringComparison.OrdinalIgnoreCase))
+                rb.IsChecked = true;
+        }
         _initLang = false;
 
         ShowStep(0, animate: false);

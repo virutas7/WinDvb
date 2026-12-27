@@ -162,7 +162,7 @@ Before committing or opening a PR, run and verify:
 
 ## Release & Version Bump Checklist
 
-When bumping the version (e.g. `4.1.3` → `4.2.0`), update all of these files consistently:
+When bumping the version (e.g. `4.2.0` → `4.2.1`), update all of these files consistently:
 1. `src/WinDvb.Core/Server/WinDvbEngine.cs` (`CurrentVersion` and `WinDvbStatusSnapshot.AppVersion`)
 2. `src/WinDvb.Core/Services/TelemetryService.cs` (default `appVersion`)
 3. `src/WinDvb.Core/Services/UpdateService.cs` (`User-Agent`)

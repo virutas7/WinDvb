@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
         xmlns:loc="clr-namespace:WinDvb.App.Localization"
-        Title="WinDvb 4.2.0"
+        Title="WinDvb 4.2.1"
         Icon="windvb.ico"
         Width="1400" Height="860"
         MinWidth="1080" MinHeight="700"
@@ -316,9 +316,9 @@
                                         <ComboBoxItem Content="8M" Tag="8"/>
                                     </ComboBox>
                                     <ComboBox x:Name="CmbSys" Grid.Column="3" Margin="0,0,5,0" SelectedIndex="0">
-                                        <ComboBoxItem Content="T" Tag="DVBT"/>
-                                        <ComboBoxItem Content="T2" Tag="DVBT2"/>
-                                        <ComboBoxItem Content="C" Tag="DVBC"/>
+                                        <ComboBoxItem Content="T" Tag="DVBT" ToolTip="DVB-T (RTL2832U / Blog V4 / T2 tuners)"/>
+                                        <ComboBoxItem Content="T2" Tag="DVBT2" ToolTip="DVB-T2 (requires DVB-T2 tuner, e.g. Si2168 / MyGica T230C)"/>
+                                        <ComboBoxItem Content="C" Tag="DVBC" ToolTip="DVB-C Cable (requires DVB-C tuner, e.g. Si2168 / Astrometa)"/>
                                     </ComboBox>
                                     <Button Grid.Column="4" Style="{StaticResource PrimaryButton}" Content="{Binding TuneBtn}" Padding="6,4" Click="OnManualTune"/>
                                 </Grid>
@@ -390,15 +390,18 @@
                     <Border Style="{StaticResource GlassCard}" Margin="0,0,0,16">
                         <StackPanel>
                             <UniformGrid x:Name="RegionGrid" Columns="3" Margin="-5,0">
-                                <RadioButton Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="eu" Content="Europe UHF (Ch 21–60 · 8 MHz)" IsChecked="True" Checked="OnScanRegionChanged"/>
+                                <RadioButton Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="eu" Content="Europe Full (VHF 7M + UHF 8M)" IsChecked="True" Checked="OnScanRegionChanged"/>
+                                <RadioButton Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="eu_vhf" Content="Europe VHF Band III (Ch 5–12 · 7 MHz)" Checked="OnScanRegionChanged"/>
+                                <RadioButton Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="eu_uhf" Content="Europe UHF Only (Ch 21–60 · 8 MHz)" Checked="OnScanRegionChanged"/>
                                 <RadioButton Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="uk" Content="United Kingdom (Freeview · 8 MHz)" Checked="OnScanRegionChanged"/>
-                                <RadioButton Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="de" Content="Germany / DACH (DVB-T2 · 8 MHz)" Checked="OnScanRegionChanged"/>
-                                <RadioButton Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="fr" Content="France (TNT · 8 MHz)" Checked="OnScanRegionChanged"/>
                                 <RadioButton Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="es" Content="Spain (TDT · 8 MHz)" Checked="OnScanRegionChanged"/>
-                                <RadioButton Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="it" Content="Italy (DTT · 8 MHz)" Checked="OnScanRegionChanged"/>
+                                <RadioButton Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="fr" Content="France (TNT · 8 MHz)" Checked="OnScanRegionChanged"/>
+                                <RadioButton Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="it" Content="Italy (VHF+UHF DTT)" Checked="OnScanRegionChanged"/>
                                 <RadioButton Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="au" Content="Australia (VHF+UHF · 7 MHz)" Checked="OnScanRegionChanged"/>
-                                <RadioButton Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="tw" Content="Taiwan / 6 MHz (Ch 24–50)" Checked="OnScanRegionChanged"/>
-                                <RadioButton Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="dvbc" Content="Europe Cable (DVB-C · 8 MHz)" Checked="OnScanRegionChanged"/>
+                                <RadioButton Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="tw" Content="Taiwan (DVB-T · 6 MHz)" Checked="OnScanRegionChanged"/>
+                                <RadioButton Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="isdbt" Content="Latin America / Japan (ISDB-T 1-Seg)" Checked="OnScanRegionChanged"/>
+                                <RadioButton x:Name="RbScanDe" Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="de" Content="Germany / DACH [DVB-T2 Tuner]" Checked="OnScanRegionChanged"/>
+                                <RadioButton x:Name="RbScanDvbc" Style="{StaticResource PillRadio}" Margin="5" Padding="14,12" GroupName="ScanReg" Tag="dvbc" Content="Europe Cable [DVB-C Tuner]" Checked="OnScanRegionChanged"/>
                             </UniformGrid>
                             <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
                                 <Button Style="{StaticResource PrimaryButton}" Content="{Binding StartScan}" Margin="0,0,10,0" Padding="18,8" Click="OnStartScan"/>
@@ -416,8 +419,8 @@
                             <ProgressBar x:Name="PbScan" Height="14" Minimum="0" Maximum="100" Value="0"/>
                         </StackPanel>
                     </Border>
-                    <Border Background="#18F59E0B" BorderBrush="#55F59E0B" BorderThickness="1" CornerRadius="10" Padding="14">
-                        <TextBlock Text="{Binding ExperimentalNote}" FontSize="12.5" Foreground="#FDE68A" TextWrapping="Wrap"/>
+                    <Border x:Name="ScanCapBanner" Background="#18F59E0B" BorderBrush="#55F59E0B" BorderThickness="1" CornerRadius="10" Padding="14">
+                        <TextBlock x:Name="TxtScanCapNote" Text="{Binding ExperimentalNote}" FontSize="12.5" Foreground="#FDE68A" TextWrapping="Wrap"/>
                     </Border>
                 </StackPanel>
             </ScrollViewer>
@@ -731,15 +734,18 @@
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Text="{Binding DefaultRegionLabel}" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,0,0,5"/>
                                     <ComboBox x:Name="CmbSetRegion" SelectionChanged="OnSettingsChanged">
-                                        <ComboBoxItem Content="Europe UHF (8 MHz)" Tag="eu"/>
+                                        <ComboBoxItem Content="Europe Full (VHF 7M + UHF 8M)" Tag="eu"/>
+                                        <ComboBoxItem Content="Europe VHF Band III (7 MHz)" Tag="eu_vhf"/>
+                                        <ComboBoxItem Content="Europe UHF Only (8 MHz)" Tag="eu_uhf"/>
                                         <ComboBoxItem Content="UK Freeview (8 MHz)" Tag="uk"/>
-                                        <ComboBoxItem Content="Germany DVB-T2" Tag="de"/>
-                                        <ComboBoxItem Content="France TNT" Tag="fr"/>
-                                        <ComboBoxItem Content="Spain TDT" Tag="es"/>
-                                        <ComboBoxItem Content="Italy DTT" Tag="it"/>
-                                        <ComboBoxItem Content="Australia (7 MHz)" Tag="au"/>
-                                        <ComboBoxItem Content="Taiwan (6 MHz)" Tag="tw"/>
-                                        <ComboBoxItem Content="Europe Cable (DVB-C)" Tag="dvbc"/>
+                                        <ComboBoxItem Content="Spain TDT (8 MHz)" Tag="es"/>
+                                        <ComboBoxItem Content="France TNT (8 MHz)" Tag="fr"/>
+                                        <ComboBoxItem Content="Italy (VHF+UHF DTT)" Tag="it"/>
+                                        <ComboBoxItem Content="Australia (VHF+UHF · 7 MHz)" Tag="au"/>
+                                        <ComboBoxItem Content="Taiwan (DVB-T · 6 MHz)" Tag="tw"/>
+                                        <ComboBoxItem Content="Latin America / Japan (ISDB-T 1-Seg)" Tag="isdbt"/>
+                                        <ComboBoxItem Content="Germany / DACH [DVB-T2 Tuner]" Tag="de"/>
+                                        <ComboBoxItem Content="Europe Cable [DVB-C Tuner]" Tag="dvbc"/>
                                     </ComboBox>
                                     <TextBlock Text="{Binding DeinterlaceLabel}" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,12,0,5"/>
                                     <ComboBox x:Name="CmbDeint" SelectionChanged="OnSettingsChanged">
@@ -759,7 +765,7 @@
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <Button Style="{StaticResource PrimaryButton}" Content="{Binding CheckNow}" Margin="0,0,10,0" Click="OnCheckUpdatesNow"/>
                                 <Button x:Name="BtnInstallUpdate" Style="{StaticResource DarkButton}" Content="{Binding InstallUpdate}" Visibility="Collapsed" Margin="0,0,12,0" Click="OnInstallUpdate"/>
-                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v4.2.0" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
+                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v4.2.1" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -812,7 +818,7 @@
                         <StackPanel>
                             <TextBlock Text="Open-Source Credits &amp; Attributions (GPL-3.0)" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
                             <TextBlock FontSize="12" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" LineHeight="19">
-                                WinDvb v4.2.0 — open-source desktop TV &amp; radio receiver (GPL-3.0). Built with contributions and reference drivers from:&#x0a;
+                                WinDvb v4.2.1 — open-source desktop TV &amp; radio receiver (GPL-3.0). Built with contributions and reference drivers from:&#x0a;
                                 • signalwareltd/AndroidDvbDriver (RTL2832U, CXUSB Si2168/Si2157, AF9035/IT9135)&#x0a;
                                 • osmocom/rtl-sdr &amp; rtlsdrblog/rtl-sdr-blog (Blog V4 28.8 MHz R828D tuning)&#x0a;
                                 • AlbrechtL/welle.io (DAB / DAB+ Mode I OFDM &amp; FIC architecture)&#x0a;

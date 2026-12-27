@@ -123,16 +123,19 @@
                     <TextBlock Text="{Binding OnboardingRegionTitle}" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,8"/>
                     <TextBlock Text="{Binding OnboardingRegionSub}"
                                FontSize="13.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,18"/>
-                    <UniformGrid Columns="3" Rows="3" Margin="-4,0">
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="eu" Content="Europe UHF (8 MHz)" IsChecked="True" Checked="OnRegionChanged"/>
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="uk" Content="UK Freeview (8 MHz)" Checked="OnRegionChanged"/>
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="de" Content="Germany DVB-T2" Checked="OnRegionChanged"/>
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="fr" Content="France TNT (8 MHz)" Checked="OnRegionChanged"/>
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="es" Content="Spain TDT (8 MHz)" Checked="OnRegionChanged"/>
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="it" Content="Italy DTT (8 MHz)" Checked="OnRegionChanged"/>
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="au" Content="Australia (7 MHz)" Checked="OnRegionChanged"/>
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="tw" Content="Taiwan (6 MHz)" Checked="OnRegionChanged"/>
-                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,12" GroupName="WizReg" Tag="dvbc" Content="Europe Cable (DVB-C)" Checked="OnRegionChanged"/>
+                    <UniformGrid x:Name="WizRegionGrid" Columns="3" Rows="4" Margin="-4,0">
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,11" GroupName="WizReg" Tag="eu" Content="Europe Full (VHF+UHF)" IsChecked="True" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,11" GroupName="WizReg" Tag="eu_vhf" Content="Europe VHF (7 MHz)" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,11" GroupName="WizReg" Tag="eu_uhf" Content="Europe UHF (8 MHz)" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,11" GroupName="WizReg" Tag="uk" Content="UK Freeview (8 MHz)" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,11" GroupName="WizReg" Tag="es" Content="Spain TDT (8 MHz)" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,11" GroupName="WizReg" Tag="fr" Content="France TNT (8 MHz)" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,11" GroupName="WizReg" Tag="it" Content="Italy (VHF+UHF DTT)" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,11" GroupName="WizReg" Tag="au" Content="Australia (7 MHz)" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,11" GroupName="WizReg" Tag="tw" Content="Taiwan (6 MHz)" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,11" GroupName="WizReg" Tag="isdbt" Content="LATAM / Japan (ISDB-T)" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,11" GroupName="WizReg" Tag="de" Content="Germany [DVB-T2]" Checked="OnRegionChanged"/>
+                        <RadioButton Style="{StaticResource PillRadio}" Margin="4" Padding="10,11" GroupName="WizReg" Tag="dvbc" Content="Europe Cable [DVB-C]" Checked="OnRegionChanged"/>
                     </UniformGrid>
                 </StackPanel>
 

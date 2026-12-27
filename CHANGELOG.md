@@ -4,6 +4,34 @@ All notable changes to **WinDvb** are documented in this file.
 
 ---
 
+## [4.2.1] — 2026-12-28 — Smarter Regional Presets, Faster VHF/UHF Scanning & Telemetry Deduplication
+
+### Thank You to the Community
+Thank you to everyone testing WinDvb across real SDR and USB TV dongles around the world. Real-world field diagnostics continue to surface subtle scanner, preset, and telemetry edge cases that are nearly impossible to catch on a single bench — this release directly fixes every one of them.
+
+### Key Improvements & Fixes
+- **Expanded & Clarified Regional TV Presets (`WinDvbEngine.cs`, `MainWindow.xaml`, `OnboardingWindow.xaml`):**
+  - Upgraded **`Europe Full (VHF 7M + UHF 8M)`** (`eu`) to scan **VHF Band III Ch 5–12 (7 MHz)** alongside UHF Ch 21–60 (8 MHz) so European VHF DVB-T muxes are discovered out of the box.
+  - Added dedicated **`Europe VHF Band III (Ch 5–12 · 7 MHz)`** (`eu_vhf`) and **`Europe UHF Only (Ch 21–60 · 8 MHz)`** (`eu_uhf`) presets, and added VHF Band III to **`Italy (VHF+UHF DTT)`** (`it`).
+  - Added a direct **`Latin America / Japan (ISDB-T 1-Seg)`** (`isdbt`) tile in the TV Scan view that jumps straight into the Radio → ISDB-T 1-Seg scanner in one click.
+  - Symmetrical 3×4 preset grid across Scan, Settings, and Onboarding with clear **`[DVB-T2 Tuner]`** / **`[DVB-C Tuner]`** hardware labels, synchronized with the user's saved `DefaultRegion`.
+- **Fail-Fast Tuner Capability Check & Zero Scan-Error Spam (`WinDvbEngine.cs`, `MainWindow.xaml.cs`):**
+  - `StartRegionScan()` now validates the selected preset against the connected tuner's `SupportedSystems` **before** starting the channel loop, displaying a clear one-line message instead of looping through dozens of unsupported channels and emitting repeated error events.
+  - Added a live tuner capability banner in the Scan view that dims unsupported DVB-T2/DVB-C tiles when an RTL2832U-only tuner is connected.
+  - Added clear tooltips to the Live TV manual tune `T` / `T2` / `C` delivery selector.
+- **Faster Empty-Channel Scanning & Blog V4 Strong-Signal Relief (`WinDvbEngine.cs`):**
+  - Lowered empty-channel base dwell from `2.0 s` to `1.75 s` and avoided wasting extra dwell time on noise-only `fsmStage == 9` (`snrDb == 0`) hits, while extending convergence time for real `fsmStage >= 10` muxes.
+  - Added automatic temporary VGA relief (`-4` steps) on RTL-SDR Blog V4 when a strong mux stalls at `fsmStage == 10` with `DAGC <= 15`, restoring the user's VGA setting right after the channel finishes.
+  - Added `cancelled` tracking to `scan_summary` telemetry and accurate `Stopped` status text when scans are cancelled.
+- **Deduplicated & Timeout-Safe Anonymous Telemetry (`TelemetryService.cs`):**
+  - Fixed a partial-batch re-send bug in `FlushAsync()` by moving queue trimming into `finally`, preventing already-delivered events from being re-sent after a mid-batch network error or timeout.
+  - Raised HTTP flush timeout from `5 s` to `8 s`.
+  - Added a 3-second consecutive-event deduplication window in `Enqueue()`.
+- **Expanded Self-Test Suite (11/11):**
+  - Added `TelemetryService.RunSelfTest()` (path scrubbing + dedup window) and `WinDvbEngine.RunScanPlanSelfTest()` (EU VHF+UHF, VHF-only, UHF-only, IT, DE DVB-T2, DVB-C, AU, TW).
+
+---
+
 ## [4.2.0] — 2026-12-27 — 15 Languages, Refreshed Studio Theme & Lag-Free Navigation
 
 ### Major Enhancements

@@ -141,6 +141,8 @@ public partial class App : Application
         Check("DirectShowAnalogHelper (COM ICreateDevEnum)", DirectShowAnalogHelper.RunSelfTest());
         Check("UpdateService (Version + Dismiss + ZIP Self-Update)", UpdateService.RunSelfTest());
         Check("Localization (15 Languages + Auto-Detect + Fallback)", Strings.RunSelfTest());
+        Check("TelemetryService (Sanitize + Dedup Window)", TelemetryService.RunSelfTest());
+        Check("WinDvbEngine.BuildScanPlan (EU VHF+UHF + T2/C)", WinDvbEngine.RunScanPlanSelfTest());
 
         var phys = DvbDeviceRegistry.DiscoverAllPhysicalTuners();
         lines.Add($"[INFO] Physical USB Tuners Detected: {phys.Count}");

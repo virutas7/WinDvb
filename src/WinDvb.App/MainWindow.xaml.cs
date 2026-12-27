@@ -1203,6 +1203,14 @@ public partial class MainWindow : Window
 
     private void OnStartScan(object sender, RoutedEventArgs e)
     {
+        if (string.Equals(_scanRegion, "isdbt", StringComparison.OrdinalIgnoreCase))
+        {
+            NavRadioBtn.IsChecked = true;
+            RbRadioIsdbt.IsChecked = true;
+            InitRadioTabUi();
+            OnIsdbtScanClick(sender, e);
+            return;
+        }
         try
         {
             _engine.StartRegionScan(_scanRegion);
@@ -1269,7 +1277,15 @@ public partial class MainWindow : Window
             }
         }
         if (CmbSetRegion.SelectedItem is ComboBoxItem ri && ri.Tag is string r)
+        {
             _settings.DefaultRegion = r;
+            _scanRegion = r;
+            foreach (var child in RegionGrid.Children)
+            {
+                if (child is RadioButton rb && string.Equals(rb.Tag as string, r, StringComparison.OrdinalIgnoreCase))
+                    rb.IsChecked = true;
+            }
+        }
         if (CmbDeint.SelectedItem is ComboBoxItem di && di.Tag is string d)
             _settings.DeinterlaceMode = d;
 
@@ -1483,6 +1499,24 @@ public partial class MainWindow : Window
             TxtScanPct.Text = $"{s.ScanPct}%";
             if (!string.IsNullOrEmpty(s.ScanText))
                 TxtScanStatus.Text = s.ScanText;
+
+            var activeDev = _engine.GetActiveDevice();
+            bool supportsT2 = activeDev == null || activeDev.SupportedSystems.Contains(DeliverySystem.DVBT2);
+            bool supportsC = activeDev == null || activeDev.SupportedSystems.Contains(DeliverySystem.DVBC);
+            RbScanDe.Opacity = supportsT2 ? 1.0 : 0.55;
+            RbScanDvbc.Opacity = supportsC ? 1.0 : 0.55;
+            if (activeDev == null)
+            {
+                TxtScanCapNote.Text = Strings.Instance.ExperimentalNote;
+            }
+            else if (!supportsT2 || !supportsC)
+            {
+                TxtScanCapNote.Text = string.Format(Strings.Instance.ScanCapRtlOnlyFmt, activeDev.DeviceName);
+            }
+            else
+            {
+                TxtScanCapNote.Text = string.Format(Strings.Instance.ScanCapAllFmt, activeDev.DeviceName, string.Join(" / ", activeDev.SupportedSystems));
+            }
         }
 
         if (ViewRadio.Visibility == Visibility.Visible)
