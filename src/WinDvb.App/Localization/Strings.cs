@@ -128,6 +128,7 @@ public sealed class Strings : INotifyPropertyChanged
 
     public string UpdatesCard => IsEs ? "Actualizaciones automáticas" : "Automatic Updates";
     public string AutoUpdateCheck => IsEs ? "Buscar nuevas versiones al iniciar (GitHub Releases)" : "Check for updates automatically on startup";
+    public string AutoUpdateAlwaysOn => IsEs ? "✓ Búsqueda automática de actualizaciones siempre activa al iniciar (GitHub Releases)." : "✓ Automatic update checks are always enabled on startup (GitHub Releases).";
     public string CheckNow => IsEs ? "Buscar ahora" : "Check Now";
     public string InstallUpdate => IsEs ? "Instalar actualización" : "Download & Install";
 
@@ -194,7 +195,7 @@ public sealed class Strings : INotifyPropertyChanged
             ? $"Buscando portadora OFDM en {freqHz / 1_000_000.0:0.#} MHz..."
             : $"Searching for OFDM carrier at {freqHz / 1_000_000.0:0.#} MHz...",
         _ => IsEs
-            ? "Conecta tu receptor USB DVB-T/T2 con driver WinUSB (Zadig) y pulsa Conectar."
-            : "Connect your USB DVB-T/T2 tuner with the WinUSB driver (Zadig) and click Connect."
+            ? "Conecta tu receptor USB y pulsa 'Driver USB' para instalar WinUSB/libusbK en 1 clic."
+            : "Connect your USB tuner and click 'USB Driver' to auto-install WinUSB/libusbK in 1 click."
     };
 }

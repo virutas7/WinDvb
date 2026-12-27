@@ -4,6 +4,19 @@ All notable changes to **WinDvb** are documented in this file.
 
 ---
 
+## [4.1.3] — 2026-12-27 — 1-Click Automatic In-Place Updater & Mandatory Update Notifier
+
+### Major New Feature
+- **Always-On Startup Update Check & Rich Release Modal (`UpdateDialogWindow.xaml/.cs`):**
+  - WinDvb now always checks GitHub Releases automatically on every launch (disable toggle removed from Settings).
+  - When a newer version is available, an eye-catching Dark Studio update dialog pops up automatically showing the version transition (`vX.Y.Z → vA.B.C`), release headline, formatted highlights/changelog (stripping raw markdown and trailing download/verification sections), and package size.
+  - Clicking **`X`** or **Later** dismisses **only that specific version** (`DismissedUpdateVersion` in `AppSettings.cs`) — as soon as a newer version ships, the modal pops up again automatically.
+- **1-Click Automatic In-Place Self-Updater (`UpdateService.cs`):**
+  - Clicking **Update & Restart Now (1-Click)** downloads the `WinDvb-*-win-x64.zip` package with live MB/percentage progress, validates `WinDvb.exe` & `WinDvb.Core.dll` inside the archive, extracts files directly over the install directory via a silent hidden PowerShell 5.1 helper (elevating only when needed for `Program Files` and relaunching non-elevated via `explorer.exe`), updates `DisplayVersion` in Windows Uninstall registry, cleans up temp files, and restarts WinDvb automatically — **zero Setup wizard popup**.
+  - Added deterministic `UpdateService.RunSelfTest()` (**8/8 `--self-test` checks**).
+
+---
+
 ## [4.1.2] — 2026-12-27 — Real-World Telemetry Polish: Fast-Attack FM AGC, RTL2832 I2C Recovery, DVB-T Dwell & Onboarding Refresh
 
 ### Root-Cause Fixes (Driven by Live Field Diagnostics)

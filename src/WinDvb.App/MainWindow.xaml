@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
         xmlns:loc="clr-namespace:WinDvb.App.Localization"
-        Title="WinDvb 4.1.2"
+        Title="WinDvb 4.1.3"
         Icon="windvb.ico"
         Width="1400" Height="860"
         MinWidth="1080" MinHeight="700"
@@ -758,11 +758,11 @@
                     <Border Style="{StaticResource GlassCard}" Margin="0,0,0,14">
                         <StackPanel>
                             <TextBlock Text="{Binding UpdatesCard}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
-                            <CheckBox x:Name="ChkAutoUpdate" Content="{Binding AutoUpdateCheck}" Checked="OnSettingsChanged" Unchecked="OnSettingsChanged"/>
+                            <TextBlock Text="{Binding AutoUpdateAlwaysOn}" Foreground="#34D399" FontSize="12.5" TextWrapping="Wrap"/>
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <Button Style="{StaticResource PrimaryButton}" Content="{Binding CheckNow}" Margin="0,0,10,0" Click="OnCheckUpdatesNow"/>
                                 <Button x:Name="BtnInstallUpdate" Style="{StaticResource DarkButton}" Content="{Binding InstallUpdate}" Visibility="Collapsed" Margin="0,0,12,0" Click="OnInstallUpdate"/>
-                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v4.1.2" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
+                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v4.1.3" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -815,7 +815,7 @@
                         <StackPanel>
                             <TextBlock Text="Open-Source Credits &amp; Attributions (GPL-3.0)" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
                             <TextBlock FontSize="12" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" LineHeight="19">
-                                WinDvb v4.1.2 is built for learning &amp; RF experimentation with inspiration and ports from:&#x0a;
+                                WinDvb v4.1.3 is built for learning &amp; RF experimentation with inspiration and ports from:&#x0a;
                                 • signalwareltd/AndroidDvbDriver (RTL2832U, CXUSB Si2168/Si2157, AF9035/IT9135)&#x0a;
                                 • osmocom/rtl-sdr &amp; rtlsdrblog/rtl-sdr-blog (Blog V4 28.8 MHz R828D tuning)&#x0a;
                                 • AlbrechtL/welle.io (DAB / DAB+ Mode I OFDM &amp; FIC architecture)&#x0a;

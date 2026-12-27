@@ -139,6 +139,7 @@ public partial class App : Application
         Check("IsdbtOfdmEngine (Mode 3 GI + TMCC)", IsdbtOfdmEngine.RunSelfTest());
         Check("UsbDriverInstaller (WinUSB+libusbK INF/CAT/Sign)", UsbDriverInstaller.RunSelfTest());
         Check("DirectShowAnalogHelper (COM ICreateDevEnum)", DirectShowAnalogHelper.RunSelfTest());
+        Check("UpdateService (Version + Dismiss + ZIP Self-Update)", UpdateService.RunSelfTest());
 
         var phys = DvbDeviceRegistry.DiscoverAllPhysicalTuners();
         lines.Add($"[INFO] Physical USB Tuners Detected: {phys.Count}");

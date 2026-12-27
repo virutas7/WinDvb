@@ -24,7 +24,7 @@ namespace WinDvb.Installer;
 public partial class SetupWindow : Window
 {
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
-    private const string SetupVersion = "4.1.2";
+    private const string SetupVersion = "4.1.3";
 
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -88,21 +88,21 @@ public partial class SetupWindow : Window
         BtnCancel.Content = _es ? "Cancelar" : "Cancel";
 
         P0Sub.Text = _es
-            ? $"Instala WinDvb {SetupVersion} con instalador automático de drivers en 1 clic (cero Zadig), FM RDS con AGC rápido, DVB-T mejorado y 40+ capturadoras analógicas."
-            : $"Installs WinDvb {SetupVersion} with built-in 1-click USB driver installer (zero Zadig), fast-attack FM RDS AGC, improved DVB-T convergence & 40+ analog devices.";
-        P0H.Text = _es ? $"Novedades en WinDvb {SetupVersion} — Telemetría Real & Polish:" : $"What's new in WinDvb {SetupVersion} — Real-World Telemetry & Polish:";
+            ? $"Instala WinDvb {SetupVersion} con auto-actualizador en 1 clic (sin abrir Setup), instalador USB automático, FM RDS con AGC rápido y 40+ capturadoras."
+            : $"Installs WinDvb {SetupVersion} with 1-click automatic in-place updates (no Setup wizard), built-in USB driver installer, fast-attack FM AGC & 40+ analog devices.";
+        P0H.Text = _es ? $"Novedades en WinDvb {SetupVersion} — Auto-Update 1 Clic:" : $"What's new in WinDvb {SetupVersion} — 1-Click Auto-Updater:";
         P0F1.Text = _es
-            ? "•  Instalador automático WinUSB / libusbK en 1 clic (148 KB) — integrado también en la guía inicial"
-            : "•  Built-in 1-click WinUSB / libusbK installer (148 KB) — now wired into first-run onboarding too";
+            ? "•  Actualizador siempre activo al abrir con aviso visual de mejoras (se puede cerrar solo esa versión)"
+            : "•  Always-on startup update check with rich release-notes popup (dismissible per version only)";
         P0F2.Text = _es
-            ? "•  AGC FM de ataque rápido: elimina el clipping ADC en emisoras fuertes conservando RDS al 100%"
-            : "•  Fast-attack FM AGC: eliminates ADC clipping on strong local stations while keeping 100% RDS";
+            ? "•  Descarga, verifica, aplica y reinicia automáticamente en 1 clic — sin abrir ningún instalador"
+            : "•  1-click automatic in-place update & restart — zero Setup wizard popup";
         P0F3.Text = _es
-            ? "•  Recuperación I2C en RTL2832 (err=31) y +1.0 s extra de convergencia DVB-T en etapa FSM >= 9"
-            : "•  RTL2832 I2C gate recovery (err=31) & +1.0 s extra DVB-T convergence dwell at FSM >= 9";
+            ? "•  AGC FM de ataque rápido, recuperación I2C RTL2832 (err=31) y +1.0 s DVB-T en FSM >= 9"
+            : "•  Fast-attack FM AGC, RTL2832 I2C recovery (err=31) & +1.0 s DVB-T dwell at FSM >= 9";
         P0F4.Text = _es
-            ? "•  HVR-900H analógico y FM hardware verificados, paquete ligero (~30% menos peso) y DXVA2/DirectShow"
-            : "•  Live-verified HVR-900H analog & HW FM, slim bundle (~30% smaller), DXVA2 & DirectShow";
+            ? "•  Driver automático WinUSB / libusbK (148 KB), HVR-900H verificado y paquete ligero (~80 MB)"
+            : "•  Built-in WinUSB / libusbK installer (148 KB), HVR-900H verified & slim ~80 MB bundle";
 
         P1Sub.Text = _es
             ? "WinDvb es software libre de código abierto bajo licencia GNU GPL-3.0:"

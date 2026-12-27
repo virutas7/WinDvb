@@ -88,6 +88,7 @@ public partial class MainWindow : Window
     private List<WinUsbDeviceInfo> _devices = [];
     private List<SavedChannel> _allChannels = [];
     private UpdateInfo? _pendingUpdate;
+    private bool _updateDialogOpen;
     private string _lastChannelsSignature = "";
     private string _chFilter = "all";
     private string _scanRegion;
@@ -179,8 +180,8 @@ public partial class MainWindow : Window
             // Initialize LibVLC + USB discovery ASYNCHRONOUSLY off the UI thread so window is instant!
             _ = InitializeSubsystemsAsync();
 
-            if (_settings.AutoCheckUpdates)
-                _ = CheckUpdatesSilentlyAsync();
+            // Always check GitHub Releases for updates on every startup (cannot be disabled)
+            _ = CheckUpdatesSilentlyAsync();
         }
         catch (Exception ex)
         {
@@ -371,7 +372,6 @@ public partial class MainWindow : Window
         SelectComboByTag(CmbDeint, _settings.DeinterlaceMode);
         SelectComboByTag(CmbAspect, _settings.AspectRatio);
         ChkHwDecode.IsChecked = _settings.HardwareDecoding;
-        ChkAutoUpdate.IsChecked = _settings.AutoCheckUpdates;
         ChkTelemetry.IsChecked = _settings.TelemetryEnabled;
         ChkLanServer.IsChecked = _settings.LanServerEnabled;
         TxtPostRecScript.Text = _settings.PostRecordScriptPath;
@@ -1251,7 +1251,6 @@ public partial class MainWindow : Window
         _settings.BufferMs = (int)Math.Clamp(SldBufferMs.Value, 300, 2000);
         TxtBufferMs.Text = $"{_settings.BufferMs} ms";
         TxtHwBadge.Text = _settings.HardwareDecoding ? "HW ON" : "SW";
-        _settings.AutoCheckUpdates = ChkAutoUpdate.IsChecked == true;
         _settings.TelemetryEnabled = ChkTelemetry.IsChecked == true;
         _settings.Save();
         TxtPendingEvents.Text = (_telemetry?.GetPendingCount() ?? 0).ToString();
@@ -1330,6 +1329,9 @@ public partial class MainWindow : Window
             TxtUpdateStatus.Text = _settings.Language == "es"
                 ? $"Nueva versión disponible: v{info.LatestVersion}"
                 : $"New version available: v{info.LatestVersion}";
+
+            if (!silent || UpdateService.ShouldShowUpdatePopup(info, _settings.DismissedUpdateVersion))
+                ShowUpdateDialog(info);
         }
         else if (!silent)
         {
@@ -1339,21 +1341,39 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnUpdatePillClick(object sender, RoutedEventArgs e) => OnInstallUpdate(sender, e);
-
-    private async void OnInstallUpdate(object sender, RoutedEventArgs e)
+    private void OnUpdatePillClick(object sender, RoutedEventArgs e)
     {
-        if (_pendingUpdate == null) return;
-        if (!string.IsNullOrEmpty(_pendingUpdate.InstallerUrl))
+        if (_pendingUpdate != null && _pendingUpdate.IsUpdateAvailable)
+            ShowUpdateDialog(_pendingUpdate);
+    }
+
+    private void OnInstallUpdate(object sender, RoutedEventArgs e)
+    {
+        if (_pendingUpdate != null && _pendingUpdate.IsUpdateAvailable)
+            ShowUpdateDialog(_pendingUpdate);
+    }
+
+    private void ShowUpdateDialog(UpdateInfo info)
+    {
+        if (_updateDialogOpen) return;
+        _updateDialogOpen = true;
+        try
         {
-            TxtUpdateStatus.Text = _settings.Language == "es" ? "Descargando instalador..." : "Downloading installer...";
-            var progress = new Progress<int>(p => TxtUpdateStatus.Text = $"{p}%");
-            string? path = await _updater.DownloadAndRunInstallerAsync(_pendingUpdate.InstallerUrl, progress);
-            if (path != null) Close();
+            var dlg = new UpdateDialogWindow(_updater, info, _settings.Language == "es") { Owner = this };
+            dlg.ShowDialog();
+            if (dlg.UpdateLaunched)
+            {
+                Close();
+            }
+            else if (dlg.DismissedThisVersion)
+            {
+                _settings.DismissedUpdateVersion = info.LatestVersion;
+                _settings.Save();
+            }
         }
-        else if (!string.IsNullOrEmpty(_pendingUpdate.ReleaseUrl))
+        finally
         {
-            Process.Start(new ProcessStartInfo(_pendingUpdate.ReleaseUrl) { UseShellExecute = true });
+            _updateDialogOpen = false;
         }
     }
 

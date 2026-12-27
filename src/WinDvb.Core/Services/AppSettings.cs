@@ -13,6 +13,7 @@ public sealed class AppSettings
     public bool FirstRunCompleted { get; set; }
     public string DefaultRegion { get; set; } = "eu";
     public bool AutoCheckUpdates { get; set; } = true;
+    public string DismissedUpdateVersion { get; set; } = "";
     public bool HardwareDecoding { get; set; } = true;
     public string DeinterlaceMode { get; set; } = "auto";
     public int Volume { get; set; } = 85;
