@@ -172,29 +172,68 @@ public partial class App : Application
                 using var tmDev = new HauppaugeTm6010Device(hvr);
                 tmDev.Open();
                 lines.Add($"[PASS] Opened TM6010: {tmDev.DebugInfo}");
+                uint effPkt = tmDev.Usb?.IsocInEndpoint?.EffectivePacketSize ?? 0;
+                lines.Add($"[{(effPkt == 3072 ? "PASS" : "FAIL")}] Isoch EffectivePacketSize={effPkt} (expected 3072)");
+                allOk &= effPkt == 3072;
 
-                // 1) Analog TV test (2.5 s)
+                // 1) Analog TV test (2.5 s) + luma variance check
                 int analogFrames = 0;
+                double lastStdDev = 0;
                 using (var analog = new AnalogEngine())
                 {
-                    analog.BgraFrameReady += (_, _, _) => Interlocked.Increment(ref analogFrames);
+                    analog.BgraFrameReady += (bgra, w, h) =>
+                    {
+                        Interlocked.Increment(ref analogFrames);
+                        if (w > 0 && h > 0 && bgra.Length >= w * h * 4)
+                        {
+                            double sum = 0, sumSq = 0;
+                            int samples = 0;
+                            for (int i = 0; i < w * h * 4; i += 64)
+                            {
+                                double g = bgra[i + 1];
+                                sum += g; sumSq += g * g; samples++;
+                            }
+                            if (samples > 0)
+                            {
+                                double mean = sum / samples;
+                                lastStdDev = Math.Sqrt(Math.Max(0, sumSq / samples - mean * mean));
+                            }
+                        }
+                    };
                     analog.StartTm6010(tmDev, 471_250_000L, AnalogVideoStandard.PAL_BG, AnalogInputSource.TV_Tuner, AudioMuxSource.SIF1);
                     Thread.Sleep(2500);
                     var snap = analog.GetSnapshot();
                     analog.Stop();
-                    lines.Add($"[{(snap.FramesCount > 0 ? "PASS" : "FAIL")}] Analog TV 471.25 MHz: frames={snap.FramesCount} (cb={analogFrames}) {snap.Width}x{snap.Height} fps={snap.Fps} H={snap.HSyncLock} V={snap.VSyncLock} C={snap.ColorLock} Audio={snap.AudioRmsDbfs:F1}dBFS AGC={snap.AgcAgain}");
-                    allOk &= snap.FramesCount > 0;
+                    bool okAnalog = snap.FramesCount >= 50 && lastStdDev > 5.0;
+                    lines.Add($"[{(okAnalog ? "PASS" : "FAIL")}] Analog TV 471.25 MHz: frames={snap.FramesCount} (cb={analogFrames}) {snap.Width}x{snap.Height} fps={snap.Fps} lumaStd={lastStdDev:F1} H={snap.HSyncLock} V={snap.VSyncLock} C={snap.ColorLock} Audio={snap.AudioRmsDbfs:F1}dBFS AGC={snap.AgcAgain}");
+                    allOk &= okAnalog;
                 }
 
-                // 2) Hardware FM Radio test (2.0 s)
+                // 2) Hardware FM Radio test (2.5 s, INPUT1 + ConfigureFmSifAudio)
                 using (var radio = new RadioEngine())
                 {
                     radio.StartTm6010Fm(tmDev, 92_900_000L);
-                    Thread.Sleep(2000);
+                    Thread.Sleep(2500);
                     var rsnap = radio.GetSnapshot();
+                    long fmPkts = radio.Tm6010AudioPackets;
+                    ushort fmEnv = radio.Tm6010AdcEnv;
                     radio.Stop();
-                    lines.Add($"[{(rsnap.Active ? "PASS" : "FAIL")}] Hardware FM 92.9 MHz: active={rsnap.Active} rms={rsnap.AudioRmsDbfs:F1}dBFS snr={rsnap.SnrDb:F1}dB ps={rsnap.Rds.PsName}");
-                    allOk &= rsnap.Active;
+                    double pktsPerSec = fmPkts / 2.5;
+                    bool okFm = rsnap.Active && fmEnv > 0 && pktsPerSec >= 100;
+                    lines.Add($"[{(okFm ? "PASS" : "FAIL")}] Hardware FM 92.9 MHz (INPUT1): active={rsnap.Active} env={fmEnv} pkts={fmPkts} ({pktsPerSec:F0}/s) rms={rsnap.AudioRmsDbfs:F1}dBFS snr={rsnap.SnrDb:F1}dB");
+                    allOk &= okFm;
+                }
+
+                // 3) Analog TV 2nd pass (verify clean FM -> Analog transition with NO replug!)
+                using (var analog2 = new AnalogEngine())
+                {
+                    analog2.StartTm6010(tmDev, 471_250_000L, AnalogVideoStandard.PAL_BG, AnalogInputSource.TV_Tuner, AudioMuxSource.SIF1);
+                    Thread.Sleep(2200);
+                    var snap2 = analog2.GetSnapshot();
+                    analog2.Stop();
+                    bool ok2 = snap2.FramesCount >= 40;
+                    lines.Add($"[{(ok2 ? "PASS" : "FAIL")}] Analog TV 2nd Pass (FM->Analog): frames={snap2.FramesCount} {snap2.Width}x{snap2.Height} fps={snap2.Fps} Audio={snap2.AudioRmsDbfs:F1}dBFS");
+                    allOk &= ok2;
                 }
             }
         }

@@ -96,7 +96,7 @@ public sealed class WinDvbStatusSnapshot
 /// </summary>
 public sealed class WinDvbEngine : IDisposable
 {
-    public const string CurrentVersion = "4.1.0";
+    public const string CurrentVersion = "4.1.1";
 
     public RadioEngine Radio { get; } = new();
     public AnalogEngine Analog { get; } = new();
@@ -685,9 +685,23 @@ public sealed class WinDvbEngine : IDisposable
         StopScan();
         StopRecording();
         DetachNativePlayerPipe();
-        Rtl2832Device rtl = EnsureRtlDeviceForRadio();
-        _radioActive = true;
-        Radio.StartFmBandScan(rtl, startMhz, endMhz);
+        EnsureDeviceOpen();
+
+        IDvbDevice? dev;
+        lock (_devLock) dev = _device;
+        if (dev is HauppaugeTm6010Device tmDev)
+        {
+            _radioActive = true;
+            Radio.StartTm6010FmScan(tmDev, startMhz, endMhz);
+            return;
+        }
+        if (dev is Rtl2832Device rtl)
+        {
+            _radioActive = true;
+            Radio.StartFmBandScan(rtl, startMhz, endMhz);
+            return;
+        }
+        throw new NotSupportedException("FM Band Scan requires an RTL2832U SDR dongle or Hauppauge HVR-900H (TM6010 / libusbK).");
     }
 
     public void StartDabBandScan()

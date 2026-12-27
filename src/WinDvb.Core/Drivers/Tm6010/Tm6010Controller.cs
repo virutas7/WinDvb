@@ -352,6 +352,7 @@ public sealed class Tm6010Controller
         Thread.Sleep(20);
 
         SetStandard(std, input, radioMode, amux);
+        SetReg(REQ_07_SET_GET_AVREG, 0xCC, (byte)(radioMode ? 0xC1 : 0xE1));
         SetVbi();
         SetAudioBitrate48k();
         if (radioMode && amux == AudioMuxSource.SIF1)
@@ -522,6 +523,31 @@ public sealed class Tm6010Controller
         SetReg(0x08, 0x01, 0x80);
         Thread.Sleep(25);
         SetRegMask(REQ_07_SET_GET_AVREG, 0xCC, 0x41, 0x63);
+    }
+
+    public void RetriggerTvAudio(AnalogVideoStandard std)
+    {
+        // Hardware PAL-B/G 5.5 MHz A2 FM SIF demodulator with -14 dB headroom (zero clipping)
+        byte r05 = std switch
+        {
+            AnalogVideoStandard.PAL_DK => 0x09,
+            AnalogVideoStandard.SECAM_L => 0x0A,
+            AnalogVideoStandard.NTSC_M or AnalogVideoStandard.PAL_M => 0x23,
+            _ => 0x05 // PAL-B/G / PAL-I 5.5 MHz FM
+        };
+        SetReg(0x08, 0x01, 0x00);
+        SetReg(0x08, 0xF0, 0x62);
+        SetReg(0x08, 0x04, 0xA0);
+        SetReg(0x08, 0x05, r05);
+        SetReg(0x08, 0x06, 0x00); // Clean Mono (prevents stereo subcarrier clipping on weak RF)
+        SetReg(0x08, 0x10, 0x00);
+        SetReg(0x08, 0x11, 0x00);
+        SetReg(0x08, 0x07, 0x4E); // -14 dB headroom
+        SetReg(0x08, 0x08, 0x4E);
+        SetReg(0x08, 0x09, 0x14);
+        SetReg(0x08, 0x0A, 0x91);
+        SetReg(0x08, 0x1E, 0x13);
+        SetReg(0x08, 0x01, 0x80);
     }
 
     public void ForceColorOn()

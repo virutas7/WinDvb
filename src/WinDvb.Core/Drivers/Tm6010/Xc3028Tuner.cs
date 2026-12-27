@@ -385,6 +385,9 @@ public sealed class Xc3028Tuner
         return SetFreqRaw(freqHz, 0, false, settleMs);
     }
 
+    public bool FastRetune(uint freqHz, int settleMs = 25) =>
+        IsActive && SetFreqRaw(freqHz, 0, false, settleMs);
+
     public bool FastRetuneAnalog(uint freqHz, int settleMs = 40) =>
         IsActive && SetFreqRaw(freqHz, 0, true, settleMs);
 

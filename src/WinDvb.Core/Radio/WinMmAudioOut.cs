@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
 namespace WinDvb.Core.Radio;
@@ -5,10 +6,13 @@ namespace WinDvb.Core.Radio;
 /// <summary>
 /// Zero-dependency native Windows PCM audio output via winmm.dll (48 kHz 16-bit stereo).
 /// Uses a ring of pre-pinned wave headers for click-free low-latency radio playback.
+/// Small PCM16 packets (e.g. 180 B from TM6010 Isoch) are coalesced off the USB thread into
+/// smooth 3840-byte (20 ms) buffers to prevent stuttering and USB microframe drops.
 /// </summary>
 public sealed class WinMmAudioOut : IDisposable
 {
     private const int BufferCount = 16;
+    private const int CoalescedBytes = 3840; // 20 ms @ 48 kHz stereo 16-bit
     private const int WAVE_MAPPER = -1;
     private const int WAVE_FORMAT_PCM = 1;
 
@@ -62,6 +66,12 @@ public sealed class WinMmAudioOut : IDisposable
     private bool _disposed;
     private volatile float _volume = 0.85f;
     private volatile bool _muted;
+
+    // Non-blocking PCM16 coalescer queue for tiny USB Isoch packets (TM6010 = 180 B / ~0.94 ms)
+    private readonly ConcurrentQueue<byte[]> _pcmQueue = new();
+    private Thread? _pcmWorker;
+    private volatile bool _pcmWorkerRunning;
+    private volatile bool _pcmResetRequested;
 
     public float Volume
     {
@@ -126,7 +136,6 @@ public sealed class WinMmAudioOut : IDisposable
             IntPtr hdrPtr = _hdrPtrs[idx];
             var hdr = Marshal.PtrToStructure<WAVEHDR>(hdrPtr);
 
-            // Wait cleanly if this ring slot is still playing (keeps 48 kHz audio cadence rock-solid)
             int spins = 0;
             while ((hdr.dwFlags & WHDR_DONE) == 0 && (hdr.dwFlags & WHDR_PREPARED) != 0 && spins < 12)
             {
@@ -172,23 +181,98 @@ public sealed class WinMmAudioOut : IDisposable
         }
     }
 
+    /// <summary>
+    /// Non-blocking enqueue for raw 16-bit LE stereo PCM chunks (e.g. TM6010 SIF1 180-byte packets).
+    /// Coalesced on a background thread into smooth 3840-byte (20 ms) waveOut buffers.
+    /// </summary>
     public void WritePcm16(ReadOnlySpan<byte> pcm16Le)
     {
         if (_disposed || _hWaveOut == IntPtr.Zero || pcm16Le.Length < 2) return;
+
+        if (!_pcmWorkerRunning)
+        {
+            lock (_lock)
+            {
+                if (!_disposed && !_pcmWorkerRunning)
+                {
+                    _pcmWorkerRunning = true;
+                    _pcmWorker = new Thread(PcmCoalesceLoop)
+                    {
+                        IsBackground = true,
+                        Name = "WinDvb-PcmOut",
+                        Priority = ThreadPriority.AboveNormal
+                    };
+                    _pcmWorker.Start();
+                }
+            }
+        }
+
+        // Prevent runaway latency (~160 ms cap on 180 B packets)
+        if (_pcmQueue.Count > 120)
+            _pcmQueue.TryDequeue(out _);
+
+        int usable = pcm16Le.Length & ~1;
+        byte[] copy = new byte[usable];
+        pcm16Le[..usable].CopyTo(copy);
+        _pcmQueue.Enqueue(copy);
+    }
+
+    private void PcmCoalesceLoop()
+    {
+        byte[] acc = new byte[CoalescedBytes];
+        int accPos = 0;
+
+        while (_pcmWorkerRunning && !_disposed)
+        {
+            if (_pcmResetRequested)
+            {
+                _pcmResetRequested = false;
+                accPos = 0;
+                while (_pcmQueue.TryDequeue(out _)) { }
+                continue;
+            }
+
+            if (!_pcmQueue.TryDequeue(out byte[]? chunk))
+            {
+                Thread.Sleep(4);
+                continue;
+            }
+
+            int srcOff = 0;
+            while (srcOff < chunk.Length && _pcmWorkerRunning && !_disposed)
+            {
+                if (_pcmResetRequested) break;
+                int n = Math.Min(CoalescedBytes - accPos, chunk.Length - srcOff);
+                Buffer.BlockCopy(chunk, srcOff, acc, accPos, n);
+                accPos += n;
+                srcOff += n;
+
+                if (accPos >= CoalescedBytes)
+                {
+                    SubmitPcmBlock(acc, CoalescedBytes);
+                    accPos = 0;
+                }
+            }
+        }
+    }
+
+    private void SubmitPcmBlock(byte[] pcm16Le, int byteLen)
+    {
+        if (_disposed || _hWaveOut == IntPtr.Zero || byteLen < 2) return;
 
         lock (_lock)
         {
             if (_disposed || _hWaveOut == IntPtr.Zero) return;
 
-            int byteLen = Math.Min(pcm16Le.Length & ~1, _buffers[_nextIdx].Length);
+            int len = Math.Min(byteLen & ~1, _buffers[_nextIdx].Length);
             int idx = _nextIdx;
             IntPtr hdrPtr = _hdrPtrs[idx];
             var hdr = Marshal.PtrToStructure<WAVEHDR>(hdrPtr);
 
             int spins = 0;
-            while ((hdr.dwFlags & WHDR_DONE) == 0 && (hdr.dwFlags & WHDR_PREPARED) != 0 && spins < 8)
+            while ((hdr.dwFlags & WHDR_DONE) == 0 && (hdr.dwFlags & WHDR_PREPARED) != 0 && spins < 20)
             {
-                Thread.Sleep(2);
+                Thread.Sleep(4);
                 hdr = Marshal.PtrToStructure<WAVEHDR>(hdrPtr);
                 spins++;
             }
@@ -200,21 +284,35 @@ public sealed class WinMmAudioOut : IDisposable
                 waveOutUnprepareHeader(_hWaveOut, hdrPtr, hdrSize);
 
             byte[] dst = _buffers[idx];
-            float vol = _muted ? 0f : _volume;
-            for (int i = 0; i + 1 < byteLen; i += 2)
+            if (_muted)
             {
-                short s = (short)(pcm16Le[i] | (pcm16Le[i + 1] << 8));
-                int scaled = (int)(s * vol);
-                if (scaled > 32767) scaled = 32767;
-                else if (scaled < -32768) scaled = -32768;
-                dst[i] = (byte)(scaled & 0xFF);
-                dst[i + 1] = (byte)((scaled >> 8) & 0xFF);
+                Array.Clear(dst, 0, len);
+            }
+            else
+            {
+                float vol = _volume;
+                if (Math.Abs(vol - 1.0f) < 0.01f)
+                {
+                    Buffer.BlockCopy(pcm16Le, 0, dst, 0, len);
+                }
+                else
+                {
+                    for (int i = 0; i + 1 < len; i += 2)
+                    {
+                        short s = (short)(pcm16Le[i] | (pcm16Le[i + 1] << 8));
+                        int scaled = (int)(s * vol);
+                        if (scaled > 32767) scaled = 32767;
+                        else if (scaled < -32768) scaled = -32768;
+                        dst[i] = (byte)(scaled & 0xFF);
+                        dst[i + 1] = (byte)((scaled >> 8) & 0xFF);
+                    }
+                }
             }
 
             hdr = new WAVEHDR
             {
                 lpData = _bufHandles[idx].AddrOfPinnedObject(),
-                dwBufferLength = (uint)byteLen,
+                dwBufferLength = (uint)len,
                 dwFlags = 0
             };
             Marshal.StructureToPtr(hdr, hdrPtr, false);
@@ -228,6 +326,8 @@ public sealed class WinMmAudioOut : IDisposable
 
     public void Reset()
     {
+        _pcmResetRequested = true;
+        while (_pcmQueue.TryDequeue(out _)) { }
         lock (_lock)
         {
             if (_hWaveOut != IntPtr.Zero)
@@ -237,6 +337,12 @@ public sealed class WinMmAudioOut : IDisposable
 
     public void Dispose()
     {
+        _pcmWorkerRunning = false;
+        _pcmResetRequested = true;
+        while (_pcmQueue.TryDequeue(out _)) { }
+        _pcmWorker?.Join(400);
+        _pcmWorker = null;
+
         lock (_lock)
         {
             if (_disposed) return;

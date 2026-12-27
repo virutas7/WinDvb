@@ -40,8 +40,10 @@ public static class UsbDriverInstaller
     private const string LibUsbKResDll = "WinDvb.Core.DriverPayload.libusbK.dll";
 
     private const uint CRYPTCAT_OPEN_CREATENEW = 0x00000001;
+    private const uint CRYPTCAT_OPEN_EXISTING = 0x00000002;
     private const uint CRYPTCAT_VERSION_1 = 0x00000100;
     private const uint CRYPTCAT_VERSION_2 = 0x00000200;
+    private static readonly Guid DriverActionVerifyGuid = new("F750E6C3-38EE-11D1-85E5-00C04FC295EE");
     private const uint X509_ASN_ENCODING = 0x00000001;
     private const uint PKCS_7_ASN_ENCODING = 0x00010000;
     private const uint CRYPTCAT_ATTR_AUTHENTICATED = 0x10000000;
@@ -319,7 +321,7 @@ public static class UsbDriverInstaller
             File.WriteAllText(lkInf, BuildLibUsbKInf("HVR-900H Test", @"USB\VID_2040&PID_6600",
                 Guid.NewGuid().ToString("B").ToUpperInvariant()), Encoding.UTF8);
 
-            // 3) Real .cat catalog generation via wintrust.dll
+            // 3) Real v2.0 .cat catalog generation (New-FileCatalog + HWID1/OS)
             string catPath = Path.Combine(testDir, "windvb_driver.cat");
             BuildCatalogFile(catPath, @"USB\VID_2040&PID_6600", [lkInf, sysPath, dllPath]);
             long catBefore = new FileInfo(catPath).Length;
@@ -333,7 +335,12 @@ public static class UsbDriverInstaller
             if (catAfter <= catBefore)
                 return (false, $"Signature did not grow catalog (before={catBefore}, after={catAfter})");
 
-            return (true, $"WinUSB+libusbK INFs OK, payload sys={sysLen / 1024}KB dll={dllLen / 1024}KB, CAT built={catBefore}B signed={catAfter}B (store untouched)");
+            // 5) Strict Authenticode SHA-256 hash membership check for all 3 files!
+            int verifiedCount = VerifyCatalogMembers(catPath, [lkInf, sysPath, dllPath]);
+            if (verifiedCount != 3)
+                return (false, $"Catalog hash check failed ({verifiedCount}/3 members matched Authenticode SHA-256)");
+
+            return (true, $"WinUSB+libusbK INFs OK, payload sys={sysLen / 1024}KB dll={dllLen / 1024}KB, CAT v2.0 signed={catAfter}B, verified={verifiedCount}/3 SHA-256 (store untouched)");
         }
         catch (Exception ex)
         {
@@ -495,35 +502,40 @@ public static class UsbDriverInstaller
 
     private static void BuildCatalogFile(string catPath, string hwId, List<string> files)
     {
-        IntPtr hCat = CryptCATOpen(catPath, CRYPTCAT_OPEN_CREATENEW, IntPtr.Zero, CRYPTCAT_VERSION_1,
+        string stageDir = Path.GetDirectoryName(catPath)
+            ?? throw new InvalidOperationException("Invalid catalog path.");
+
+        // 1) Use Microsoft's built-in New-FileCatalog v2.0 so PE/Flat Authenticode SHA-1 + SHA-256
+        //    hashes match Windows PnP / pnputil / DriverStore validation 100% identically!
+        string escCat = catPath.Replace("'", "''");
+        string escDir = stageDir.Replace("'", "''");
+        var psi = new ProcessStartInfo("powershell.exe",
+            $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"New-FileCatalog -CatalogFilePath '{escCat}' -Path '{escDir}' -CatalogVersion 2.0 | Out-Null\"")
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        using (var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to launch powershell.exe for New-FileCatalog."))
+        {
+            string stdout = proc.StandardOutput.ReadToEnd();
+            string stderr = proc.StandardError.ReadToEnd();
+            proc.WaitForExit(30_000);
+            if (proc.ExitCode != 0 || !File.Exists(catPath))
+                throw new InvalidOperationException($"New-FileCatalog v2.0 failed (exit {proc.ExitCode}): {stderr} {stdout}".Trim());
+        }
+
+        // 2) Append mandatory Windows Driver Catalog attributes (HWID1 & OS) via wintrust.dll
+        IntPtr hCat = CryptCATOpen(catPath, CRYPTCAT_OPEN_EXISTING, IntPtr.Zero, CRYPTCAT_VERSION_2,
             X509_ASN_ENCODING | PKCS_7_ASN_ENCODING);
         if (hCat == IntPtr.Zero || hCat == new IntPtr(-1))
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "CryptCATOpen failed");
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "CryptCATOpen(EXISTING) failed");
 
         try
         {
             PutCatAsciiAttr(hCat, "HWID1", hwId.ToLowerInvariant());
             PutCatAsciiAttr(hCat, "OS", "XPX64,VistaX64,7X64,8X64,10X64");
-
-            foreach (string file in files)
-            {
-                string fileName = Path.GetFileName(file);
-                string ext = Path.GetExtension(file).ToLowerInvariant();
-                Guid subjType = ext is ".sys" or ".dll" or ".exe" ? CryptSubjTypePeImage : CryptSubjTypeFlatImage;
-
-                byte[] hash = SHA256.HashData(File.ReadAllBytes(file));
-                string refTag = Convert.ToHexString(hash);
-
-                byte[] indirectData = BuildIndirectDataBlob(file, subjType, hash);
-                IntPtr pMember = CryptCATPutMemberInfo(hCat, file, refTag, ref subjType,
-                    0x00000200, (uint)indirectData.Length, indirectData);
-                if (pMember == IntPtr.Zero)
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), $"CryptCATPutMemberInfo failed for {fileName}");
-
-                PutMemberAsciiAttr(hCat, pMember, "File", fileName);
-                PutMemberAsciiAttr(hCat, pMember, "OSAttr", "2:6.1,2:6.2,2:6.3,2:10.0");
-            }
-
             if (!CryptCATPersistStore(hCat))
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "CryptCATPersistStore failed");
         }
@@ -531,6 +543,50 @@ public static class UsbDriverInstaller
         {
             CryptCATClose(hCat);
         }
+
+        // 3) Confirm every staged file hash is actually present inside the catalog before signing
+        int matched = VerifyCatalogMembers(catPath, files);
+        if (matched != files.Count)
+            throw new InvalidOperationException($"Catalog missing file hashes ({matched}/{files.Count} verified).");
+    }
+
+    private static int VerifyCatalogMembers(string catPath, List<string> files)
+    {
+        Guid sub = DriverActionVerifyGuid;
+        if (!CryptCATAdminAcquireContext2(out IntPtr hAdmin, ref sub, "SHA256", IntPtr.Zero, 0))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "CryptCATAdminAcquireContext2(SHA256) failed");
+
+        IntPtr hCat = CryptCATOpen(catPath, CRYPTCAT_OPEN_EXISTING, IntPtr.Zero, CRYPTCAT_VERSION_2,
+            X509_ASN_ENCODING | PKCS_7_ASN_ENCODING);
+        if (hCat == IntPtr.Zero || hCat == new IntPtr(-1))
+        {
+            CryptCATAdminReleaseContext(hAdmin, 0);
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "CryptCATOpen(verify) failed");
+        }
+
+        int ok = 0;
+        try
+        {
+            foreach (string file in files)
+            {
+                using var fs = File.OpenRead(file);
+                uint cb = 0;
+                CryptCATAdminCalcHashFromFileHandle2(hAdmin, fs.SafeFileHandle.DangerousGetHandle(), ref cb, null, 0);
+                if (cb == 0) continue;
+                byte[] hash = new byte[cb];
+                if (!CryptCATAdminCalcHashFromFileHandle2(hAdmin, fs.SafeFileHandle.DangerousGetHandle(), ref cb, hash, 0))
+                    continue;
+                string hex = Convert.ToHexString(hash);
+                if (CryptCATGetMemberInfo(hCat, hex) != IntPtr.Zero)
+                    ok++;
+            }
+        }
+        finally
+        {
+            CryptCATClose(hCat);
+            CryptCATAdminReleaseContext(hAdmin, 0);
+        }
+        return ok;
     }
 
     private static byte[] BuildIndirectDataBlob(string filePath, Guid subjType, byte[] sha256Hash)
@@ -762,6 +818,18 @@ public static class UsbDriverInstaller
 
     [DllImport("wintrust.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr CryptCATPutMemberInfo(IntPtr hCatalog, string pwszFileName, string pwszReferenceTag, ref Guid pgSubjectType, uint dwCertVersion, uint cbSIPIndirectData, byte[] pbSIPIndirectData);
+
+    [DllImport("wintrust.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CryptCATGetMemberInfo(IntPtr hCatalog, string pwszReferenceTag);
+
+    [DllImport("wintrust.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CryptCATAdminAcquireContext2(out IntPtr phCatAdmin, ref Guid pgSubsystem, string pwszHashAlgorithm, IntPtr pStrongHashPolicy, uint dwFlags);
+
+    [DllImport("wintrust.dll", SetLastError = true)]
+    private static extern bool CryptCATAdminReleaseContext(IntPtr hCatAdmin, uint dwFlags);
+
+    [DllImport("wintrust.dll", SetLastError = true)]
+    private static extern bool CryptCATAdminCalcHashFromFileHandle2(IntPtr hCatAdmin, IntPtr hFile, ref uint pcbHash, byte[]? pbHash, uint dwFlags);
 
     [DllImport("crypt32.dll", SetLastError = true)]
     private static extern bool CryptSIPLoad(ref Guid pgSubject, uint dwFlags, ref SIP_DISPATCH_INFO pSipDispatch);

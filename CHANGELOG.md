@@ -4,6 +4,22 @@ All notable changes to **WinDvb** are documented in this file.
 
 ---
 
+## [4.1.1] — 2026-12-27 — Hotfix: `.cat` v2.0 Hash Verification, TM6010 3072B Isoch, Smooth Audio & HVR-900H FM `INPUT1`
+
+### Root-Cause Fixes (Verified Live on Hauppauge WinTV-HVR-900H!)
+- **Fixed `UsbDriverInstaller` `.cat` Validation Error (`"El hash para el archivo no está presente..."`):**
+  - Replaced manual raw `CryptCATPutMemberInfo` calls with Microsoft's official `New-FileCatalog -CatalogVersion 2.0`, appended `HWID1` / `OS` attributes via `wintrust.dll` `CryptCATOpen(EXISTING)`, signed with ephemeral RSA-2048 (`mssign32.dll` `SignerSignEx`), and upgraded `RunSelfTest()` to strictly verify **3/3 Authenticode SHA-256 hashes** inside the signed catalog (`Test-FileCatalog` `Status: Valid`, Windows stores untouched in self-test).
+- **Fixed TM6010 Isochronous Microframe Truncation (`2048` → `3072` bytes):**
+  - `libusbK.dll`'s `UsbK_QueryPipe` already returns `MaximumPacketSize = 3072` pre-multiplied. Passing `MaxBytesPerInterval = 0` caused `EffectivePacketSize` to mask `& 0x7FF` and truncate every microframe to `2048` bytes (dropping 33% of Analog TV & audio data). Now passes `MaxBytesPerInterval = pinfo.MaximumPacketSize` for exact `3072`-byte microframes.
+- **Fixed HVR-900H Hardware FM Radio (`INPUT1` + Video-Off DMA + Band Scanner):**
+  - Switched `RadioEngine.StartTm6010Fm` to the verified `useInput1: true` antenna path + `ConfigureFmSifAudio(true, 8)` (disabling unneeded video snow DMA so 100% Isoch serves steady 48 kHz audio), added `Xc3028Tuner.FastRetune`, and wired `StartTm6010FmScan` in `WinDvbEngine`.
+- **Fixed Audio Stuttering (`WinMmAudioOut.cs`):**
+  - Added a non-blocking `ConcurrentQueue<byte[]>` + dedicated coalescer thread that groups tiny `180 B` TM6010 packets into smooth `3840 B` (`20 ms` @ 48 kHz stereo) `waveOut` buffers.
+- **Decoupled Analog YUY2→BGRA32 Thread + Clean FM→Analog DMA Restore + `-14 dB` PAL Audio Headroom:**
+  - Moved BT.601 conversion off the `Highest`-priority USB Isoch thread, explicitly restored `0xCC = 0xE1` on Analog init so switching FM → Analog never gets stuck without video, and applied clean `-14 dB` headroom PAL-B/G 5.5 MHz SIF audio settings.
+
+---
+
 ## [4.1.0] — 2026-12-27 — 1-Click Auto USB Driver Installer, Universal Analog Capture & Live HVR-900H Verification
 
 ### Major New Features

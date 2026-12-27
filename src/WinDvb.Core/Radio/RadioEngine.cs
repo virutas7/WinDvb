@@ -31,7 +31,12 @@ public sealed class RadioEngine : IDisposable
     private volatile bool _tmFmRunning;
     private double _tmAudioRmsDbfs = -90;
     private double _tmSnrDb;
+    private ushort _tmAdcEnv;
+    private long _tmAudioPackets;
     private Thread? _usbReaderThread;
+
+    public long Tm6010AudioPackets => Interlocked.Read(ref _tmAudioPackets);
+    public ushort Tm6010AdcEnv => _tmAdcEnv;
     private Thread? _dspWorkerThread;
     private CancellationTokenSource? _workerCts;
     private CancellationTokenSource? _scanCts;
@@ -255,9 +260,19 @@ public sealed class RadioEngine : IDisposable
             _freqHz = Math.Clamp(freqHz, 65_000_000L, 108_000_000L);
             _tmAudioRmsDbfs = -90;
             _tmSnrDb = 0;
+            _tmAdcEnv = 0;
+            Interlocked.Exchange(ref _tmAudioPackets, 0);
 
-            tm.InitAnalogMode(AnalogVideoStandard.PAL_BG, AnalogInputSource.TV_Tuner, radioMode: true, amux: AudioMuxSource.SIF1);
-            tuner.TuneFmRadio((uint)_freqHz);
+            // Exact verified HVR-900H FM sequence (matches hauppauge-sdr-tv-radio WebServer.cs):
+            // 1) InitAnalogMode with radioMode=false so TM6010 clocks prime cleanly
+            // 2) TuneFmRadio with useInput1=true (HVR-900H FM antenna path!)
+            // 3) ConfigureFmSifAudio disables video snow DMA (0x41) so 100% Isoch serves 48 kHz steady stereo audio!
+            tm.InitAnalogMode(AnalogVideoStandard.PAL_BG, AnalogInputSource.TV_Tuner, radioMode: false, amux: AudioMuxSource.SIF1);
+            tuner.TuneFmRadio((uint)_freqHz, useInput1: true, settleMs: 90);
+            tm.ConfigureFmSifAudio(stereo: true, gainVol: 8);
+            var st0 = tuner.ReadStatus();
+            _tmAdcEnv = st0.AdcEnv;
+            _tmSnrDb = Math.Round(st0.Snr * 4.0, 1);
 
             _audio ??= new WinMmAudioOut(48_000, 2, 32768);
             _tmDemux = new Tm6010IsochDemuxer(tm.VideoWidth, tm.VideoHeight);
@@ -289,6 +304,7 @@ public sealed class RadioEngine : IDisposable
                     try
                     {
                         var ts = tuner.ReadStatus();
+                        _tmAdcEnv = ts.AdcEnv;
                         _tmSnrDb = Math.Round(ts.Snr * 4.0, 1);
                         if (!_reportedCurrentTuneTelemetry && (DateTime.UtcNow - _radioTuneUtc).TotalSeconds >= 5.0)
                         {
@@ -307,11 +323,92 @@ public sealed class RadioEngine : IDisposable
         _tmFmThread.Start();
     }
 
+    public void StartTm6010FmScan(HauppaugeTm6010Device dev, double startMhz = 87.5, double endMhz = 108.0)
+    {
+        StopScan();
+        StopWorkerOnly();
+        _scanning = true;
+        _scanCts = new CancellationTokenSource();
+        var ct = _scanCts.Token;
+
+        Task.Run(() =>
+        {
+            _scanPct = 0;
+            _scanFound = 0;
+            _scanText = "Initializing HVR-900H FM hardware scan...";
+            var swAll = Stopwatch.StartNew();
+            var rawHits = new List<(double Mhz, ushort Env, bool Lock, ushort Snr)>();
+            var allEnvs = new List<ushort>();
+            try
+            {
+                var tm = dev.Controller ?? throw new InvalidOperationException("TM6010 controller not initialized.");
+                var tuner = dev.Tuner ?? throw new InvalidOperationException("XC3028L tuner not initialized.");
+                tm.InitAnalogMode(AnalogVideoStandard.PAL_BG, AnalogInputSource.TV_Tuner, radioMode: false, amux: AudioMuxSource.SIF1);
+                tuner.TuneFmRadio((uint)Math.Round(startMhz * 1_000_000.0), useInput1: true, settleMs: 90);
+
+                int steps = Math.Max(1, (int)Math.Round((endMhz - startMhz) * 10.0));
+                for (int k = 0; k <= steps && !ct.IsCancellationRequested; k++)
+                {
+                    double mhz = Math.Round(startMhz + k * 0.1, 1);
+                    _scanPct = (int)((k * 100.0) / steps);
+                    _scanText = $"Scanning HVR-900H FM {mhz:F1} MHz...";
+                    tuner.FastRetune((uint)Math.Round(mhz * 1_000_000.0), 30);
+                    var st = tuner.ReadStatus();
+                    allEnvs.Add(st.AdcEnv);
+                    rawHits.Add((mhz, st.AdcEnv, st.Lock == 1, st.Snr));
+                }
+
+                allEnvs.Sort();
+                ushort median = allEnvs.Count > 0 ? allEnvs[allEnvs.Count / 2] : (ushort)30000;
+                int thresh = Math.Max(median + 3500, 32000);
+
+                var peaks = new List<(double Mhz, ushort Env, ushort Snr)>();
+                foreach (var cur in rawHits)
+                {
+                    if (cur.Env < thresh) continue;
+                    if (peaks.Count > 0 && Math.Abs(cur.Mhz - peaks[^1].Mhz) <= 0.25)
+                    {
+                        if (cur.Env > peaks[^1].Env) peaks[^1] = (cur.Mhz, cur.Env, cur.Snr);
+                    }
+                    else peaks.Add((cur.Mhz, cur.Env, cur.Snr));
+                }
+
+                peaks.Sort((a, b) => b.Env.CompareTo(a.Env));
+                foreach (var pk in peaks)
+                {
+                    UpsertFmStation(new SavedFmStation
+                    {
+                        FrequencyHz = (long)Math.Round(pk.Mhz * 1_000_000.0),
+                        Name = $"FM {pk.Mhz:F1} MHz",
+                        SnrDb = Math.Round(Math.Max(pk.Snr * 4.0, (pk.Env - median) / 1000.0), 1),
+                        Stereo = true
+                    });
+                }
+                _scanFound = peaks.Count;
+                _scanPct = 100;
+                _scanText = $"FM scan complete — {peaks.Count} station(s) saved (floor={median})";
+                Telemetry?.RecordFmScan(startMhz, endMhz, peaks.Count, swAll.Elapsed.TotalSeconds,
+                    peaks.Select(p => new { freqMhz = p.Mhz, env = p.Env, snr = p.Snr }).ToList());
+
+                if (!ct.IsCancellationRequested && peaks.Count > 0)
+                    StartTm6010Fm(dev, (long)Math.Round(peaks[0].Mhz * 1_000_000.0));
+            }
+            catch (Exception ex)
+            {
+                _scanText = $"FM scan error: {ex.Message}";
+            }
+            finally { _scanning = false; }
+        }, ct);
+    }
+
     private void OnTm6010FmAudioReady(byte[] pcm16, int len)
     {
         if (!_tmFmRunning) return;
+        Interlocked.Increment(ref _tmAudioPackets);
         _audio?.WritePcm16(pcm16.AsSpan(0, len));
 
+        // Update RMS & visualizer smoothly (every 4th packet to stay ultra-lightweight)
+        if ((_tmAudioPackets & 3) != 0) return;
         int samples = len / 2;
         if (samples <= 0) return;
         double sumSq = 0;
@@ -324,7 +421,6 @@ public sealed class RadioEngine : IDisposable
         double rms = Math.Sqrt(sumSq / samples);
         _tmAudioRmsDbfs = Math.Round(20.0 * Math.Log10(Math.Max(1e-5, rms)), 1);
 
-        // Animate Radio Studio spectrum visualizer with real audio envelope energy
         for (int b = 0; b < 64; b++)
         {
             int idx = (b * 2) % Math.Max(2, len - 2);
@@ -342,7 +438,12 @@ public sealed class RadioEngine : IDisposable
             _freqHz = Math.Clamp(freqHz, 64_000_000L, 108_000_000L);
             if (_tmDev != null && _tmFmRunning)
             {
-                _tmDev.Tuner?.TuneFmRadio((uint)_freqHz);
+                if (_tmDev.Tuner != null)
+                {
+                    if (_tmDev.Tuner.IsActive) _tmDev.Tuner.FastRetune((uint)_freqHz, 25);
+                    else _tmDev.Tuner.TuneFmRadio((uint)_freqHz, useInput1: true, settleMs: 80);
+                    _tmAdcEnv = _tmDev.Tuner.ReadStatus().AdcEnv;
+                }
                 _reportedCurrentTuneTelemetry = false;
                 _radioTuneUtc = DateTime.UtcNow;
                 return;
@@ -999,7 +1100,11 @@ public sealed class RadioEngine : IDisposable
             AudioLevelR = _tmFmRunning ? Math.Clamp((_tmAudioRmsDbfs + 60.0) / 55.0, 0, 1) : _fm.AudioLevelR,
             AudioRmsDbfs = _tmFmRunning ? _tmAudioRmsDbfs : _fm.AudioRmsDbfs,
             Rds = _tmFmRunning
-                ? new RdsSnapshot { PsName = "TM6010 HW FM", RadioText = "Hauppauge HVR-900H Hardware SIF1 Audio (XC3028L)" }
+                ? new RdsSnapshot
+                {
+                    PsName = "TM6010 HW FM",
+                    RadioText = $"Hauppauge HVR-900H SIF1 (INPUT1) · RF Env: {_tmAdcEnv} · Pkts: {_tmAudioPackets}"
+                }
                 : _fm.Rds.GetSnapshot(),
             DabChannel = _dabChannel,
             DabTimeSync = _dab.TimeSynced,

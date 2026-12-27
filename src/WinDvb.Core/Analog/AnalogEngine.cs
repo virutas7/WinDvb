@@ -186,6 +186,9 @@ public sealed class AnalogEngine : IDisposable
         tm.InitAnalogMode(std, input, radioMode: false, amux: amux);
         if (input == AnalogInputSource.TV_Tuner)
             tuner.TuneAnalogTv((uint)freqHz, std, 100);
+        tm.ForceColorOn();
+        if (input == AnalogInputSource.TV_Tuner)
+            tm.RetriggerTvAudio(std);
 
         _audio ??= new WinMmAudioOut(48_000, 2, 32768);
         _demux = new Tm6010IsochDemuxer(_width, _height);
@@ -197,6 +200,52 @@ public sealed class AnalogEngine : IDisposable
 
         _workerThread = new Thread(() =>
         {
+            // Decouple BT.601 YUY2->BGRA32 conversion off the Highest-priority USB Isoch thread
+            object frameBoxLock = new();
+            byte[]? pendingYuy2 = null;
+            int pendingW = _width, pendingH = _height;
+            var frameWorker = new Thread(() =>
+            {
+                while (_running)
+                {
+                    byte[]? y = null;
+                    int fw = 0, fh = 0;
+                    lock (frameBoxLock)
+                    {
+                        if (pendingYuy2 == null)
+                            Monitor.Wait(frameBoxLock, 100);
+                        if (pendingYuy2 != null)
+                        {
+                            y = pendingYuy2; fw = pendingW; fh = pendingH;
+                            pendingYuy2 = null;
+                        }
+                    }
+                    if (y == null || !_running) continue;
+                    _width = fw; _height = fh;
+                    int needed = fw * fh * 4;
+                    if (_bgraBuf.Length < needed) _bgraBuf = new byte[needed];
+                    Tm6010IsochDemuxer.ConvertYuy2ToBgra32(y, _bgraBuf, fw, fh, _swapUv);
+                    UpdateFps();
+                    BgraFrameReady?.Invoke(_bgraBuf, fw, fh);
+                }
+            }) { IsBackground = true, Name = "WinDvb-TM6010-Yuy2", Priority = ThreadPriority.AboveNormal };
+            frameWorker.Start();
+
+            // Replace inline conversion with non-blocking mailbox enqueue
+            if (_demux != null)
+            {
+                _demux.FrameReady -= OnTm6010FrameReady;
+                _demux.FrameReady += (yuy2, fw, fh) =>
+                {
+                    if (!_running) return;
+                    lock (frameBoxLock)
+                    {
+                        pendingYuy2 = yuy2; pendingW = fw; pendingH = fh;
+                        Monitor.Pulse(frameBoxLock);
+                    }
+                };
+            }
+
             var isocThread = new Thread(() =>
             {
                 usb.RunIsochLoop(usb.IsocInEndpoint, () => _running,
@@ -225,8 +274,10 @@ public sealed class AnalogEngine : IDisposable
                 }
                 catch { }
             }
+            lock (frameBoxLock) { Monitor.PulseAll(frameBoxLock); }
             usb.AbortPipe(usb.IsocInEndpoint.PipeId);
             isocThread.Join(800);
+            frameWorker.Join(400);
         }) { IsBackground = true, Name = "WinDvb-AnalogCtrl" };
         _workerThread.Start();
     }

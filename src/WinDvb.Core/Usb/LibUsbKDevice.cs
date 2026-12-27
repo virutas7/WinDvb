@@ -356,7 +356,9 @@ public sealed class LibUsbKDevice : IDisposable
                     PipeId = pinfo.PipeId,
                     PipeType = pinfo.PipeType,
                     MaxPacketSize = pinfo.MaximumPacketSize,
-                    MaxBytesPerInterval = 0,
+                    // libusbK.dll's UsbK_QueryPipe already returns total bytes per microframe (e.g. 3072 for 3x1024).
+                    // Leaving MaxBytesPerInterval = 0 makes EffectivePacketSize mask & 0x7FF and truncate 3072 -> 2048!
+                    MaxBytesPerInterval = pinfo.MaximumPacketSize,
                     Interval = pinfo.Interval
                 };
                 Endpoints.Add(ep);
