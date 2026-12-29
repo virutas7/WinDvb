@@ -96,7 +96,7 @@ public sealed class WinDvbStatusSnapshot
 /// </summary>
 public sealed class WinDvbEngine : IDisposable
 {
-    public const string CurrentVersion = "4.2.1";
+    public const string CurrentVersion = "4.3.0";
 
     public RadioEngine Radio { get; } = new();
     public AnalogEngine Analog { get; } = new();
@@ -127,6 +127,7 @@ public sealed class WinDvbEngine : IDisposable
     private Thread? _pumpThread;
     private CancellationTokenSource? _pumpCts;
     private CancellationTokenSource? _scanCts;
+    private Task? _scanTask;
     private HttpListener? _http;
     private Thread? _httpThread;
     private volatile LiveTsPipeStream? _nativePipe;
@@ -543,7 +544,7 @@ public sealed class WinDvbEngine : IDisposable
         DetachNativePlayerPipe();
         _pumpCts?.Cancel();
         lock (_devLock) { try { _device?.AbortTsPipe(); } catch { } }
-        _pumpThread?.Join(800);
+        _pumpThread?.Join(2500);
         _pumpThread = null;
         _pumpCts?.Dispose();
         _pumpCts = null;
@@ -765,6 +766,7 @@ public sealed class WinDvbEngine : IDisposable
             EnsureDeviceOpen();
             lock (_devLock)
             {
+                try { _device?.AbortTsPipe(); } catch { }
                 _lastTel = new DvbTelemetry();
                 _bitrateMbps = 0;
                 _lastMergedServicesVersion = -1;
@@ -835,35 +837,44 @@ public sealed class WinDvbEngine : IDisposable
                 // Read TS bulk pipe only when locked and not currently tuning
                 if (_lastTel.HasLock && !_tuning)
                 {
-                    int n = dev.ReadTsBulk(buf, buf.Length, out int err);
-                    if (n > 0)
+                    try
                     {
-                        int alignedLen = _ts.FeedAndAlign(buf, n, out byte[] aligned);
-                        if (alignedLen > 0)
+                        int n = dev.ReadTsBulk(buf, buf.Length, out int err);
+                        if (_tuning || ct.IsCancellationRequested)
+                            continue;
+                        if (n > 0)
                         {
-                            long ver = _ts.ServicesVersion;
-                            if (ver != _lastMergedServicesVersion)
+                            int alignedLen = _ts.FeedAndAlign(buf, n, out byte[] aligned);
+                            if (alignedLen > 0)
                             {
-                                _lastMergedServicesVersion = ver;
-                                MergeLiveServices();
-                            }
-                            windowBytes += alignedLen;
-
-                            lock (_recordLock)
-                            {
-                                if (_recordFs != null)
+                                long ver = _ts.ServicesVersion;
+                                if (ver != _lastMergedServicesVersion)
                                 {
-                                    try { _recordFs.Write(aligned, 0, alignedLen); _recordBytes += alignedLen; } catch { }
+                                    _lastMergedServicesVersion = ver;
+                                    MergeLiveServices();
                                 }
-                            }
+                                windowBytes += alignedLen;
 
-                            _nativePipe?.Enqueue(aligned, alignedLen);
-                            EnqueueForClients(aligned, alignedLen);
+                                lock (_recordLock)
+                                {
+                                    if (_recordFs != null)
+                                    {
+                                        try { _recordFs.Write(aligned, 0, alignedLen); _recordBytes += alignedLen; } catch { }
+                                    }
+                                }
+
+                                _nativePipe?.Enqueue(aligned, alignedLen);
+                                EnqueueForClients(aligned, alignedLen);
+                            }
+                        }
+                        else
+                        {
+                            Thread.Sleep(err == 121 ? 20 : 60);
                         }
                     }
-                    else if (err == 121)
+                    catch
                     {
-                        Thread.Sleep(20);
+                        Thread.Sleep(60);
                     }
                 }
                 else
@@ -918,7 +929,7 @@ public sealed class WinDvbEngine : IDisposable
             for (int off = 0; off + 188 <= alignedLen; off += 188)
             {
                 int pid = ((aligned[off + 1] & 0x1F) << 8) | aligned[off + 2];
-                if (pid == prog.VideoPid || pid == prog.PcrPid || (keepAudio && pid == prog.AudioPid))
+                if (pid == prog.VideoPid || (prog.PcrPid > 0 && pid == prog.PcrPid) || (keepAudio && pid == prog.AudioPid))
                 {
                     temp ??= new byte[alignedLen + (emitPsi ? 376 : 0)];
                     if (emitPsi && outLen == 0)
@@ -1087,14 +1098,14 @@ public sealed class WinDvbEngine : IDisposable
                 $"Your connected tuner ({dev.DeviceName}) supports {string.Join("/", dev.SupportedSystems)} only. This scan preset requires {string.Join("/", neededSystems)} (e.g. a Si2168 / MyGica T230C / Astrometa DVB-T2/C tuner).");
         }
 
-        _scanCts?.Dispose();
-        _scanCts = new CancellationTokenSource();
-        var ct = _scanCts.Token;
+        var cts = new CancellationTokenSource();
+        _scanCts = cts;
+        var ct = cts.Token;
         _scanning = true;
         _scanPct = 0;
         _scanFound = 0;
 
-        Task.Run(() =>
+        _scanTask = Task.Run(() =>
         {
             var sw = Stopwatch.StartNew();
             int lockedMuxes = 0;
@@ -1145,7 +1156,21 @@ public sealed class WinDvbEngine : IDisposable
                         {
                             lockedMuxes++;
                             _scanText = $"{label} ({freqHz / 1_000_000.0:0.#} MHz) — LOCK {lastT.SnrDb:F1} dB";
-                            Thread.Sleep(2600);
+                            // Cancellation-aware PSI/SDT wait: up to 4.5s (5.5s on high BER), exit early once service list stabilizes
+                            int maxWaitMs = lastT.Ber > 1000 ? 5500 : 4500;
+                            int waited = 0, lastCnt = 0, stableMs = 0;
+                            while (waited < maxWaitMs && !ct.IsCancellationRequested)
+                            {
+                                if (ct.WaitHandle.WaitOne(200)) break;
+                                waited += 200;
+                                int curCnt = _ts.GetLiveServices().Count;
+                                if (curCnt > 0)
+                                {
+                                    if (curCnt == lastCnt) stableMs += 200;
+                                    else { lastCnt = curCnt; stableMs = 0; }
+                                    if (stableMs >= 800 && waited >= 1800) break;
+                                }
+                            }
                             MergeLiveServices();
                             lock (_savedChannels) _scanFound = Math.Max(0, _savedChannels.Count - beforeCount);
                         }
@@ -1184,15 +1209,27 @@ public sealed class WinDvbEngine : IDisposable
                     : $"Done · {totalSaved} channels";
                 Telemetry?.RecordScanSummary(region, scannedCount, lockedMuxes, Math.Max(0, totalSaved - beforeCount), sw.ElapsedMilliseconds, ct.IsCancellationRequested);
             }
-            finally { _scanning = false; }
+            finally
+            {
+                if (ReferenceEquals(_scanCts, cts))
+                {
+                    _scanning = false;
+                    _scanCts = null;
+                }
+                cts.Dispose();
+            }
         }, ct);
     }
 
     public void StopScan()
     {
-        _scanCts?.Cancel();
-        _scanCts?.Dispose();
-        _scanCts = null;
+        var cts = Interlocked.Exchange(ref _scanCts, null);
+        var task = Interlocked.Exchange(ref _scanTask, null);
+        try { cts?.Cancel(); } catch { }
+        if (task != null)
+        {
+            try { task.Wait(1500); } catch { }
+        }
         _scanning = false;
     }
 

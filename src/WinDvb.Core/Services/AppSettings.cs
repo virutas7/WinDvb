@@ -92,22 +92,29 @@ public sealed class AppSettings
                 }
             }
         }
-        catch { }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+        catch { return new AppSettings(); } // Preserve existing settings file on transient IO lock!
         var created = new AppSettings();
         created.Save();
         return created;
     }
 
+    private static readonly object SaveLock = new();
+
     public void Save()
     {
-        try
+        lock (SaveLock)
         {
-            Directory.CreateDirectory(SettingsDir);
-            string json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
-            string tmp = SettingsPath + ".tmp";
-            File.WriteAllText(tmp, json);
-            File.Move(tmp, SettingsPath, overwrite: true);
+            try
+            {
+                Directory.CreateDirectory(SettingsDir);
+                string json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
+                string tmp = SettingsPath + $".{Guid.NewGuid():N}.tmp";
+                File.WriteAllText(tmp, json);
+                File.Move(tmp, SettingsPath, overwrite: true);
+            }
+            catch { }
         }
-        catch { }
     }
 }

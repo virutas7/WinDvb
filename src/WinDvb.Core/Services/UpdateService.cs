@@ -196,12 +196,19 @@ public sealed partial class UpdateService : IDisposable
         try
         {
             if (string.IsNullOrWhiteSpace(zipPath) || !File.Exists(zipPath)) return false;
+            string dummyRoot = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "windvb_zip_check_root")) + Path.DirectorySeparatorChar;
             using var archive = ZipFile.OpenRead(zipPath);
             bool hasExe = false;
             bool hasCore = false;
             foreach (var entry in archive.Entries)
             {
                 string norm = entry.FullName.Replace('\\', '/');
+                if (norm.StartsWith('/') || norm.Contains(':') || norm.Split('/').Contains(".."))
+                    return false;
+                string full = Path.GetFullPath(Path.Combine(dummyRoot, entry.FullName));
+                if (!full.StartsWith(dummyRoot, StringComparison.OrdinalIgnoreCase))
+                    return false;
+
                 if (norm.Equals("WinDvb.exe", StringComparison.OrdinalIgnoreCase) && entry.Length > 0)
                     hasExe = true;
                 else if (norm.Equals("WinDvb.Core.dll", StringComparison.OrdinalIgnoreCase) && entry.Length > 0)
@@ -302,7 +309,8 @@ public sealed partial class UpdateService : IDisposable
                 cleanVer,
                 needsAdmin,
                 scriptPath);
-            await File.WriteAllTextAsync(scriptPath, script, Encoding.UTF8, ct).ConfigureAwait(false);
+            // Write UTF-8 WITH BOM so Windows PowerShell 5.1 preserves non-ASCII usernames & paths!
+            await File.WriteAllTextAsync(scriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true), ct).ConfigureAwait(false);
 
             progress?.Report(new UpdateProgress(100, "launching", total, total));
 
@@ -374,13 +382,20 @@ public sealed partial class UpdateService : IDisposable
               }
               Start-Sleep -Milliseconds 300
 
-              # 2. Extract ZIP entries directly over targetDir with retry on briefly locked files
+              # 2. Extract ZIP entries directly over targetDir with ZIP-Slip guard & retry on locked files
               Add-Type -AssemblyName System.IO.Compression.FileSystem
+              $logPath = Join-Path $env:TEMP 'windvb_update.log'
+              $fullRoot = [System.IO.Path]::GetFullPath($targetDir).TrimEnd('\') + '\'
+              $failedFiles = New-Object System.Collections.Generic.List[string]
               $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
               try {
                 foreach ($entry in $archive.Entries) {
                   $rel = $entry.FullName.Replace('/', '\')
-                  $destPath = Join-Path $targetDir $rel
+                  $destPath = [System.IO.Path]::GetFullPath((Join-Path $fullRoot $rel))
+                  if (-not $destPath.StartsWith($fullRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $failedFiles.Add("BLOCKED:$rel")
+                    continue
+                  }
                   if ($entry.FullName.EndsWith('/') -or $entry.FullName.EndsWith('\') -or [string]::IsNullOrEmpty($entry.Name)) {
                     if (-not (Test-Path $destPath)) { New-Item -ItemType Directory -Force -Path $destPath | Out-Null }
                     continue
@@ -389,32 +404,38 @@ public sealed partial class UpdateService : IDisposable
                   if ($destDir -and -not (Test-Path $destDir)) {
                     New-Item -ItemType Directory -Force -Path $destDir | Out-Null
                   }
-                  for ($attempt = 0; $attempt -lt 4; $attempt++) {
+                  $extracted = $false
+                  for ($attempt = 0; $attempt -lt 20; $attempt++) {
                     try {
                       [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destPath, $true)
+                      $extracted = $true
                       break
                     } catch {
-                      Start-Sleep -Milliseconds 250
+                      Start-Sleep -Milliseconds 300
                     }
+                  }
+                  if (-not $extracted) {
+                    $failedFiles.Add($rel)
+                    Add-Content -Path $logPath -Value "$(Get-Date -Format o) FAILED: $destPath" -ErrorAction SilentlyContinue
                   }
                 }
               } finally {
                 $archive.Dispose()
               }
 
-              # 3. Update Uninstall registry DisplayVersion if present and matching targetDir
-              try {
-                $regPath = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WinDvb'
-                if (Test-Path $regPath) {
-                  $instLoc = (Get-ItemProperty -Path $regPath -Name 'InstallLocation' -ErrorAction SilentlyContinue).InstallLocation
-                  if ($instLoc -and $instLoc.TrimEnd('\').Equals($targetDir.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase)) {
-                    Set-ItemProperty -Path $regPath -Name 'DisplayVersion' -Value $newVer -ErrorAction SilentlyContinue
+              # 3. Update Uninstall registry & clean up ZIP ONLY if every file extracted cleanly
+              if ($failedFiles.Count -eq 0) {
+                try {
+                  $regPath = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WinDvb'
+                  if (Test-Path $regPath) {
+                    $instLoc = (Get-ItemProperty -Path $regPath -Name 'InstallLocation' -ErrorAction SilentlyContinue).InstallLocation
+                    if ($instLoc -and $instLoc.TrimEnd('\').Equals($targetDir.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase)) {
+                      Set-ItemProperty -Path $regPath -Name 'DisplayVersion' -Value $newVer -ErrorAction SilentlyContinue
+                    }
                   }
-                }
-              } catch {}
-
-              # 4. Clean up downloaded ZIP
-              if (Test-Path $zipPath) { Remove-Item -Force $zipPath -ErrorAction SilentlyContinue }
+                } catch {}
+                if (Test-Path $zipPath) { Remove-Item -Force $zipPath -ErrorAction SilentlyContinue }
+              }
 
               # 5. Relaunch updated WinDvb (non-elevated via explorer.exe when updater ran elevated)
               if (Test-Path $exePath) {
@@ -474,7 +495,9 @@ public sealed partial class UpdateService : IDisposable
         if (Version.TryParse(Normalize(candidate), out var vCand) &&
             Version.TryParse(Normalize(current), out var vCur))
         {
-            return vCand > vCur;
+            var nc = new Version(vCand.Major, Math.Max(0, vCand.Minor), Math.Max(0, vCand.Build), Math.Max(0, vCand.Revision));
+            var ncur = new Version(vCur.Major, Math.Max(0, vCur.Minor), Math.Max(0, vCur.Build), Math.Max(0, vCur.Revision));
+            return nc > ncur;
         }
         return false;
     }
@@ -482,6 +505,8 @@ public sealed partial class UpdateService : IDisposable
     public static string Normalize(string v)
     {
         string s = v.Trim().TrimStart('v', 'V');
+        int plus = s.IndexOf('+');
+        if (plus >= 0) s = s[..plus];
         int dash = s.IndexOf('-');
         if (dash >= 0) s = s[..dash];
         return s;
@@ -521,12 +546,20 @@ public sealed partial class UpdateService : IDisposable
             {
                 using (var s = z.CreateEntry("readme.txt").Open()) s.WriteByte(0x41);
             }
+            string slipZip = Path.Combine(tmpDir, "slip.zip");
+            using (var z = ZipFile.Open(slipZip, ZipArchiveMode.Create))
+            {
+                using (var s = z.CreateEntry("WinDvb.exe").Open()) s.WriteByte(0x4D);
+                using (var s = z.CreateEntry("WinDvb.Core.dll").Open()) s.WriteByte(0x4D);
+                using (var s = z.CreateEntry("../evil.dll").Open()) s.WriteByte(0x4D);
+            }
             bool zOk = ValidateUpdateZip(validZip);
             bool zBad = !ValidateUpdateZip(invalidZip);
-            if (!zOk || !zBad)
-                return (false, $"ZIP validation failed: valid={zOk}, invalid={zBad}");
+            bool zSlip = !ValidateUpdateZip(slipZip);
+            if (!zOk || !zBad || !zSlip)
+                return (false, $"ZIP validation failed: valid={zOk}, invalid={zBad}, slipBlocked={zSlip}");
 
-            return (true, "VersionCmp=3/3, DismissLogic=3/3, NotesFormat=OK, ZipVerify=2/2");
+            return (true, "VersionCmp=3/3, DismissLogic=3/3, NotesFormat=OK, ZipVerify+ZipSlip=3/3");
         }
         finally
         {

@@ -51,26 +51,34 @@ public sealed class CxUsbDevice : IDvbDevice
         if (_opened) return;
         _usb = WinUsbDevice.TryOpen(_info.DevicePath)
             ?? throw new IOException($"Failed to open CXUSB WinUSB device: {_info.DevicePath}");
+        try
+        {
+            _usb.ConfigureBulkPipe(EpCtrlOut, 700);
+            _usb.ConfigureBulkPipe(EpCtrlIn, 700);
+            _usb.ConfigureBulkPipe(EpTsIn, 500);
 
-        _usb.ConfigureBulkPipe(EpCtrlOut, 700);
-        _usb.ConfigureBulkPipe(EpCtrlIn, 700);
-        _usb.ConfigureBulkPipe(EpTsIn, 500);
+            bool isOriginalT230 = _info.ProductId == 0xC688;
+            int clkMode = isOriginalT230 ? Si2168Demod.TsClkAutoFixed : Si2168Demod.TsClkAutoAdapt;
+            bool ifPort = isOriginalT230;
+            Si2157ChipType tunerType = isOriginalT230 ? Si2157ChipType.Si2157 : Si2157ChipType.Si2141;
 
-        bool isOriginalT230 = _info.ProductId == 0xC688;
-        int clkMode = isOriginalT230 ? Si2168Demod.TsClkAutoFixed : Si2168Demod.TsClkAutoAdapt;
-        bool ifPort = isOriginalT230;
-        Si2157ChipType tunerType = isOriginalT230 ? Si2157ChipType.Si2157 : Si2157ChipType.Si2141;
+            PowerControl(true);
+            _demod = new Si2168Demod(this, 0x64, Si2168Demod.TsParallel, true, clkMode, false);
+            _tuner = new Si2157Tuner(this, _demod, 0x60, ifPort, tunerType);
 
-        PowerControl(true);
-        _demod = new Si2168Demod(this, 0x64, Si2168Demod.TsParallel, true, clkMode, false);
-        _tuner = new Si2157Tuner(this, _demod, 0x60, ifPort, tunerType);
-
-        _demod.Attach();
-        _tuner.Attach();
-        _demod.Init(_tuner);
-        StreamingCtrl(true);
-        _usb.ResetBulkPipe(EpTsIn);
-        _opened = true;
+            _demod.Attach();
+            _tuner.Attach();
+            _demod.Init(_tuner);
+            StreamingCtrl(true);
+            _usb.ResetBulkPipe(EpTsIn);
+            _opened = true;
+        }
+        catch
+        {
+            _usb.Dispose();
+            _usb = null;
+            throw;
+        }
     }
 
     private void PowerControl(bool on)

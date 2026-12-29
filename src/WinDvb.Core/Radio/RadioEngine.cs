@@ -40,6 +40,8 @@ public sealed class RadioEngine : IDisposable
     private Thread? _dspWorkerThread;
     private CancellationTokenSource? _workerCts;
     private CancellationTokenSource? _scanCts;
+    private Task? _scanTask;
+    private int _scanTaskId = -1;
     private Channel<byte[]>? _iqChannel;
     private bool _reportedCurrentTuneTelemetry;
     private DateTime _radioTuneUtc = DateTime.UtcNow;
@@ -336,8 +338,9 @@ public sealed class RadioEngine : IDisposable
         _scanCts = new CancellationTokenSource();
         var ct = _scanCts.Token;
 
-        Task.Run(() =>
+        _scanTask = Task.Run(() =>
         {
+            _scanTaskId = Task.CurrentId ?? -1;
             _scanPct = 0;
             _scanFound = 0;
             _scanText = "Initializing HVR-900H FM hardware scan...";
@@ -531,8 +534,9 @@ public sealed class RadioEngine : IDisposable
         _scanCts = new CancellationTokenSource();
         var ct = _scanCts.Token;
 
-        Task.Run(() =>
+        _scanTask = Task.Run(() =>
         {
+            _scanTaskId = Task.CurrentId ?? -1;
             _scanPct = 0;
             _scanFound = 0;
             _scanText = "Initializing ISDB-T 1-Seg UHF scan (Ch 14-69)...";
@@ -636,11 +640,16 @@ public sealed class RadioEngine : IDisposable
             try { _tmDev.Usb.AbortPipe(_tmDev.Usb.IsocInEndpoint.PipeId); } catch { }
         _tmFmThread?.Join(900);
         _tmFmThread = null;
-        _tmDemux = null;
+        if (_tmDemux != null)
+        {
+            _tmDemux.AudioReady -= OnTm6010FmAudioReady;
+            _tmDemux = null;
+        }
         _tmDev = null;
 
         _workerCts?.Cancel();
         _iqChannel?.Writer.TryComplete();
+        lock (_lock) { try { _rtl?.AbortTsPipe(); } catch { } }
         _usbReaderThread?.Join(900);
         _dspWorkerThread?.Join(900);
         _usbReaderThread = null;
@@ -878,8 +887,9 @@ public sealed class RadioEngine : IDisposable
         _scanCts = new CancellationTokenSource();
         var ct = _scanCts.Token;
 
-        Task.Run(() =>
+        _scanTask = Task.Run(() =>
         {
+            _scanTaskId = Task.CurrentId ?? -1;
             var swAll = Stopwatch.StartNew();
             _scanPct = 0;
             _scanFound = 0;
@@ -1024,8 +1034,9 @@ public sealed class RadioEngine : IDisposable
         _scanCts = new CancellationTokenSource();
         var ct = _scanCts.Token;
 
-        Task.Run(() =>
+        _scanTask = Task.Run(() =>
         {
+            _scanTaskId = Task.CurrentId ?? -1;
             var swAll = Stopwatch.StartNew();
             _scanPct = 0;
             _scanFound = 0;
@@ -1112,9 +1123,15 @@ public sealed class RadioEngine : IDisposable
 
     public void StopScan()
     {
-        _scanCts?.Cancel();
-        _scanCts?.Dispose();
-        _scanCts = null;
+        var cts = Interlocked.Exchange(ref _scanCts, null);
+        var task = Interlocked.Exchange(ref _scanTask, null);
+        try { cts?.Cancel(); } catch { }
+        // Wait briefly unless called from inside the scan task itself (e.g. StartFmBandScan finally -> StartFm)
+        if (task != null && Task.CurrentId != _scanTaskId)
+        {
+            try { task.Wait(1500); } catch { }
+        }
+        try { cts?.Dispose(); } catch { }
         _scanning = false;
     }
 
@@ -1124,9 +1141,9 @@ public sealed class RadioEngine : IDisposable
         {
             Mode = _mode,
             Active = _mode != RadioBandMode.Off,
-            FrequencyHz = _freqHz,
+            FrequencyHz = Volatile.Read(ref _freqHz),
             AutoGain = _autoGain,
-            GainDb = R82xxTuner.GainStepsTenthsDb[_gainStepIdx] / 10.0,
+            GainDb = R82xxTuner.GainStepsTenthsDb[Math.Clamp(Volatile.Read(ref _gainStepIdx), 0, R82xxTuner.GainStepsTenthsDb.Length - 1)] / 10.0,
             ForceMono = _fm.ForceMono,
             DeEmphasisUs = _fm.DeEmphasisUs,
             SignalDbfs = _mode == RadioBandMode.Dab ? _dab.SignalDbfs : (_mode == RadioBandMode.Isdbt ? _isdbt.SignalDbfs : (_tmFmRunning ? _tmAudioRmsDbfs : _fm.SignalDbfs)),

@@ -75,12 +75,24 @@ public sealed class FmDemodulator
         }
     }
 
+    // 2nd-order IIR biquad bandpass filter at 19 kHz (Q=16 @ 192 kHz) to isolate the stereo pilot tone
+    private readonly double _bpB0, _bpB2, _bpA1, _bpA2;
+    private double _bpX1, _bpX2, _bpY1, _bpY2;
+
     public FmDemodulator()
     {
         // 95 kHz channel LPF rejects strong adjacent FM stations cleanly while passing full MPX + 57 kHz RDS
         _iqFirTaps = DesignLowPassBlackman(IqFirLen, 95_000.0 / IqSampleRate);
         _audFirTaps = DesignLowPassBlackman(AudFirLen, 15_000.0 / MpxSampleRate);
         DeEmphasisUs = 50;
+
+        double w0 = 2.0 * Math.PI * 19_000.0 / MpxSampleRate;
+        double alpha = Math.Sin(w0) / (2.0 * 16.0);
+        double a0 = 1.0 + alpha;
+        _bpB0 = alpha / a0;
+        _bpB2 = -alpha / a0;
+        _bpA1 = (-2.0 * Math.Cos(w0)) / a0;
+        _bpA2 = (1.0 - alpha) / a0;
     }
 
     public void Reset()
@@ -97,6 +109,7 @@ public sealed class FmDemodulator
         _pilotI = _pilotQ = 0;
         _pilotMagAvg = 0;
         _mpxRmsAvg = 0.05;
+        _bpX1 = _bpX2 = _bpY1 = _bpY2 = 0;
         Array.Clear(_sumHist);
         Array.Clear(_diffHist);
         _audHistPos = 0;
@@ -104,6 +117,12 @@ public sealed class FmDemodulator
         _deEmpL = _deEmpR = 0;
         StereoPilotLocked = false;
         PilotLevel = 0;
+        SnrDb = 0;
+        SignalDbfs = -90;
+        ClipPct = 0;
+        AudioLevelL = 0;
+        AudioLevelR = 0;
+        AudioRmsDbfs = -90;
         _rds.Reset();
     }
 
@@ -174,13 +193,17 @@ public sealed class FmDemodulator
             _prevQ = cq;
             float mpx = MathF.Atan2(cross, dot) * discScale;
 
-            // 19 kHz Pilot PLL
+            // 19 kHz Pilot PLL (bandpass-filtered pilot + corrected phase-detector polarity)
+            double pilotBp = _bpB0 * mpx + _bpB2 * _bpX2 - _bpA1 * _bpY1 - _bpA2 * _bpY2;
+            _bpX2 = _bpX1; _bpX1 = mpx;
+            _bpY2 = _bpY1; _bpY1 = pilotBp;
+
             double cos19 = Math.Cos(_pilotPhase);
             double sin19 = Math.Sin(_pilotPhase);
-            // Pilot is sine-referenced in FM stereo standard: sin(19k) in phase with pilot
-            double pErr = -mpx * cos19;
-            _pilotI += 0.0015 * (mpx * sin19 - _pilotI);
-            _pilotQ += 0.0015 * (mpx * cos19 - _pilotQ);
+            // Pilot is sine-referenced: sin(θ_in) * cos(θ_nco) has DC +(A/2)*sin(θ_in - θ_nco)
+            double pErr = pilotBp * cos19;
+            _pilotI += 0.0015 * (pilotBp * sin19 - _pilotI);
+            _pilotQ += 0.0015 * (pilotBp * cos19 - _pilotQ);
 
             _pilotFreq = Math.Clamp(_pilotFreq + 1.2e-6 * pErr, PilotFreqNominal - 0.0015, PilotFreqNominal + 0.0015);
             _pilotPhase += _pilotFreq + 0.0045 * pErr;

@@ -19,8 +19,7 @@
 
         <!-- Header -->
         <DockPanel Grid.Row="0" Margin="0,0,0,16">
-            <Button DockPanel.Dock="Right" Content="↻ Refresh" Padding="12,6" Background="#131E34" Foreground="#CFE0F5"
-                    BorderBrush="#2A3E63" BorderThickness="1" Click="OnRefreshClick" Cursor="Hand" VerticalAlignment="Center"/>
+            <Button DockPanel.Dock="Right" Style="{StaticResource DarkButton}" Content="↻ Refresh" Padding="12,6" Click="OnRefreshClick" VerticalAlignment="Center"/>
             <StackPanel>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Viewbox Width="28" Height="28" Margin="0,0,10,0">
@@ -93,11 +92,8 @@
         <DockPanel Grid.Row="3">
             <TextBlock x:Name="TxtAdminBadge" DockPanel.Dock="Left" Text="🔒 UAC elevation runs only when installing" FontSize="11" Foreground="#7A94B0" VerticalAlignment="Center"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="Close" Padding="16,8" Margin="0,0,8,0" Background="#131E34" Foreground="#CFE0F5"
-                        BorderBrush="#2A3E63" BorderThickness="1" Click="OnCloseClick" Cursor="Hand"/>
-                <Button x:Name="BtnInstall" Content="Install Driver" Padding="20,8" FontWeight="SemiBold"
-                        Background="#3B82F6" Foreground="White" BorderBrush="#818CF8" BorderThickness="1"
-                        Click="OnInstallClick" Cursor="Hand"/>
+                <Button Style="{StaticResource DarkButton}" Content="Close" Padding="16,8" Margin="0,0,8,0" Click="OnCloseClick"/>
+                <Button x:Name="BtnInstall" Style="{StaticResource PrimaryButton}" Content="Install Driver" Padding="20,8" Click="OnInstallClick"/>
             </StackPanel>
         </DockPanel>
     </Grid>

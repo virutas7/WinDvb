@@ -175,7 +175,14 @@ public sealed class WinMmAudioOut : IDisposable
             Marshal.StructureToPtr(hdr, hdrPtr, false);
 
             if (waveOutPrepareHeader(_hWaveOut, hdrPtr, hdrSize) == 0)
-                waveOutWrite(_hWaveOut, hdrPtr, hdrSize);
+            {
+                if (waveOutWrite(_hWaveOut, hdrPtr, hdrSize) != 0)
+                {
+                    waveOutUnprepareHeader(_hWaveOut, hdrPtr, hdrSize);
+                    hdr.dwFlags = WHDR_DONE;
+                    Marshal.StructureToPtr(hdr, hdrPtr, false);
+                }
+            }
 
             _nextIdx = (idx + 1) % BufferCount;
         }
@@ -318,7 +325,14 @@ public sealed class WinMmAudioOut : IDisposable
             Marshal.StructureToPtr(hdr, hdrPtr, false);
 
             if (waveOutPrepareHeader(_hWaveOut, hdrPtr, hdrSize) == 0)
-                waveOutWrite(_hWaveOut, hdrPtr, hdrSize);
+            {
+                if (waveOutWrite(_hWaveOut, hdrPtr, hdrSize) != 0)
+                {
+                    waveOutUnprepareHeader(_hWaveOut, hdrPtr, hdrSize);
+                    hdr.dwFlags = WHDR_DONE;
+                    Marshal.StructureToPtr(hdr, hdrPtr, false);
+                }
+            }
 
             _nextIdx = (idx + 1) % BufferCount;
         }

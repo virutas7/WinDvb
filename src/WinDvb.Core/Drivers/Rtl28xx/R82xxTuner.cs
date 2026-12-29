@@ -104,6 +104,8 @@ public sealed class R82xxTuner
 
     public void Init()
     {
+        _currentBwMhz = 0;
+        _sdrStdReady = false;
         _rtl.SetI2cGate(true);
         try
         {
@@ -157,6 +159,7 @@ public sealed class R82xxTuner
         {
             if (vcoFineTune > 2) divNum--;
             else if (vcoFineTune < 2) divNum++;
+            divNum = Math.Clamp(divNum, 0, 5);
         }
         WriteRegMask(0x10, divNum << 5, 0xe0);
 

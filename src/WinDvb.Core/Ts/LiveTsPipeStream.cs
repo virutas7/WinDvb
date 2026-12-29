@@ -27,11 +27,15 @@ public sealed class LiveTsPipeStream : Stream
         Array.Copy(alignedChunk, 0, copy, 0, length);
 
         // Drop oldest chunks if the consumer lags behind so latency stays minimal and USB never stalls
-        while (!_closed && !_queue.TryAdd(copy))
+        try
         {
-            if (!_queue.TryTake(out _))
-                break;
+            while (!_closed && !_queue.TryAdd(copy))
+            {
+                if (!_queue.TryTake(out _))
+                    break;
+            }
         }
+        catch (InvalidOperationException) { }
     }
 
     public void ClosePipe()
@@ -102,8 +106,7 @@ public sealed class LiveTsPipeStream : Stream
         ClosePipe();
         if (disposing)
         {
-            while (_queue.TryTake(out _)) { }
-            _queue.Dispose();
+            try { while (_queue.TryTake(out _)) { } } catch { }
         }
         base.Dispose(disposing);
     }

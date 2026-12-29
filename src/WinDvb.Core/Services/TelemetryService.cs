@@ -23,14 +23,16 @@ public sealed partial class TelemetryService : IDisposable
     private readonly object _fileLock = new();
     private readonly HttpClient _http;
     private readonly Timer _flushTimer;
+    private readonly CancellationTokenSource _disposeCts = new();
     private int _flushing;
+    private volatile bool _disposed;
     private string _lastSig = "";
     private DateTime _lastSigUtc = DateTime.MinValue;
 
     [GeneratedRegex(@"[A-Za-z]:\\Users\\[^\\/\r\n""]+", RegexOptions.IgnoreCase)]
     private static partial Regex WinUserPathRegex();
 
-    public TelemetryService(AppSettings settings, string appVersion = "4.2.1")
+    public TelemetryService(AppSettings settings, string appVersion = "4.3.0")
     {
         _settings = settings;
         _appVersion = appVersion;
@@ -163,13 +165,14 @@ public sealed partial class TelemetryService : IDisposable
     public void CheckAndIngestPendingInstallMeta()
     {
         if (!_settings.TelemetryEnabled) return;
-        try
+        string[] candidates =
+        [
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WinDvb", "install_meta.json"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "WinDvb", "install_meta.json")
+        ];
+        foreach (string metaPath in candidates)
         {
-            string metaPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "WinDvb", "install_meta.json");
-            if (!File.Exists(metaPath)) return;
-
+            if (!File.Exists(metaPath)) continue;
             string claimPath = metaPath + $".{Environment.ProcessId}.tmp";
             try
             {
@@ -177,25 +180,28 @@ public sealed partial class TelemetryService : IDisposable
             }
             catch (IOException)
             {
-                // Another concurrent instance already claimed install_meta.json
-                return;
+                continue;
             }
-
-            string json = File.ReadAllText(claimPath);
-            using var doc = JsonDocument.Parse(json);
-            var r = doc.RootElement;
-            RecordInstallReport(
-                r.TryGetProperty("installedAtUtc", out var a) ? (a.GetString() ?? "") : DateTimeOffset.UtcNow.ToString("O"),
-                r.TryGetProperty("installerVersion", out var v) ? (v.GetString() ?? "") : "",
-                r.TryGetProperty("installDurationMs", out var d) ? d.GetInt64() : 0,
-                r.TryGetProperty("winUsbReady", out var w) && w.GetBoolean(),
-                r.TryGetProperty("tunersDetected", out var t) ? t.GetInt32() : 0,
-                !r.TryGetProperty("success", out var s) || s.GetBoolean(),
-                r.TryGetProperty("error", out var e) ? e.GetString() : null);
-
-            File.Delete(claimPath);
+            try
+            {
+                string json = File.ReadAllText(claimPath);
+                using var doc = JsonDocument.Parse(json);
+                var r = doc.RootElement;
+                RecordInstallReport(
+                    r.TryGetProperty("installedAtUtc", out var a) ? (a.GetString() ?? "") : DateTimeOffset.UtcNow.ToString("O"),
+                    r.TryGetProperty("installerVersion", out var v) ? (v.GetString() ?? "") : "",
+                    r.TryGetProperty("installDurationMs", out var d) ? d.GetInt64() : 0,
+                    r.TryGetProperty("winUsbReady", out var w) && w.GetBoolean(),
+                    r.TryGetProperty("tunersDetected", out var t) ? t.GetInt32() : 0,
+                    !r.TryGetProperty("success", out var s) || s.GetBoolean(),
+                    r.TryGetProperty("error", out var e) ? e.GetString() : null);
+            }
+            catch { }
+            finally
+            {
+                try { File.Delete(claimPath); } catch { }
+            }
         }
-        catch { }
     }
 
     public void RecordPlaybackProof(
@@ -392,6 +398,9 @@ public sealed partial class TelemetryService : IDisposable
         return false;
     }
 
+    public static bool IsPermanentClientRejection(int statusCode) =>
+        statusCode is >= 400 and < 500 and not 429;
+
     public static (bool Passed, string Summary) RunSelfTest()
     {
         string scrubbed = Sanitize(@"C:\Users\alice\AppData\WinDvb\err.log");
@@ -404,9 +413,10 @@ public sealed partial class TelemetryService : IDisposable
         bool dupSuppressed = ShouldSuppressDuplicate("tune_sample|{\"freq\":474}", ref lastSig, ref lastUtc, t0.AddSeconds(1.5));
         bool diffPasses = !ShouldSuppressDuplicate("tune_sample|{\"freq\":482}", ref lastSig, ref lastUtc, t0.AddSeconds(2.0));
         bool afterWindowPasses = !ShouldSuppressDuplicate("tune_sample|{\"freq\":482}", ref lastSig, ref lastUtc, t0.AddSeconds(6.0));
+        bool poisonOk = IsPermanentClientRejection(413) && IsPermanentClientRejection(400) && !IsPermanentClientRejection(429) && !IsPermanentClientRejection(502);
 
-        bool ok = sanitizeOk && firstPasses && dupSuppressed && diffPasses && afterWindowPasses;
-        return (ok, $"sanitize={sanitizeOk}, first={firstPasses}, dedup1.5s={dupSuppressed}, diff={diffPasses}, expire6s={afterWindowPasses}");
+        bool ok = sanitizeOk && firstPasses && dupSuppressed && diffPasses && afterWindowPasses && poisonOk;
+        return (ok, $"sanitize={sanitizeOk}, dedup1.5s={dupSuppressed}, diff={diffPasses}, expire6s={afterWindowPasses}, drop4xx={poisonOk}");
     }
 
     private void Enqueue(string eventType, object data)
@@ -453,13 +463,14 @@ public sealed partial class TelemetryService : IDisposable
 
     public async Task FlushAsync(CancellationToken ct = default)
     {
-        if (!_settings.TelemetryEnabled) return;
+        if (_disposed || !_settings.TelemetryEnabled) return;
         string endpoint = _settings.TelemetryEndpoint;
         if (string.IsNullOrWhiteSpace(endpoint) || !endpoint.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             return;
 
         if (Interlocked.CompareExchange(ref _flushing, 1, 0) != 0) return;
-        int sentCount = 0;
+        var removedLines = new HashSet<string>(StringComparer.Ordinal);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, _disposeCts.Token);
         try
         {
             List<string> lines;
@@ -470,13 +481,27 @@ public sealed partial class TelemetryService : IDisposable
                 if (lines.Count == 0) return;
             }
 
-            for (int i = 0; i < lines.Count && sentCount < MaxBatchPerFlush && !ct.IsCancellationRequested; i++)
+            int attempted = 0;
+            for (int i = 0; i < lines.Count && attempted < MaxBatchPerFlush && !linkedCts.IsCancellationRequested; i++)
             {
                 using var content = new StringContent(lines[i], Encoding.UTF8, "application/json");
-                using var resp = await _http.PostAsync(endpoint, content, ct).ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode)
+                using var resp = await _http.PostAsync(endpoint, content, linkedCts.Token).ConfigureAwait(false);
+                int code = (int)resp.StatusCode;
+                if (resp.IsSuccessStatusCode)
+                {
+                    removedLines.Add(lines[i]);
+                    attempted++;
+                }
+                else if (IsPermanentClientRejection(code))
+                {
+                    // Drop permanent 4xx poison-pill (e.g. HTTP 413/400) so it never wedges the queue forever
+                    removedLines.Add(lines[i]);
+                    attempted++;
+                }
+                else
+                {
                     break;
-                sentCount++;
+                }
             }
         }
         catch
@@ -485,16 +510,18 @@ public sealed partial class TelemetryService : IDisposable
         }
         finally
         {
-            if (sentCount > 0)
+            if (removedLines.Count > 0)
             {
                 try
                 {
                     lock (_fileLock)
                     {
                         var remaining = File.Exists(_queuePath)
-                            ? File.ReadAllLines(_queuePath).Where(l => !string.IsNullOrWhiteSpace(l)).Skip(sentCount).ToList()
+                            ? File.ReadAllLines(_queuePath).Where(l => !string.IsNullOrWhiteSpace(l) && !removedLines.Contains(l)).ToList()
                             : new List<string>();
-                        File.WriteAllLines(_queuePath, remaining, Encoding.UTF8);
+                        string tmp = _queuePath + $".{Guid.NewGuid():N}.tmp";
+                        File.WriteAllLines(tmp, remaining, Encoding.UTF8);
+                        File.Move(tmp, _queuePath, overwrite: true);
                     }
                 }
                 catch { }
@@ -505,16 +532,13 @@ public sealed partial class TelemetryService : IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         _flushTimer.Dispose();
-        try
-        {
-            if (_settings.TelemetryEnabled)
-            {
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                FlushAsync(cts.Token).GetAwaiter().GetResult();
-            }
-        }
-        catch { }
+        try { _disposeCts.Cancel(); } catch { }
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (Volatile.Read(ref _flushing) != 0 && sw.ElapsedMilliseconds < 1500)
+            Thread.Sleep(15);
+        _disposeCts.Dispose();
         _http.Dispose();
     }
 }

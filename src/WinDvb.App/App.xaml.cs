@@ -40,6 +40,8 @@ public partial class App : Application
 
         if (e.Args.Any(a => a.Equals("--install-driver", StringComparison.OrdinalIgnoreCase)))
         {
+            Settings = AppSettings.Load();
+            Strings.Instance.Language = Settings.Language;
             ushort? vid = ParseHexArg(e.Args, "--vid=");
             ushort? pid = ParseHexArg(e.Args, "--pid=");
             bool auto = e.Args.Any(a => a.Equals("--auto", StringComparison.OrdinalIgnoreCase));

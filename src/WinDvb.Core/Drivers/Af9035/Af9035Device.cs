@@ -100,83 +100,91 @@ public sealed class Af9035Device : IDvbDevice
         if (_opened) return;
         _usb = WinUsbDevice.TryOpen(_info.DevicePath)
             ?? throw new IOException($"Failed to open AF9035 WinUSB device: {_info.DevicePath}");
-
-        _usb.ConfigureBulkPipe(EpCtrlOut, 700);
-        _usb.ConfigureBulkPipe(EpCtrlIn, 700);
-        _usb.ConfigureBulkPipe(EpTsIn, 500);
-
-        bool warm = IdentifyState();
-        if (!warm)
+        try
         {
-            byte[] fwData = EmbeddedFirmware.Load(_fwFile);
-            DownloadFirmware(fwData);
-            warm = IdentifyState();
-            if (!warm) throw new IOException("AF9035 firmware failed to boot into warm state.");
-        }
+            _usb.ConfigureBulkPipe(EpCtrlOut, 700);
+            _usb.ConfigureBulkPipe(EpCtrlIn, 700);
+            _usb.ConfigureBulkPipe(EpTsIn, 500);
 
-        if (_chipType == 0x9306)
-            throw new NotSupportedException("IT9303/IT9306 USB bridge detected — external demodulator is not yet supported.");
-
-        int tunerId;
-        if (_chipType == 0x9135)
-        {
-            tunerId = _chipVersion == 0x02 ? Af9033Demod.TunerIt9135_60 : Af9033Demod.TunerIt9135_38;
-            if (!_noEeprom)
+            bool warm = IdentifyState();
+            if (!warm)
             {
-                int eeT = _eeprom[Eeprom1TunerId];
-                if (_chipVersion == 0x02 && eeT is Af9033Demod.TunerIt9135_60 or Af9033Demod.TunerIt9135_61 or Af9033Demod.TunerIt9135_62)
-                    tunerId = eeT;
-                else if (_chipVersion != 0x02 && eeT is Af9033Demod.TunerIt9135_38 or Af9033Demod.TunerIt9135_51 or Af9033Demod.TunerIt9135_52)
-                    tunerId = eeT;
+                byte[] fwData = EmbeddedFirmware.Load(_fwFile);
+                DownloadFirmware(fwData);
+                warm = IdentifyState();
+                if (!warm) throw new IOException("AF9035 firmware failed to boot into warm state.");
             }
+
+            if (_chipType == 0x9306)
+                throw new NotSupportedException("IT9303/IT9306 USB bridge detected — external demodulator is not yet supported.");
+
+            int tunerId;
+            if (_chipType == 0x9135)
+            {
+                tunerId = _chipVersion == 0x02 ? Af9033Demod.TunerIt9135_60 : Af9033Demod.TunerIt9135_38;
+                if (!_noEeprom)
+                {
+                    int eeT = _eeprom[Eeprom1TunerId];
+                    if (_chipVersion == 0x02 && eeT is Af9033Demod.TunerIt9135_60 or Af9033Demod.TunerIt9135_61 or Af9033Demod.TunerIt9135_62)
+                        tunerId = eeT;
+                    else if (_chipVersion != 0x02 && eeT is Af9033Demod.TunerIt9135_38 or Af9033Demod.TunerIt9135_51 or Af9033Demod.TunerIt9135_52)
+                        tunerId = eeT;
+                }
+            }
+            else
+            {
+                tunerId = _eeprom[Eeprom1TunerId];
+            }
+
+            int clkIdx = ReadReg(0x00D800) & 0x0F;
+            int clock = _chipType == 0x9135
+                ? ClockLutIt9135[Math.Clamp(clkIdx, 0, ClockLutIt9135.Length - 1)]
+                : ClockLutAf9035[Math.Clamp(clkIdx, 0, ClockLutAf9035.Length - 1)];
+
+            bool specInv = tunerId is Af9033Demod.TunerTua9001 or Af9033Demod.TunerFc0011 or Af9033Demod.TunerMxl5007t
+                or Af9033Demod.TunerTda18218 or Af9033Demod.TunerFc2580 or Af9033Demod.TunerFc0012;
+
+            // Init USB TS endpoints (87 * 188 / 4 words, 512 / 4 packet size)
+            int frameSize = 87 * 188 / 4;
+            int packetSize = 512 / 4;
+            (int reg, int val, int mask)[] epTab =
+            [
+                (0x80F99D, 0x01, 0x01), (0x80F9A4, 0x01, 0x01),
+                (0x00DD11, 0x00, 0x20), (0x00DD11, 0x00, 0x40),
+                (0x00DD13, 0x00, 0x20), (0x00DD13, 0x00, 0x40),
+                (0x00DD11, 0x20, 0x20),
+                (0x00DD88, frameSize & 0xFF, 0xFF), (0x00DD89, (frameSize >> 8) & 0xFF, 0xFF),
+                (0x00DD0C, packetSize, 0xFF),
+                (0x00DD11, 0x00, 0x40),
+                (0x00DD8A, frameSize & 0xFF, 0xFF), (0x00DD8B, (frameSize >> 8) & 0xFF, 0xFF),
+                (0x00DD0D, packetSize, 0xFF),
+                (0x80F9A3, 0x00, 0x01), (0x80F9CD, 0x00, 0x01),
+                (0x80F99D, 0x00, 0x01), (0x80F9A4, 0x00, 0x01)
+            ];
+            foreach (var (reg, val, mask) in epTab) WriteRegMask(reg, val, mask);
+
+            _demod = new Af9033Demod(this, tunerId, clock, _chipType == 0x9135, specInv, Af9033Demod.AdcMultiplier2X);
+            _demod.Attach();
+
+            _tuner = tunerId switch
+            {
+                Af9033Demod.TunerIt9135_38 or Af9033Demod.TunerIt9135_51 or Af9033Demod.TunerIt9135_52
+                    => new It913xTuner(this, It913xTuner.It9133AxTuner, It913xTuner.RoleSingle),
+                Af9033Demod.TunerIt9135_60 or Af9033Demod.TunerIt9135_61 or Af9033Demod.TunerIt9135_62
+                    => new It913xTuner(this, It913xTuner.It9133BxTuner, It913xTuner.RoleSingle),
+                _ => throw new NotSupportedException($"AF9035 external tuner ID 0x{tunerId:X2} requires standalone tuner driver (IT9135 integrated Omega tuners are supported).")
+            };
+
+            _demod.Init(_tuner);
+            _usb.ResetBulkPipe(EpTsIn);
+            _opened = true;
         }
-        else
+        catch
         {
-            tunerId = _eeprom[Eeprom1TunerId];
+            _usb.Dispose();
+            _usb = null;
+            throw;
         }
-
-        int clkIdx = ReadReg(0x00D800) & 0x0F;
-        int clock = _chipType == 0x9135
-            ? ClockLutIt9135[Math.Clamp(clkIdx, 0, ClockLutIt9135.Length - 1)]
-            : ClockLutAf9035[Math.Clamp(clkIdx, 0, ClockLutAf9035.Length - 1)];
-
-        bool specInv = tunerId is Af9033Demod.TunerTua9001 or Af9033Demod.TunerFc0011 or Af9033Demod.TunerMxl5007t
-            or Af9033Demod.TunerTda18218 or Af9033Demod.TunerFc2580 or Af9033Demod.TunerFc0012;
-
-        // Init USB TS endpoints (87 * 188 / 4 words, 512 / 4 packet size)
-        int frameSize = 87 * 188 / 4;
-        int packetSize = 512 / 4;
-        (int reg, int val, int mask)[] epTab =
-        [
-            (0x80F99D, 0x01, 0x01), (0x80F9A4, 0x01, 0x01),
-            (0x00DD11, 0x00, 0x20), (0x00DD11, 0x00, 0x40),
-            (0x00DD13, 0x00, 0x20), (0x00DD13, 0x00, 0x40),
-            (0x00DD11, 0x20, 0x20),
-            (0x00DD88, frameSize & 0xFF, 0xFF), (0x00DD89, (frameSize >> 8) & 0xFF, 0xFF),
-            (0x00DD0C, packetSize, 0xFF),
-            (0x00DD11, 0x00, 0x40),
-            (0x00DD8A, frameSize & 0xFF, 0xFF), (0x00DD8B, (frameSize >> 8) & 0xFF, 0xFF),
-            (0x00DD0D, packetSize, 0xFF),
-            (0x80F9A3, 0x00, 0x01), (0x80F9CD, 0x00, 0x01),
-            (0x80F99D, 0x00, 0x01), (0x80F9A4, 0x00, 0x01)
-        ];
-        foreach (var (reg, val, mask) in epTab) WriteRegMask(reg, val, mask);
-
-        _demod = new Af9033Demod(this, tunerId, clock, _chipType == 0x9135, specInv, Af9033Demod.AdcMultiplier2X);
-        _demod.Attach();
-
-        _tuner = tunerId switch
-        {
-            Af9033Demod.TunerIt9135_38 or Af9033Demod.TunerIt9135_51 or Af9033Demod.TunerIt9135_52
-                => new It913xTuner(this, It913xTuner.It9133AxTuner, It913xTuner.RoleSingle),
-            Af9033Demod.TunerIt9135_60 or Af9033Demod.TunerIt9135_61 or Af9033Demod.TunerIt9135_62
-                => new It913xTuner(this, It913xTuner.It9133BxTuner, It913xTuner.RoleSingle),
-            _ => throw new NotSupportedException($"AF9035 external tuner ID 0x{tunerId:X2} requires standalone tuner driver (IT9135 integrated Omega tuners are supported).")
-        };
-
-        _demod.Init(_tuner);
-        _usb.ResetBulkPipe(EpTsIn);
-        _opened = true;
     }
 
     private bool IdentifyState()

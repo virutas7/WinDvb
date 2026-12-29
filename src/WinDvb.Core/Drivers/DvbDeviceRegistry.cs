@@ -221,12 +221,13 @@ public static class DvbDeviceRegistry
         }
 
         // 2) libusbK devices (Hauppauge WinTV-HVR-900H / TM5600 / TM6000 / TM6010)
+        var seenKPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (vid, pid, devPath, devDesc, _) in LibUsbKDevice.EnumerateDevices())
         {
             var match = Array.Find(KnownDevices, k => k.Vid == vid && k.Pid == pid && k.RequiredDriver == "libusbK");
             if (match == null) continue;
-            string vpKey = $"{vid:X4}:{pid:X4}";
-            if (!seenVidPid.Add(vpKey)) continue;
+            string dedupKey = !string.IsNullOrEmpty(devPath) ? devPath : $"{vid:X4}:{pid:X4}:{seenKPaths.Count}";
+            if (!seenKPaths.Add(dedupKey)) continue;
 
             found.Add(new WinUsbDeviceInfo
             {
@@ -293,8 +294,8 @@ public static class DvbDeviceRegistry
                     bool needsLibUsbK = match.RequiredDriver == "libusbK" && !isLibUsbK;
                     bool isReady = isDirectShow || (match.RequiredDriver == "libusbK" ? isLibUsbK : isWinUsb);
 
-                    CM_Get_DevNode_Status(out _, out uint prob, devInst, 0);
-                    int problemCode = (int)prob;
+                    int statusRet = CM_Get_DevNode_Status(out _, out uint prob, devInst, 0);
+                    int problemCode = statusRet == 0 ? (int)prob : -1;
 
                     results.Add(new DetectedUsbTuner
                     {

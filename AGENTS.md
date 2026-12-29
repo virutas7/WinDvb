@@ -76,6 +76,7 @@ WinDvb/
 │   │   │   ├── DabConstants.cs      # Band III 5A-13F table, Mode I params, freq de-interleaver
 │   │   │   ├── DabOfdmEngine.cs     # 2.048 MS/s radix-2 2048-FFT, NULL sync, CP freq offset
 │   │   │   ├── DabFicDecoder.cs     # PI_16/15/X depunct, 64-state Viterbi, PRBS, CRC-16, FIGs
+│   │   │   ├── IsdbtOfdmEngine.cs   # Mode 3 ISDB-T 1-Seg 2048-FFT, GI detect, CFO & TMCC decoder
 │   │   │   └── RadioEngine.cs       # 2-thread producer/consumer IQ pipeline, Smart AGC, scanners
 │   │   ├── Ts/
 │   │   │   ├── MpegTsEngine.cs      # 188-byte sync, PAT/PMT/SDT parsing, PID stats
@@ -91,8 +92,9 @@ WinDvb/
 │   │   ├── MainWindow.Analog.cs     # Analog TV Studio (WriteableBitmap + DirectShow/UVC dshow://)
 │   │   ├── MainWindow.Radio.cs      # Radio Studio (FM RDS + HVR-900H HW FM + DAB+ + ISDB-T 1-Seg)
 │   │   ├── DriverInstallWindow.xaml # Built-in 1-click UAC USB Driver Installer (zero Zadig)
+│   │   ├── UpdateDialogWindow.xaml  # Rich 1-click in-place auto-updater modal
 │   │   ├── OnboardingWindow.xaml    # Animated 4-step first-run setup guide
-│   │   └── Localization/Strings.cs  # Runtime EN/ES localization
+│   │   └── Localization/Strings.cs  # Runtime 15-language localization (100% key parity + AR RTL)
 │   └── WinDvb.Installer/            # Elevated single-file WPF installer + WinUSB/Zadig assistant
 ├── tools/telemetry-worker/          # Stateless Cloudflare Worker -> private GitHub repo
 └── docs/                            # GitHub Pages site (index.html, icon.png, screenshots/)
@@ -145,7 +147,7 @@ WinDvb/
 Before committing or opening a PR, run and verify:
 
 1. **Zero-warning build:** `dotnet build WinDvb.sln -c Release --nologo` → `0 Warning(s), 0 Error(s)`.
-2. **DAB/DAB+ deterministic self-test:** Run `DabFicDecoder.RunSelfTest()` (or click **Verify DAB+ Engine (Self-Test)** in Radio → DAB/DAB+) and verify `PASS` (`CRC=3/3`, Ensemble & Service labels decoded bit-exact).
+2. **Deterministic self-test suite (11/11):** Run `WinDvb.exe --self-test` and verify `11/11 [PASS]` (`ExitCode 0`), covering MPEG-TS (`SdtPtrTail` & `PatPmtFallback`), AF9035, TM6010, DAB+, ISDB-T end-to-end IQ→TMCC, DriverInstaller, DirectShow, UpdateService (`ZipSlip`), Telemetry (`drop4xx` & dedup), ScanPlan, and 15-language 100%-key localization.
 3. **Runtime smoke check:** Launch `dist\app-win-x64\WinDvb.exe`, verify the window stays alive without XAML/resource exceptions and does **not** listen on TCP port `8765` unless LAN HTTP mode is manually enabled.
 4. **Live hardware check (when a WinUSB RTL-SDR dongle is attached):** Verify `BiasTeeSafelyOff == true`, FM band scan & audio playback without dropouts, and clean return from Radio mode back to DVB-T mode (`PllLocked == true`).
 5. **Keep test scripts out of Git:** Put temporary test harnesses outside the `WinDvb/` repository (do not commit scratch projects or `.ts` captures).
@@ -162,7 +164,7 @@ Before committing or opening a PR, run and verify:
 
 ## Release & Version Bump Checklist
 
-When bumping the version (e.g. `4.2.0` → `4.2.1`), update all of these files consistently:
+When bumping the version (e.g. `4.2.1` → `4.3.0`), update all of these files consistently:
 1. `src/WinDvb.Core/Server/WinDvbEngine.cs` (`CurrentVersion` and `WinDvbStatusSnapshot.AppVersion`)
 2. `src/WinDvb.Core/Services/TelemetryService.cs` (default `appVersion`)
 3. `src/WinDvb.Core/Services/UpdateService.cs` (`User-Agent`)

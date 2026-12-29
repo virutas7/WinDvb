@@ -113,21 +113,35 @@ public partial class UpdateDialogWindow : Window
             }
         });
 
-        var (launched, cancelledUac, error) = await _updater.DownloadAndApplyInPlaceAsync(_info, progress, _cts.Token);
-
-        if (launched)
+        try
         {
-            UpdateLaunched = true;
-            _installing = false;
-            Close();
-            return;
-        }
+            var (launched, cancelledUac, error) = await _updater.DownloadAndApplyInPlaceAsync(_info, progress, _cts.Token);
 
-        _installing = false;
-        BtnUpdateNow.IsEnabled = true;
-        BtnLater.IsEnabled = true;
-        TxtProgressStatus.Foreground = new SolidColorBrush(Color.FromRgb(0xFB, 0xBF, 0x24));
-        TxtProgressStatus.Text = cancelledUac ? loc.UpdateUacCancelled : $"{loc.UpdateFailedPrefix}{error}";
+            if (launched)
+            {
+                UpdateLaunched = true;
+                _installing = false;
+                Close();
+                return;
+            }
+
+            TxtProgressStatus.Foreground = new SolidColorBrush(Color.FromRgb(0xFB, 0xBF, 0x24));
+            TxtProgressStatus.Text = cancelledUac ? loc.UpdateUacCancelled : $"{loc.UpdateFailedPrefix}{error}";
+        }
+        catch (Exception ex)
+        {
+            TxtProgressStatus.Foreground = new SolidColorBrush(Color.FromRgb(0xFB, 0xBF, 0x24));
+            TxtProgressStatus.Text = $"{loc.UpdateFailedPrefix}{ex.Message}";
+        }
+        finally
+        {
+            if (!UpdateLaunched)
+            {
+                _installing = false;
+                BtnUpdateNow.IsEnabled = true;
+                BtnLater.IsEnabled = true;
+            }
+        }
     }
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)

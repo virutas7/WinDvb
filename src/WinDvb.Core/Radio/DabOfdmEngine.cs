@@ -139,8 +139,29 @@ public sealed class DabOfdmEngine
 
         if (!TimeSynced) return;
 
-        // 2. Refine start of Symbol 1 (PRS) right after NULL dip
+        // 2. Refine start of Symbol 1 (PRS) by finding the rising energy edge out of the NULL symbol
         int sym1Start = minPos + DabConstants.NullSamples;
+        int searchLo = Math.Max(0, minPos + DabConstants.NullSamples - 768);
+        int searchHi = Math.Min(_writeCount - DabConstants.SymbolSamples * 5 - 1, minPos + DabConstants.NullSamples + 256);
+        if (searchHi > searchLo)
+        {
+            double edgeThresh = avgPwr * 0.25;
+            for (int p = searchLo; p < searchHi; p += 4)
+            {
+                double wp = 0;
+                for (int k = 0; k < 32; k++)
+                {
+                    float re = _ringI[p + k];
+                    float im = _ringQ[p + k];
+                    wp += re * re + im * im;
+                }
+                if (wp / 32.0 >= edgeThresh)
+                {
+                    sym1Start = p;
+                    break;
+                }
+            }
+        }
         if (sym1Start + DabConstants.SymbolSamples * 5 > _writeCount) return;
 
         // 3. Fine frequency offset via Cyclic Prefix correlation across PRS + FIC symbols
@@ -154,7 +175,6 @@ public sealed class DabOfdmEngine
                 float aIm = _ringQ[s0 + k];
                 float bRe = _ringI[s0 + k + DabConstants.FftSize];
                 float bIm = _ringQ[s0 + k + DabConstants.FftSize];
-                // b * conj(a)
                 cpRe += bRe * aRe + bIm * aIm;
                 cpIm += bIm * aRe - bRe * aIm;
             }
@@ -162,8 +182,9 @@ public sealed class DabOfdmEngine
         double deltaRadPerSample = Math.Atan2(cpIm, cpRe) / DabConstants.FftSize;
         FineFreqOffsetHz = Math.Round(deltaRadPerSample * DabConstants.SampleRate / (2.0 * Math.PI), 1);
 
-        // 4. FFT Symbol 1 (PRS) as phase reference
-        ComputeFft(_ringI, _ringQ, sym1Start + DabConstants.GuardSamples, deltaRadPerSample);
+        // 4. FFT Symbol 1 (PRS) as phase reference — continuous CFO phase across PRS + FIC symbols 1..3!
+        int prsOff = sym1Start + DabConstants.GuardSamples;
+        ComputeFft(_ringI, _ringQ, prsOff, deltaRadPerSample, DabConstants.GuardSamples);
         Array.Copy(_fftRe, _prevSymRe, DabConstants.FftSize);
         Array.Copy(_fftIm, _prevSymIm, DabConstants.FftSize);
 
@@ -172,7 +193,7 @@ public sealed class DabOfdmEngine
         for (int sym = 1; sym <= 3; sym++)
         {
             int sStart = sym1Start + sym * DabConstants.SymbolSamples + DabConstants.GuardSamples;
-            ComputeFft(_ringI, _ringQ, sStart, deltaRadPerSample);
+            ComputeFft(_ringI, _ringQ, sStart, deltaRadPerSample, sStart - sym1Start);
 
             for (int n = 0; n < DabConstants.Carriers; n++)
             {
@@ -198,7 +219,7 @@ public sealed class DabOfdmEngine
             _fic.ProcessFicBlock(_ficSoft.AsSpan(blk * 2304, 2304));
     }
 
-    private void ComputeFft(float[] srcI, float[] srcQ, int offset, double freqCorrRadPerSample)
+    private void ComputeFft(float[] srcI, float[] srcQ, int offset, double freqCorrRadPerSample, int phaseStartSample = 0)
     {
         const int n = DabConstants.FftSize;
         for (int i = 0; i < n; i++)
@@ -207,7 +228,7 @@ public sealed class DabOfdmEngine
             float im = srcQ[offset + i];
             if (freqCorrRadPerSample != 0.0)
             {
-                double ang = -freqCorrRadPerSample * i;
+                double ang = -freqCorrRadPerSample * (phaseStartSample + i);
                 float c = (float)Math.Cos(ang);
                 float s = (float)Math.Sin(ang);
                 float nRe = re * c - im * s;

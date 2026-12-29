@@ -5,6 +5,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -24,12 +25,14 @@ namespace WinDvb.App;
 
 public sealed class ChannelRowVm
 {
+    private static readonly SolidColorBrush StarOn = FreezeBrush(Color.FromRgb(0xFB, 0xBF, 0x24));
+    private static readonly SolidColorBrush StarOff = FreezeBrush(Color.FromRgb(0x47, 0x55, 0x69));
+    private static SolidColorBrush FreezeBrush(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+
     public required SavedChannel Channel { get; init; }
     public string Name => string.IsNullOrWhiteSpace(Channel.Name) ? $"Service {Channel.ServiceId}" : Channel.Name;
     public string Subtitle => $"{(string.IsNullOrWhiteSpace(Channel.Provider) ? "DVB" : Channel.Provider)} · {Channel.FrequencyHz / 1_000_000L} MHz · {Channel.Group}";
-    public Brush StarColor => Channel.Favorite
-        ? new SolidColorBrush(Color.FromRgb(0xFB, 0xBF, 0x24))
-        : new SolidColorBrush(Color.FromRgb(0x47, 0x55, 0x69));
+    public Brush StarColor => Channel.Favorite ? StarOn : StarOff;
 }
 
 public sealed class TrackVm
@@ -78,12 +81,16 @@ public partial class MainWindow : Window
 
     private LibVLC? _libVlc;
     private LibVLCSharp.Shared.MediaPlayer? _mediaPlayer;
+    private EventHandler<EventArgs>? _mpPlayingHandler;
+    private EventHandler<EventArgs>? _mpEndReachedHandler;
+    private EventHandler<EventArgs>? _mpErrorHandler;
     private LiveTsPipeStream? _activePipe;
     private StreamMediaInput? _activeInput;
     private Media? _activeMedia;
     private Equalizer? _activeEq;
     private CancellationTokenSource? _sweepCts;
     private CancellationTokenSource? _proofCts;
+    private volatile bool _isClosing;
 
     private List<WinUsbDeviceInfo> _devices = [];
     private List<SavedChannel> _allChannels = [];
@@ -231,8 +238,9 @@ public partial class MainWindow : Window
         try
         {
             var (devs, usbMs) = await usbTask;
+            if (_isClosing) return;
             _usbScanMs = usbMs;
-            Dispatcher.Invoke(() => ApplyDiscoveredDevices(devs));
+            Dispatcher.Invoke(() => { if (!_isClosing) ApplyDiscoveredDevices(devs); });
         }
         catch (Exception ex)
         {
@@ -242,9 +250,19 @@ public partial class MainWindow : Window
         try
         {
             var (lib, presets, vlcMs) = await vlcTask;
+            if (_isClosing)
+            {
+                try { lib.Dispose(); } catch { }
+                return;
+            }
             _libVlcReadyMs = vlcMs;
             Dispatcher.Invoke(() =>
             {
+                if (_isClosing)
+                {
+                    try { lib.Dispose(); } catch { }
+                    return;
+                }
                 _libVlc = lib;
                 AttachMediaPlayerOnUiThread();
                 InitEqualizerUi(presets);
@@ -271,8 +289,9 @@ public partial class MainWindow : Window
         };
         SldVolume.Value = Math.Clamp(_settings.Volume, 0, 100);
 
-        _mediaPlayer.Playing += (_, _) => Dispatcher.BeginInvoke(() =>
+        _mpPlayingHandler = (_, _) => Dispatcher.BeginInvoke(() =>
         {
+            if (_isClosing) return;
             _isPlaying = true;
             StandbyCard.Visibility = Visibility.Collapsed;
             VlcVideoView.Visibility = Visibility.Visible;
@@ -282,10 +301,19 @@ public partial class MainWindow : Window
             ApplyAudioDelay();
             SchedulePlaybackProofTelemetry();
         });
-        _mediaPlayer.EndReached += (_, _) => Dispatcher.BeginInvoke(() =>
-            ShowStandby(Strings.Instance.StandbyTitle, Strings.Instance.StandbySub));
-        _mediaPlayer.EncounteredError += (_, _) => Dispatcher.BeginInvoke(() =>
-            ShowStandby("Playback error", "Stream ended or could not be decoded. Retune or try External VLC."));
+        _mpEndReachedHandler = (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            if (_isClosing) return;
+            ShowStandby(Strings.Instance.StandbyTitle, Strings.Instance.StandbySub);
+        });
+        _mpErrorHandler = (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            if (_isClosing) return;
+            ShowStandby("Playback error", "Stream ended or could not be decoded. Retune or try External VLC.");
+        });
+        _mediaPlayer.Playing += _mpPlayingHandler;
+        _mediaPlayer.EndReached += _mpEndReachedHandler;
+        _mediaPlayer.EncounteredError += _mpErrorHandler;
 
         VlcVideoView.MediaPlayer = _mediaPlayer;
     }
@@ -648,15 +676,45 @@ public partial class MainWindow : Window
 
     private void ReleaseActivePlaybackResources()
     {
-        _proofCts?.Cancel();
+        var oldProof = _proofCts;
         _proofCts = null;
+        try { oldProof?.Cancel(); oldProof?.Dispose(); } catch { }
         _engine.DetachNativePlayerPipe();
-        try { _mediaPlayer?.Stop(); } catch { }
-        try { _activeMedia?.Dispose(); } catch { }
+        var mp = _mediaPlayer;
+        var med = _activeMedia;
+        var inp = _activeInput;
         _activeMedia = null;
-        try { _activeInput?.Dispose(); } catch { }
         _activeInput = null;
         _activePipe = null;
+        if (mp != null)
+        {
+            try { mp.Stop(); } catch { }
+        }
+        try { med?.Dispose(); } catch { }
+        try { inp?.Dispose(); } catch { }
+    }
+
+    private async Task ReleaseActivePlaybackResourcesAsync()
+    {
+        var oldProof = _proofCts;
+        _proofCts = null;
+        try { oldProof?.Cancel(); oldProof?.Dispose(); } catch { }
+        _engine.DetachNativePlayerPipe();
+        var mp = _mediaPlayer;
+        var med = _activeMedia;
+        var inp = _activeInput;
+        _activeMedia = null;
+        _activeInput = null;
+        _activePipe = null;
+        if (mp != null || med != null || inp != null)
+        {
+            await Task.Run(() =>
+            {
+                if (mp != null) { try { mp.Stop(); } catch { } }
+                try { med?.Dispose(); } catch { }
+                try { inp?.Dispose(); } catch { }
+            });
+        }
     }
 
     private void StopPlayer()
@@ -744,9 +802,14 @@ public partial class MainWindow : Window
 
     private void SchedulePlaybackProofTelemetry()
     {
-        if (_telemetry == null || !_settings.TelemetryEnabled) return;
-        _proofCts?.Cancel();
+        if (_telemetry == null || !_settings.TelemetryEnabled || _isClosing) return;
+        var mp = _mediaPlayer;
+        var media = _activeMedia;
+        if (mp == null || media == null) return;
+
+        var oldCts = _proofCts;
         _proofCts = new CancellationTokenSource();
+        try { oldCts?.Cancel(); oldCts?.Dispose(); } catch { }
         var ct = _proofCts.Token;
 
         _ = Task.Run(async () =>
@@ -754,16 +817,38 @@ public partial class MainWindow : Window
             try
             {
                 await Task.Delay(8000, ct);
-                if (ct.IsCancellationRequested || _mediaPlayer == null || _activeMedia == null || !_isPlaying)
+                if (ct.IsCancellationRequested || _isClosing || !_isPlaying)
+                    return;
+                if (!ReferenceEquals(mp, _mediaPlayer) || !ReferenceEquals(media, _activeMedia))
                     return;
 
-                var stats = _activeMedia.Statistics;
+                var stats = media.Statistics;
                 uint w = 0, h = 0;
-                _mediaPlayer.Size(0, ref w, ref h);
+                if (!mp.Size(0, ref w, ref h) || w == 0 || h == 0)
+                {
+                    var tracks = media.Tracks;
+                    if (tracks != null)
+                    {
+                        int vTrackId = mp.VideoTrack;
+                        MediaTrack? chosen = null;
+                        foreach (var tr in tracks)
+                        {
+                            if (tr.TrackType != TrackType.Video) continue;
+                            if (tr.Data.Video.Width == 0 || tr.Data.Video.Height == 0) continue;
+                            if (tr.Id == vTrackId) { chosen = tr; break; }
+                            chosen ??= tr;
+                        }
+                        if (chosen.HasValue)
+                        {
+                            w = chosen.Value.Data.Video.Width;
+                            h = chosen.Value.Data.Video.Height;
+                        }
+                    }
+                }
                 var snap = _engine.GetStatusSnapshot();
                 _telemetry.RecordPlaybackProof(
                     snap.FreqHz, _selectedSid > 0 ? _selectedSid : snap.ActiveSid,
-                    _mediaPlayer.IsPlaying, (int)w, (int)h,
+                    mp.IsPlaying, (int)w, (int)h,
                     stats.DecodedVideo, stats.DisplayedPictures, stats.LostPictures,
                     stats.DecodedAudio, stats.DemuxBitrate, snap.DriverFamily);
             }
@@ -907,18 +992,32 @@ public partial class MainWindow : Window
 
         switch (e.Key)
         {
-            case Key.Space:
-                if (_isPlaying) StopPlayer(); else OnPlayLiveClick(sender, e);
-                e.Handled = true;
-                break;
-            case Key.M: OnToggleMute(sender, e); e.Handled = true; break;
-            case Key.S: OnTakeSnapshot(sender, e); e.Handled = true; break;
             case Key.F:
             case Key.F11: OnToggleFullscreen(sender, e); e.Handled = true; break;
             case Key.Escape: if (_isFullscreen) { OnToggleFullscreen(sender, e); e.Handled = true; } break;
-            case Key.R: OnToggleRecord(sender, e); e.Handled = true; break;
-            case Key.PageUp: ZapChannel(-1); e.Handled = true; break;
-            case Key.PageDown: ZapChannel(1); e.Handled = true; break;
+            case Key.Space:
+                if (ViewLive.Visibility == Visibility.Visible &&
+                    Keyboard.FocusedElement is not ButtonBase and not ComboBox and not Slider)
+                {
+                    if (_isPlaying) StopPlayer(); else OnPlayLiveClick(sender, e);
+                    e.Handled = true;
+                }
+                break;
+            case Key.M:
+                if (ViewLive.Visibility == Visibility.Visible) { OnToggleMute(sender, e); e.Handled = true; }
+                break;
+            case Key.S:
+                if (ViewLive.Visibility == Visibility.Visible) { OnTakeSnapshot(sender, e); e.Handled = true; }
+                break;
+            case Key.R:
+                if (ViewLive.Visibility == Visibility.Visible) { OnToggleRecord(sender, e); e.Handled = true; }
+                break;
+            case Key.PageUp:
+                if (ViewLive.Visibility == Visibility.Visible) { ZapChannel(-1); e.Handled = true; }
+                break;
+            case Key.PageDown:
+                if (ViewLive.Visibility == Visibility.Visible) { ZapChannel(1); e.Handled = true; }
+                break;
         }
     }
 
@@ -1002,7 +1101,19 @@ public partial class MainWindow : Window
 
     private async void OnChannelSelected(object sender, SelectionChangedEventArgs e)
     {
-        if (_hwBusy || LstChannels.SelectedItem is not ChannelRowVm vm) return;
+        if (LstChannels.SelectedItem is not ChannelRowVm vm) return;
+        await TuneAndPlayChannelAsync(vm);
+    }
+
+    private async void OnChannelDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (LstChannels.SelectedItem is not ChannelRowVm vm) return;
+        await TuneAndPlayChannelAsync(vm);
+    }
+
+    private async Task TuneAndPlayChannelAsync(ChannelRowVm vm)
+    {
+        if (_hwBusy) return;
         var ch = vm.Channel;
         _selectedSid = ch.ServiceId;
         TxtFreqMhz.Text = (ch.FrequencyHz / 1_000_000L).ToString(CultureInfo.InvariantCulture);
@@ -1015,10 +1126,10 @@ public partial class MainWindow : Window
         {
             _autoPlayedForCurrentTune = true;
             var sys = Enum.TryParse<DeliverySystem>(ch.DeliverySystem, true, out var s) ? s : DeliverySystem.DVBT;
-            ReleaseActivePlaybackResources();
             ShowStandby(Strings.Instance.BufferingTitle, Strings.Instance.BufferingSub);
+            await ReleaseActivePlaybackResourcesAsync();
             await Task.Run(() => _engine.Tune(ch.FrequencyHz, ch.BandwidthHz, sys));
-            PlayNativeLive(ch.ServiceId);
+            if (!_isClosing) PlayNativeLive(ch.ServiceId);
         }
         catch (Exception ex)
         {
@@ -1226,6 +1337,9 @@ public partial class MainWindow : Window
 
     private void OnClearChannels(object sender, RoutedEventArgs e)
     {
+        if (_allChannels.Count == 0) return;
+        if (MessageBox.Show("Clear all saved channels?", "WinDvb", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
         _engine.ClearChannels();
         ReloadChannels(force: true);
     }
@@ -1255,6 +1369,8 @@ public partial class MainWindow : Window
     {
         if (sender is Button btn && btn.Tag is string file)
         {
+            if (MessageBox.Show($"Delete recording '{file}'?", "WinDvb", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
             _engine.DeleteRecording(file);
             ReloadRecordings();
         }
@@ -1294,7 +1410,7 @@ public partial class MainWindow : Window
         TxtBufferMs.Text = $"{_settings.BufferMs} ms";
         TxtHwBadge.Text = _settings.HardwareDecoding ? "HW ON" : "SW";
         _settings.TelemetryEnabled = ChkTelemetry.IsChecked == true;
-        _settings.Save();
+        if (sender is Slider) QueueSettingsSave(); else _settings.Save();
         TxtPendingEvents.Text = (_telemetry?.GetPendingCount() ?? 0).ToString();
     }
 
@@ -1306,7 +1422,7 @@ public partial class MainWindow : Window
         TxtVgaHex.Text = $"0x{vga:X2}";
         _settings.BlogV4VgaCode = vga;
         _settings.BlogV4NotchEnabled = notch;
-        _settings.Save();
+        if (sender is Slider) QueueSettingsSave(); else _settings.Save();
         _engine.SetBlogV4Options(vga, notch);
     }
 
@@ -1344,8 +1460,8 @@ public partial class MainWindow : Window
     private async Task CheckUpdatesSilentlyAsync()
     {
         var info = await _updater.CheckForUpdateAsync(WinDvbEngine.CurrentVersion);
-        if (info == null) return;
-        Dispatcher.Invoke(() => ApplyUpdateInfo(info, silent: true));
+        if (info == null || _isClosing) return;
+        Dispatcher.Invoke(() => { if (!_isClosing) ApplyUpdateInfo(info, silent: true); });
     }
 
     private async void OnCheckUpdatesNow(object sender, RoutedEventArgs e)
@@ -1538,15 +1654,57 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        _isClosing = true;
         FlushSettingsSave();
-        _sweepCts?.Cancel();
+        _fmTuneDebounce?.Stop();
+        var oldSweep = _sweepCts; _sweepCts = null;
+        try { oldSweep?.Cancel(); oldSweep?.Dispose(); } catch { }
+        var oldProof = _proofCts; _proofCts = null;
+        try { oldProof?.Cancel(); oldProof?.Dispose(); } catch { }
         _uiTimer.Stop();
         CleanupAnalogTab();
-        ReleaseActivePlaybackResources();
+        _engine.DetachNativePlayerPipe();
+
+        var mp = _mediaPlayer;
+        var med = _activeMedia;
+        var inp = _activeInput;
+        var eq = _activeEq;
+        var lib = _libVlc;
+        _mediaPlayer = null;
+        _activeMedia = null;
+        _activeInput = null;
+        _activeEq = null;
+        _libVlc = null;
+        _activePipe = null;
+
+        if (mp != null)
+        {
+            if (_mpPlayingHandler != null) mp.Playing -= _mpPlayingHandler;
+            if (_mpEndReachedHandler != null) mp.EndReached -= _mpEndReachedHandler;
+            if (_mpErrorHandler != null) mp.EncounteredError -= _mpErrorHandler;
+        }
+        try { VlcVideoView.MediaPlayer = null; } catch { }
+        try { VlcAnalogView.MediaPlayer = null; } catch { }
+
+        if (mp != null || med != null || inp != null || eq != null || lib != null)
+        {
+            try
+            {
+                var cleanup = Task.Run(() =>
+                {
+                    try { mp?.Stop(); } catch { }
+                    try { med?.Dispose(); } catch { }
+                    try { inp?.Dispose(); } catch { }
+                    try { eq?.Dispose(); } catch { }
+                    try { mp?.Dispose(); } catch { }
+                    try { lib?.Dispose(); } catch { }
+                });
+                cleanup.Wait(2500);
+            }
+            catch { }
+        }
+
         try { _updater.Dispose(); } catch { }
-        try { _activeEq?.Dispose(); } catch { }
-        try { _mediaPlayer?.Dispose(); } catch { }
-        try { _libVlc?.Dispose(); } catch { }
         try { _engine.Dispose(); } catch { }
     }
 }

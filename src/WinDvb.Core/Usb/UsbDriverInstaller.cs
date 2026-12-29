@@ -61,7 +61,8 @@ public static class UsbDriverInstaller
     private static readonly Guid CryptSubjTypePeImage = new("C689AAB8-8E78-11D0-8C47-00C04FC295EE");
     private static readonly Guid CryptSubjTypeCatalog = new("DE351A43-8E59-11D0-8C47-00C04FC295EE");
 
-    private static int _nativeDllExtracted;
+    private static readonly object _dllLock = new();
+    private static volatile bool _libUsbKLoaded;
 
     public static bool IsElevated()
     {
@@ -86,46 +87,57 @@ public static class UsbDriverInstaller
     /// </summary>
     public static bool EnsureLibUsbKDllAvailable()
     {
-        if (Interlocked.CompareExchange(ref _nativeDllExtracted, 1, 0) != 0)
-            return true;
-
-        try
+        if (_libUsbKLoaded) return true;
+        lock (_dllLock)
         {
-            if (NativeLibrary.TryLoad("libusbK.dll", out _))
-                return true;
-        }
-        catch { }
+            if (_libUsbKLoaded) return true;
 
-        try
-        {
-            string sysPath = Path.Combine(Environment.SystemDirectory, "libusbK.dll");
-            if (File.Exists(sysPath) && NativeLibrary.TryLoad(sysPath, out _))
-                return true;
-        }
-        catch { }
-
-        // Extract embedded libusbK.dll to app directory or %LOCALAPPDATA%\WinDvb\native
-        string[] candidateDirs =
-        [
-            AppContext.BaseDirectory,
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinDvb", "native")
-        ];
-
-        foreach (string dir in candidateDirs)
-        {
             try
             {
-                Directory.CreateDirectory(dir);
-                string dst = Path.Combine(dir, "libusbK.dll");
-                if (!File.Exists(dst))
-                    ExtractResource(LibUsbKResDll, dst);
-                if (NativeLibrary.TryLoad(dst, out _))
+                if (NativeLibrary.TryLoad("libusbK.dll", out _))
+                {
+                    _libUsbKLoaded = true;
                     return true;
+                }
             }
             catch { }
-        }
 
-        return false;
+            try
+            {
+                string sysPath = Path.Combine(Environment.SystemDirectory, "libusbK.dll");
+                if (File.Exists(sysPath) && NativeLibrary.TryLoad(sysPath, out _))
+                {
+                    _libUsbKLoaded = true;
+                    return true;
+                }
+            }
+            catch { }
+
+            string[] candidateDirs =
+            [
+                AppContext.BaseDirectory,
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinDvb", "native")
+            ];
+
+            foreach (string dir in candidateDirs)
+            {
+                try
+                {
+                    Directory.CreateDirectory(dir);
+                    string dst = Path.Combine(dir, "libusbK.dll");
+                    if (!File.Exists(dst))
+                        ExtractResource(LibUsbKResDll, dst);
+                    if (NativeLibrary.TryLoad(dst, out _))
+                    {
+                        _libUsbKLoaded = true;
+                        return true;
+                    }
+                }
+                catch { }
+            }
+
+            return false;
+        }
     }
 
     private static void ExtractResource(string resName, string destPath)
@@ -246,8 +258,9 @@ public static class UsbDriverInstaller
                 progress?.Report(new(95, "verify", "Verifying device status with Windows PnP Manager..."));
                 Thread.Sleep(1200);
 
-                var after = DvbDeviceRegistry.DiscoverAllPhysicalTuners()
-                    .FirstOrDefault(t => t.Vid == tuner.Vid && t.Pid == tuner.Pid);
+                var allAfter = DvbDeviceRegistry.DiscoverAllPhysicalTuners();
+                var after = allAfter.FirstOrDefault(t => t.DeviceInstanceId.Equals(tuner.DeviceInstanceId, StringComparison.OrdinalIgnoreCase))
+                    ?? allAfter.FirstOrDefault(t => t.Vid == tuner.Vid && t.Pid == tuner.Pid);
 
                 if (after != null && after.IsDriverReady && after.ProblemCode == 0)
                 {
@@ -258,8 +271,8 @@ public static class UsbDriverInstaller
 
                 string stateMsg = after == null
                     ? "Driver installed; replug the USB device if not immediately visible."
-                    : $"Current service: {after.CurrentDriverService}, ProblemCode: {after.ProblemCode}.";
-                bool softOk = after == null || after.ProblemCode == 0;
+                    : $"Driver did not switch cleanly (current service: {after.CurrentDriverService}, ProblemCode: {after.ProblemCode}).";
+                bool softOk = after == null;
                 progress?.Report(new(100, softOk ? "ready" : "warn", stateMsg));
                 return new DriverInstallResult(softOk, rebootRequired, targetName, hwId, stateMsg, bindDetail);
             }
@@ -274,7 +287,11 @@ public static class UsbDriverInstaller
             }
             finally
             {
-                ephemCert?.Dispose();
+                if (ephemCert != null)
+                {
+                    try { (ephemCert.GetRSAPrivateKey() as RSACng)?.Key.Delete(); } catch { }
+                    ephemCert.Dispose();
+                }
                 try
                 {
                     if (Directory.Exists(stageDir))
@@ -394,7 +411,7 @@ public static class UsbDriverInstaller
             ClassGUID   = {88BAE032-5A81-49f0-BC3D-A4FF138216D6}
             Provider    = "WinDvb"
             CatalogFile = windvb_driver.cat
-            DriverVer   = {{DateTime.UtcNow:MM/dd/yyyy}}, 4.2.1.0
+            DriverVer   = {{DateTime.UtcNow:MM/dd/yyyy}}, 4.3.0.0
 
             [Manufacturer]
             %VendorName% = WinDvb_WinUsb,NTamd64
@@ -519,9 +536,14 @@ public static class UsbDriverInstaller
         };
         using (var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to launch powershell.exe for New-FileCatalog."))
         {
+            var errTask = proc.StandardError.ReadToEndAsync();
             string stdout = proc.StandardOutput.ReadToEnd();
-            string stderr = proc.StandardError.ReadToEnd();
-            proc.WaitForExit(30_000);
+            if (!proc.WaitForExit(30_000))
+            {
+                try { proc.Kill(true); } catch { }
+                throw new TimeoutException("New-FileCatalog v2.0 timed out after 30 s.");
+            }
+            string stderr = errTask.GetAwaiter().GetResult();
             if (proc.ExitCode != 0 || !File.Exists(catPath))
                 throw new InvalidOperationException($"New-FileCatalog v2.0 failed (exit {proc.ExitCode}): {stderr} {stdout}".Trim());
         }
@@ -760,7 +782,7 @@ public static class UsbDriverInstaller
             pSigInfo = Marshal.AllocHGlobal(Marshal.SizeOf<SIGNER_SIGNATURE_INFO>());
             Marshal.StructureToPtr(sigInfo, pSigInfo, false);
 
-            int hr = SignerSignEx(0, pSubjInfo, pCert, pSigInfo, IntPtr.Zero, null, IntPtr.Zero, IntPtr.Zero, out _);
+            int hr = SignerSignEx(0, pSubjInfo, pCert, pSigInfo, IntPtr.Zero, null, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
             if (hr != 0)
                 throw new COMException($"SignerSignEx failed (HRESULT 0x{hr:X8})", hr);
         }
@@ -789,9 +811,15 @@ public static class UsbDriverInstaller
             };
             using var p = Process.Start(psi);
             if (p == null) return (false, "Failed to launch pnputil.exe");
-            string output = p.StandardOutput.ReadToEnd() + "\n" + p.StandardError.ReadToEnd();
-            p.WaitForExit(30_000);
-            return (p.ExitCode == 0 || p.ExitCode == 259, output.Trim());
+            var errTask = p.StandardError.ReadToEndAsync();
+            string stdout = p.StandardOutput.ReadToEnd();
+            if (!p.WaitForExit(30_000))
+            {
+                try { p.Kill(true); } catch { }
+                return (false, "pnputil.exe timed out after 30 s.");
+            }
+            string output = (stdout + "\n" + errTask.GetAwaiter().GetResult()).Trim();
+            return (p.ExitCode == 0 || p.ExitCode == 259, output);
         }
         catch (Exception ex)
         {
@@ -847,7 +875,7 @@ public static class UsbDriverInstaller
         string? pwszHttpTimeStamp,
         IntPtr psRequest,
         IntPtr pSipData,
-        out IntPtr ppSignerContext);
+        IntPtr ppSignerContext);
 
     [DllImport("newdev.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool UpdateDriverForPlugAndPlayDevicesW(

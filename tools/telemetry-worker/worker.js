@@ -22,7 +22,18 @@ const ALLOWED_TYPES = new Set([
   "error"
 ]);
 
-const MAX_BODY_BYTES = 16384;
+const MAX_BODY_BYTES = 65536;
+const textEncoder = new TextEncoder();
+
+function utf8ToBase64(str) {
+  const bytes = textEncoder.encode(str);
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
 
 export default {
   async fetch(request, env) {
@@ -46,8 +57,13 @@ export default {
       return new Response("Not Found", { status: 404 });
     }
 
+    if (!env.GITHUB_TOKEN || !env.GITHUB_OWNER || !env.GITHUB_REPO) {
+      return Response.json({ ok: false, error: "Server misconfigured" }, { status: 500 });
+    }
+
     const rawText = await request.text();
-    if (rawText.length === 0 || rawText.length > MAX_BODY_BYTES) {
+    const byteLen = textEncoder.encode(rawText).byteLength;
+    if (byteLen === 0 || byteLen > MAX_BODY_BYTES) {
       return Response.json({ ok: false, error: "Invalid payload size" }, { status: 413 });
     }
 
@@ -66,7 +82,7 @@ export default {
     const now = new Date();
     const datePrefix = now.toISOString().slice(0, 10);
     const stamp = now.toISOString().replace(/[:.]/g, "-");
-    const rand = Math.random().toString(36).slice(2, 10);
+    const rand = crypto.randomUUID().slice(0, 8);
 
     const record = {
       schema: 1,
@@ -78,13 +94,13 @@ export default {
         country: request.cf?.country || null,
         region: request.cf?.region || null
       },
-      data: payload.data && typeof payload.data === "object" ? payload.data : {}
+      data: payload.data && typeof payload.data === "object" && !Array.isArray(payload.data) ? payload.data : {}
     };
 
     const filePath = `events/${datePrefix}/${stamp}-${payload.type}-${rand}.json`;
     const apiUrl = `https://api.github.com/repos/${env.GITHUB_OWNER}/${env.GITHUB_REPO}/contents/${filePath}`;
 
-    const contentBase64 = btoa(unescape(encodeURIComponent(JSON.stringify(record, null, 2))));
+    const contentBase64 = utf8ToBase64(JSON.stringify(record, null, 2));
 
     const ghResp = await fetch(apiUrl, {
       method: "PUT",

@@ -17,7 +17,8 @@ internal sealed class It913xTuner
     private readonly int _chipVer;
     private readonly int _role;
     private bool _active;
-    private int _clkMode, _xtal, _fdiv, _fnMin;
+    private int _clkMode, _xtal, _fdiv;
+    private long _fnMin;
 
     public It913xTuner(Af9035Device dev, int chipVer, int role)
     {
@@ -63,7 +64,7 @@ internal sealed class It913xTuner
             if (utmp != 0) break;
         }
 
-        _fnMin = (_xtal * utmp) / (_fdiv * nvVal) * 1000;
+        _fnMin = ((long)_xtal * utmp) / ((long)_fdiv * nvVal) * 1000L;
 
         if (_chipVer == It9133AxTuner)
         {

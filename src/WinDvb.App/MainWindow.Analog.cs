@@ -178,13 +178,20 @@ public partial class MainWindow
 
     private void StopDirectShowCapture()
     {
-        try { _dshowPlayer?.Stop(); } catch { }
-        try { _dshowMedia?.Dispose(); } catch { }
-        _dshowMedia = null;
-        try { VlcAnalogView.MediaPlayer = null; } catch { }
-        try { _dshowPlayer?.Dispose(); } catch { }
+        var mp = _dshowPlayer;
+        var med = _dshowMedia;
         _dshowPlayer = null;
-        if (VlcAnalogView != null) VlcAnalogView.Visibility = Visibility.Collapsed;
+        _dshowMedia = null;
+        try { if (VlcAnalogView != null) { VlcAnalogView.MediaPlayer = null; VlcAnalogView.Visibility = Visibility.Collapsed; } } catch { }
+        if (mp != null || med != null)
+        {
+            _ = Task.Run(() =>
+            {
+                try { mp?.Stop(); } catch { }
+                try { med?.Dispose(); } catch { }
+                try { mp?.Dispose(); } catch { }
+            });
+        }
     }
 
     private async Task UpdateAnalogDriverBannerAsync()
@@ -276,6 +283,8 @@ public partial class MainWindow
 
     private async void StartAnalogFrequency(double mhz)
     {
+        if (_hwBusy) return;
+        _hwBusy = true;
         TxtAnalogFreq.Text = mhz.ToString("F2", CultureInfo.InvariantCulture);
         try
         {
@@ -304,6 +313,7 @@ public partial class MainWindow
         {
             MessageBox.Show(ex.Message, "WinDvb Analog TV", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+        finally { _hwBusy = false; }
     }
 
     private void OnAnalogStopClick(object sender, RoutedEventArgs e)

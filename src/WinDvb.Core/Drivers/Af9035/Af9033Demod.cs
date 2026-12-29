@@ -225,6 +225,7 @@ internal sealed class Af9033Demod
             int mod = _dev.ReadReg(0x80F903) & 3;
             t.Constellation = mod switch { 0 => "QPSK", 1 => "16QAM", 2 => "64QAM", _ => "—" };
             int[][] lut = mod switch { 0 => Af9033Data.qpsk_snr_lut, 1 => Af9033Data.qam16_snr_lut, _ => Af9033Data.qam64_snr_lut };
+            t.SnrDb = lut[^1][1];
             foreach (var row in lut)
             {
                 if (snrVal < row[0]) { t.SnrDb = row[1]; break; }

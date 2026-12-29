@@ -281,53 +281,81 @@ public sealed class WinUsbDevice : IDisposable
 
     public void ConfigureBulkPipe(byte pipeId, uint timeoutMs)
     {
-        if (_disposed || _winUsbHandle == IntPtr.Zero) return;
+        IntPtr h = _winUsbHandle;
+        if (_disposed || h == IntPtr.Zero) return;
         uint t = timeoutMs;
-        WinUsb_SetPipePolicy(_winUsbHandle, pipeId, PIPE_TRANSFER_TIMEOUT, 4, ref t);
-        WinUsb_ResetPipe(_winUsbHandle, pipeId);
-        WinUsb_FlushPipe(_winUsbHandle, pipeId);
+        WinUsb_SetPipePolicy(h, pipeId, PIPE_TRANSFER_TIMEOUT, 4, ref t);
+        WinUsb_ResetPipe(h, pipeId);
+        WinUsb_FlushPipe(h, pipeId);
     }
 
     public void ResetBulkPipe(byte pipeId)
     {
-        if (_disposed || _winUsbHandle == IntPtr.Zero) return;
-        WinUsb_ResetPipe(_winUsbHandle, pipeId);
-        WinUsb_FlushPipe(_winUsbHandle, pipeId);
+        IntPtr h = _winUsbHandle;
+        if (_disposed || h == IntPtr.Zero) return;
+        WinUsb_ResetPipe(h, pipeId);
+        WinUsb_FlushPipe(h, pipeId);
     }
 
     public void AbortPipe(byte pipeId)
     {
-        if (_disposed || _winUsbHandle == IntPtr.Zero) return;
-        WinUsb_AbortPipe(_winUsbHandle, pipeId);
+        IntPtr h = _winUsbHandle;
+        if (_disposed || h == IntPtr.Zero) return;
+        try { WinUsb_AbortPipe(h, pipeId); } catch { }
     }
+
+    private int _activePipeIo;
+    private byte _lastBulkInPipe = 0x81;
 
     public int ReadBulk(byte pipeId, byte[] buffer, int length, out int win32Error)
     {
-        if (_disposed || _winUsbHandle == IntPtr.Zero) { win32Error = 6; return -1; }
-        if (!WinUsb_ReadPipe(_winUsbHandle, pipeId, buffer, (uint)length, out uint xfer, IntPtr.Zero))
+        Interlocked.Increment(ref _activePipeIo);
+        try
         {
-            win32Error = Marshal.GetLastWin32Error();
-            return -1;
+            IntPtr h = _winUsbHandle;
+            if (_disposed || h == IntPtr.Zero) { win32Error = 6; return -1; }
+            _lastBulkInPipe = pipeId;
+            if (!WinUsb_ReadPipe(h, pipeId, buffer, (uint)length, out uint xfer, IntPtr.Zero))
+            {
+                win32Error = Marshal.GetLastWin32Error();
+                return -1;
+            }
+            win32Error = 0;
+            return (int)xfer;
         }
-        win32Error = 0;
-        return (int)xfer;
+        finally { Interlocked.Decrement(ref _activePipeIo); }
     }
 
     public int WriteBulk(byte pipeId, byte[] buffer, int length, out int win32Error)
     {
-        if (_disposed || _winUsbHandle == IntPtr.Zero) { win32Error = 6; return -1; }
-        if (!WinUsb_WritePipe(_winUsbHandle, pipeId, buffer, (uint)length, out uint xfer, IntPtr.Zero))
+        Interlocked.Increment(ref _activePipeIo);
+        try
         {
-            win32Error = Marshal.GetLastWin32Error();
-            return -1;
+            IntPtr h = _winUsbHandle;
+            if (_disposed || h == IntPtr.Zero) { win32Error = 6; return -1; }
+            if (!WinUsb_WritePipe(h, pipeId, buffer, (uint)length, out uint xfer, IntPtr.Zero))
+            {
+                win32Error = Marshal.GetLastWin32Error();
+                return -1;
+            }
+            win32Error = 0;
+            return (int)xfer;
         }
-        win32Error = 0;
-        return (int)xfer;
+        finally { Interlocked.Decrement(ref _activePipeIo); }
     }
 
     public void Dispose()
     {
         _disposed = true;
+        IntPtr hAbort = _winUsbHandle;
+        if (hAbort != IntPtr.Zero)
+        {
+            try { WinUsb_AbortPipe(hAbort, _lastBulkInPipe); } catch { }
+        }
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (Volatile.Read(ref _activePipeIo) > 0 && sw.ElapsedMilliseconds < 1200)
+            Thread.Sleep(5);
+
         lock (_ctrlLock)
         {
             if (_winUsbHandle != IntPtr.Zero)

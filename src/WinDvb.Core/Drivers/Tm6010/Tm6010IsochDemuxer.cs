@@ -34,25 +34,36 @@ public sealed class Tm6010IsochDemuxer
 
     public Tm6010IsochDemuxer(int width = 720, int height = 576) => Resize(width, height);
 
+    private readonly object _sync = new();
+
     public void Resize(int width, int height)
     {
-        _width = width;
-        _height = height;
-        _yuy2Frame = new byte[width * height * 2];
-        for (int i = 0; i < _yuy2Frame.Length; i += 2) { _yuy2Frame[i] = 0x10; _yuy2Frame[i + 1] = 0x80; }
-        _cmd = 0; _hdrTmpLen = 0; _hasOddAudioByte = false; _inSync = false;
-        _maxYRowF0 = 0; _maxYRowF1 = 0;
-        _stableActiveH = Math.Min(height, 500);
-        _growStreak = 0;
-        VideoPackets = AudioPackets = CompletedFrames = 0;
+        lock (_sync)
+        {
+            _width = width;
+            _height = height;
+            _yuy2Frame = new byte[width * height * 2];
+            for (int i = 0; i < _yuy2Frame.Length; i += 2) { _yuy2Frame[i] = 0x10; _yuy2Frame[i + 1] = 0x80; }
+            _cmd = 0; _hdrTmpLen = 0; _hasOddAudioByte = false; _inSync = false;
+            _maxYRowF0 = 0; _maxYRowF1 = 0;
+            _stableActiveH = Math.Min(height, 500);
+            _growStreak = 0;
+            VideoPackets = AudioPackets = CompletedFrames = 0;
+        }
     }
 
     public void ProcessPacket(byte[] data, int offset, int length)
     {
-        int ptr = offset;
-        int endp = offset + length;
-        int lineWidth = _width * 2;
-        int frameSize = _yuy2Frame.Length;
+        List<(byte[] pcm, int len)>? pendingAudio = null;
+        byte[]? pendingFrame = null;
+        int pfW = 0, pfH = 0;
+
+        lock (_sync)
+        {
+            int ptr = offset;
+            int endp = offset + length;
+            int lineWidth = _width * 2;
+            int frameSize = _yuy2Frame.Length;
 
         while (ptr < endp)
         {
@@ -155,13 +166,12 @@ public sealed class Tm6010IsochDemuxer
                             else _growStreak = 0;
                         }
                         int outH = Math.Max(Math.Min(_height, 480), Math.Min(_height, _stableActiveH));
-                        var cb = FrameReady;
-                        if (cb != null)
+                        if (FrameReady != null)
                         {
                             int outBytes = outH * lineWidth;
-                            byte[] copy = new byte[outBytes];
-                            Buffer.BlockCopy(_yuy2Frame, 0, copy, 0, outBytes);
-                            cb(copy, _width, outH);
+                            pendingFrame = new byte[outBytes];
+                            pfW = _width; pfH = outH;
+                            Buffer.BlockCopy(_yuy2Frame, 0, pendingFrame, 0, outBytes);
                         }
                         _maxYRowF0 = 0; _maxYRowF1 = 0;
                     }
@@ -221,7 +231,8 @@ public sealed class Tm6010IsochDemuxer
                             _oddAudioByte = data[srcIdx];
                             _hasOddAudioByte = true;
                         }
-                        AudioReady?.Invoke(pcm, pcm.Length);
+                        pendingAudio ??= new List<(byte[], int)>(2);
+                        pendingAudio.Add((pcm, pcm.Length));
                     }
                     else if (cpy == 1)
                     {
@@ -243,6 +254,16 @@ public sealed class Tm6010IsochDemuxer
                 ptr += _pktsize;
                 _cmd = 0;
             }
+        }
+        }
+
+        if (pendingFrame != null)
+            FrameReady?.Invoke(pendingFrame, pfW, pfH);
+        if (pendingAudio != null)
+        {
+            var acb = AudioReady;
+            if (acb != null)
+                foreach (var (pcm, len) in pendingAudio) acb(pcm, len);
         }
     }
 
@@ -320,6 +341,7 @@ public sealed class Tm6010IsochDemuxer
         bool yuy2Ok = bgra[0] is >= 126 and <= 134 && bgra[1] is >= 126 and <= 134 && bgra[2] is >= 126 and <= 134 && bgra[3] == 255;
 
         bool fwOk = EmbeddedFirmware.TryLoad("xc3028L-v36.fw") != null && EmbeddedFirmware.TryLoad("xc3028-v27.fw") != null;
-        return (audioOk && yuy2Ok && fwOk, $"AudioPkts={demux.AudioPackets}/2, BE2LE={lastAudio[0]:X2}{lastAudio[1]:X2}, BT601={bgra[2]},{bgra[1]},{bgra[0]}, FW={fwOk}");
+        string beStr = lastAudio.Length >= 2 ? $"{lastAudio[0]:X2}{lastAudio[1]:X2}" : "EMPTY";
+        return (audioOk && yuy2Ok && fwOk, $"AudioPkts={demux.AudioPackets}/2, BE2LE={beStr}, BT601={bgra[2]},{bgra[1]},{bgra[0]}, FW={fwOk}");
     }
 }

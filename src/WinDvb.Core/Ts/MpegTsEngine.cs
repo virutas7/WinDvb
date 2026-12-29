@@ -53,6 +53,8 @@ public sealed class MpegTsEngine
     private readonly ConcurrentDictionary<int, string> _nowPlaying = new();
     private readonly ConcurrentDictionary<int, long> _pidPacketCounts = new();
 
+    private readonly object _tsLock = new();
+    private bool _synced;
     private readonly byte[] _carry = new byte[188];
     private int _carryLen;
     private byte[] _workBuf = new byte[64 * 1024];
@@ -87,26 +89,51 @@ public sealed class MpegTsEngine
 
     public void Reset(long freqHz, int bwHz, string deliverySystem)
     {
-        _freqHz = freqHz;
-        _bwHz = bwHz;
-        _sys = deliverySystem;
-        _liveServices.Clear();
-        _sidToPmt.Clear();
-        _pmtToSid.Clear();
-        _programs.Clear();
-        _nowPlaying.Clear();
-        _pidPacketCounts.Clear();
-        _pmtAcc.Clear();
-        _carryLen = 0;
-        _patCollecting = false;
-        _sdtCollecting = false;
-        _eitCollecting = false;
-        Interlocked.Exchange(ref _totalPackets, 0);
-        Interlocked.Exchange(ref _syncErrors, 0);
+        lock (_tsLock)
+        {
+            _freqHz = freqHz;
+            _bwHz = bwHz;
+            _sys = deliverySystem;
+            _liveServices.Clear();
+            _sidToPmt.Clear();
+            _pmtToSid.Clear();
+            _programs.Clear();
+            _nowPlaying.Clear();
+            _pidPacketCounts.Clear();
+            _pmtAcc.Clear();
+            _carryLen = 0;
+            _synced = false;
+            _patCollecting = false;
+            _sdtCollecting = false;
+            _eitCollecting = false;
+            Interlocked.Exchange(ref _totalPackets, 0);
+            Interlocked.Exchange(ref _syncErrors, 0);
+        }
     }
 
-    public List<SavedChannel> GetLiveServices() =>
-        _liveServices.Values.OrderBy(s => s.ServiceId).ToList();
+    public List<SavedChannel> GetLiveServices()
+    {
+        var list = _liveServices.Values.ToDictionary(s => s.ServiceId);
+        // Fallback: if SDT Actual failed CRC under high BER while PAT/PMT succeeded, still expose playable services
+        foreach (var prog in _programs.Values)
+        {
+            if ((prog.HasVideo || prog.AudioPid > 0) && !list.ContainsKey(prog.ServiceId))
+            {
+                list[prog.ServiceId] = new SavedChannel
+                {
+                    ServiceId = prog.ServiceId,
+                    Name = $"Service {prog.ServiceId}",
+                    Provider = "",
+                    Scrambled = false,
+                    FrequencyHz = _freqHz,
+                    BandwidthHz = _bwHz,
+                    DeliverySystem = _sys,
+                    Group = prog.HasVideo ? "TV" : "Radio"
+                };
+            }
+        }
+        return list.Values.OrderBy(s => s.ServiceId).ToList();
+    }
 
     public ProgramInfo? GetProgram(int sid)
     {
@@ -182,59 +209,73 @@ public sealed class MpegTsEngine
     /// </summary>
     public int FeedAndAlign(byte[] input, int length, out byte[] alignedBuf)
     {
-        byte[] work;
-        int workLen;
-        if (_carryLen > 0)
+        lock (_tsLock)
         {
-            workLen = _carryLen + length;
-            if (_workBuf.Length < workLen)
-                _workBuf = new byte[Math.Max(workLen, _workBuf.Length * 2)];
-            Array.Copy(_carry, 0, _workBuf, 0, _carryLen);
-            Array.Copy(input, 0, _workBuf, _carryLen, length);
-            work = _workBuf;
-            _carryLen = 0;
-        }
-        else
-        {
-            work = input;
-            workLen = length;
-        }
-
-        int outPos = 0;
-        int pos = 0;
-        if (_alignedOut.Length < workLen)
-            _alignedOut = new byte[Math.Max(workLen, _alignedOut.Length * 2)];
-        while (pos + 188 <= workLen)
-        {
-            if (work[pos] != 0x47 || (pos + 376 <= workLen && work[pos + 188] != 0x47))
+            byte[] work;
+            int workLen;
+            if (_carryLen > 0)
             {
-                Interlocked.Increment(ref _syncErrors);
-                pos++;
-                continue;
+                workLen = _carryLen + length;
+                if (_workBuf.Length < workLen)
+                    _workBuf = new byte[Math.Max(workLen, _workBuf.Length * 2)];
+                Array.Copy(_carry, 0, _workBuf, 0, _carryLen);
+                Array.Copy(input, 0, _workBuf, _carryLen, length);
+                work = _workBuf;
+                _carryLen = 0;
             }
-            Array.Copy(work, pos, _alignedOut, outPos, 188);
-            outPos += 188;
-            ParsePacket(work, pos);
-            Interlocked.Increment(ref _totalPackets);
-            pos += 188;
-        }
+            else
+            {
+                work = input;
+                workLen = length;
+            }
 
-        int rem = workLen - pos;
-        if (rem > 0 && rem < 188)
-        {
-            Array.Copy(work, pos, _carry, 0, rem);
-            _carryLen = rem;
-        }
+            int outPos = 0;
+            int pos = 0;
+            if (_alignedOut.Length < workLen)
+                _alignedOut = new byte[Math.Max(workLen, _alignedOut.Length * 2)];
+            while (pos + 188 <= workLen)
+            {
+                bool badSync = work[pos] != 0x47 || (!_synced && pos + 376 <= workLen && work[pos + 188] != 0x47);
+                if (badSync)
+                {
+                    _synced = false;
+                    Interlocked.Increment(ref _syncErrors);
+                    pos++;
+                    continue;
+                }
+                _synced = true;
+                Array.Copy(work, pos, _alignedOut, outPos, 188);
+                outPos += 188;
+                ParsePacket(work, pos);
+                Interlocked.Increment(ref _totalPackets);
+                pos += 188;
+            }
 
-        alignedBuf = _alignedOut;
-        return outPos;
+            int rem = workLen - pos;
+            if (rem > 0 && rem < 188)
+            {
+                Array.Copy(work, pos, _carry, 0, rem);
+                _carryLen = rem;
+            }
+
+            alignedBuf = _alignedOut;
+            return outPos;
+        }
     }
 
     private void ParsePacket(byte[] pkt, int off)
     {
-        if ((pkt[off + 1] & 0x80) != 0) return;
-        bool pusi = (pkt[off + 1] & 0x40) != 0;
         int pid = ((pkt[off + 1] & 0x1F) << 8) | pkt[off + 2];
+        if ((pkt[off + 1] & 0x80) != 0)
+        {
+            // TEI=1: abort any in-progress PSI section collector for this PID so corrupt tail isn't concatenated
+            if (pid == 0x0000) _patCollecting = false;
+            else if (pid == 0x0011) _sdtCollecting = false;
+            else if (pid == 0x0012) _eitCollecting = false;
+            else if (_pmtAcc.TryGetValue(pid, out var cur)) { cur.On = false; _pmtAcc[pid] = cur; }
+            return;
+        }
+        bool pusi = (pkt[off + 1] & 0x40) != 0;
         _pidPacketCounts.AddOrUpdate(pid, 1, (_, c) => c + 1);
         int afc = (pkt[off + 3] >> 4) & 0x03;
 
@@ -255,29 +296,62 @@ public sealed class MpegTsEngine
 
     private void HandlePat(byte[] buf, int off, int len, bool pusi)
     {
+        int end = off + len;
         if (pusi)
         {
-            if (len < 4) return;
-            int s = off + 1 + buf[off];
-            int avail = (off + len) - s;
-            if (avail < 3 || buf[s] != 0x00) { _patCollecting = false; return; }
-            _patExpected = (((buf[s + 1] & 0x0F) << 8) | buf[s + 2]) + 3;
-            if (_patExpected > _patBuf.Length) { _patCollecting = false; return; }
-            int copy = Math.Min(avail, _patExpected);
-            Array.Copy(buf, s, _patBuf, 0, copy);
-            _patLen = copy;
-            _patCollecting = true;
+            if (len < 1) return;
+            int ptr = buf[off];
+            int s = off + 1 + ptr;
+            if (s > end) { _patCollecting = false; return; }
+
+            if (_patCollecting && ptr > 0)
+            {
+                int copy = Math.Min(ptr, Math.Min(len - 1, _patExpected - _patLen));
+                if (copy > 0) { Array.Copy(buf, off + 1, _patBuf, _patLen, copy); _patLen += copy; }
+                if (_patLen >= _patExpected)
+                {
+                    _patCollecting = false;
+                    ParsePatSection(_patBuf, _patExpected);
+                }
+            }
+            _patCollecting = false;
+
+            while (s + 3 <= end && buf[s] != 0xFF)
+            {
+                int secLen = (((buf[s + 1] & 0x0F) << 8) | buf[s + 2]) + 3;
+                if (secLen > _patBuf.Length || secLen < 12) break;
+                int avail = end - s;
+                if (buf[s] != 0x00)
+                {
+                    if (avail < secLen) break;
+                    s += secLen;
+                    continue;
+                }
+                int copy = Math.Min(avail, secLen);
+                Array.Copy(buf, s, _patBuf, 0, copy);
+                if (copy >= secLen)
+                {
+                    ParsePatSection(_patBuf, secLen);
+                    s += secLen;
+                }
+                else
+                {
+                    _patExpected = secLen;
+                    _patLen = copy;
+                    _patCollecting = true;
+                    break;
+                }
+            }
         }
         else if (_patCollecting)
         {
             int copy = Math.Min(len, _patExpected - _patLen);
             if (copy > 0) { Array.Copy(buf, off, _patBuf, _patLen, copy); _patLen += copy; }
-        }
-
-        if (_patCollecting && _patLen >= _patExpected)
-        {
-            _patCollecting = false;
-            ParsePatSection(_patBuf, _patExpected);
+            if (_patLen >= _patExpected)
+            {
+                _patCollecting = false;
+                ParsePatSection(_patBuf, _patExpected);
+            }
         }
     }
 
@@ -301,38 +375,73 @@ public sealed class MpegTsEngine
         if (!_pmtAcc.TryGetValue(pid, out var st))
             st = (new byte[2048], 0, 0, false);
 
+        int end = off + len;
         if (pusi)
         {
-            if (len < 4) return;
-            int s = off + 1 + pkt[off];
-            int avail = (off + len) - s;
-            if (avail < 3 || pkt[s] != 0x02) { st.On = false; _pmtAcc[pid] = st; return; }
-            st.Exp = (((pkt[s + 1] & 0x0F) << 8) | pkt[s + 2]) + 3;
-            if (st.Exp > st.Buf.Length) { st.On = false; _pmtAcc[pid] = st; return; }
-            int copy = Math.Min(avail, st.Exp);
-            Array.Copy(pkt, s, st.Buf, 0, copy);
-            st.Len = copy;
-            st.On = true;
+            if (len < 1) return;
+            int ptr = pkt[off];
+            int s = off + 1 + ptr;
+            if (s > end) { st.On = false; _pmtAcc[pid] = st; return; }
+
+            if (st.On && ptr > 0)
+            {
+                int copy = Math.Min(ptr, Math.Min(len - 1, st.Exp - st.Len));
+                if (copy > 0) { Array.Copy(pkt, off + 1, st.Buf, st.Len, copy); st.Len += copy; }
+                if (st.Len >= st.Exp)
+                {
+                    st.On = false;
+                    var info = ParsePmtSection(sid, pid, st.Buf, st.Exp);
+                    if (info != null) _programs[sid] = info;
+                }
+            }
+            st.On = false;
+
+            while (s + 3 <= end && pkt[s] != 0xFF)
+            {
+                int secLen = (((pkt[s + 1] & 0x0F) << 8) | pkt[s + 2]) + 3;
+                if (secLen > st.Buf.Length || secLen < 16) break;
+                int avail = end - s;
+                if (pkt[s] != 0x02)
+                {
+                    if (avail < secLen) break;
+                    s += secLen;
+                    continue;
+                }
+                int copy = Math.Min(avail, secLen);
+                Array.Copy(pkt, s, st.Buf, 0, copy);
+                if (copy >= secLen)
+                {
+                    var info = ParsePmtSection(sid, pid, st.Buf, secLen);
+                    if (info != null)
+                    {
+                        if (ptr == 0 && secLen <= 183)
+                        {
+                            var raw = new byte[188];
+                            Array.Copy(pkt, pktOff, raw, 0, 188);
+                            info.LastRawPmt = raw;
+                        }
+                        _programs[sid] = info;
+                    }
+                    s += secLen;
+                }
+                else
+                {
+                    st.Exp = secLen;
+                    st.Len = copy;
+                    st.On = true;
+                    break;
+                }
+            }
         }
         else if (st.On)
         {
             int copy = Math.Min(len, st.Exp - st.Len);
             if (copy > 0) { Array.Copy(pkt, off, st.Buf, st.Len, copy); st.Len += copy; }
-        }
-
-        if (st.On && st.Len >= st.Exp)
-        {
-            st.On = false;
-            var info = ParsePmtSection(sid, pid, st.Buf, st.Exp);
-            if (info != null)
+            if (st.Len >= st.Exp)
             {
-                if (pusi && st.Exp <= 183)
-                {
-                    var raw = new byte[188];
-                    Array.Copy(pkt, pktOff, raw, 0, 188);
-                    info.LastRawPmt = raw;
-                }
-                _programs[sid] = info;
+                st.On = false;
+                var info = ParsePmtSection(sid, pid, st.Buf, st.Exp);
+                if (info != null) _programs[sid] = info;
             }
         }
         _pmtAcc[pid] = st;
@@ -516,8 +625,47 @@ public sealed class MpegTsEngine
         int aligned = eng.FeedAndAlign(big, big.Length, out _);
         bool bigOk = aligned == big.Length;
 
-        bool passed = validCrc && rejectCorrupt && bigOk;
-        return (passed, $"CRC32={validCrc}/{rejectCorrupt}, Align75KB={aligned}/{big.Length}");
+        // Test PUSI=1 pointer_field > 0 tail completion on SDT Actual (0x42) followed by BAT (0x4A)
+        byte[] sdtSec = new byte[200];
+        sdtSec[0] = 0x42;
+        int secPayloadLen = 197; // total 200 bytes (header 3 + 193 + CRC 4)
+        sdtSec[1] = (byte)(0xB0 | ((secPayloadLen >> 8) & 0x0F));
+        sdtSec[2] = (byte)(secPayloadLen & 0xFF);
+        sdtSec[3] = 0x00; sdtSec[4] = 0x01; // TSID
+        sdtSec[5] = 0xC1; sdtSec[6] = 0x00; sdtSec[7] = 0x00;
+        sdtSec[8] = 0x00; sdtSec[9] = 0x01; sdtSec[10] = 0xFF;
+        // Service 1001 with name "RAI TEST" (padded with 0x00 descriptor filler up to byte 196)
+        sdtSec[11] = 0x03; sdtSec[12] = 0xE9; // SID 1001
+        sdtSec[13] = 0xFC;
+        byte[] nameBytes = Encoding.Latin1.GetBytes("RAI TEST");
+        int d48Len = 2 + 1 + nameBytes.Length; // svcType + provLen(0) + nameLen + name
+        int descLoopLen = 2 + d48Len;
+        sdtSec[14] = (byte)((descLoopLen >> 8) & 0x0F);
+        sdtSec[15] = (byte)(descLoopLen & 0xFF);
+        sdtSec[16] = 0x48; sdtSec[17] = (byte)d48Len;
+        sdtSec[18] = 0x01; sdtSec[19] = 0x00; sdtSec[20] = (byte)nameBytes.Length;
+        Array.Copy(nameBytes, 0, sdtSec, 21, nameBytes.Length);
+        uint sdtCrc = MpegCrc32(sdtSec, 0, 196);
+        sdtSec[196] = (byte)(sdtCrc >> 24); sdtSec[197] = (byte)(sdtCrc >> 16);
+        sdtSec[198] = (byte)(sdtCrc >> 8); sdtSec[199] = (byte)sdtCrc;
+
+        // Pack into 2 TS packets: pkt1 has 183 bytes of SDT; pkt2 has PUSI=1, pointer_field=17 (tail), then BAT (0x4A)
+        byte[] sdtStream = new byte[188 * 2];
+        sdtStream[0] = 0x47; sdtStream[1] = 0x40; sdtStream[2] = 0x11; sdtStream[3] = 0x10; sdtStream[4] = 0x00;
+        Array.Copy(sdtSec, 0, sdtStream, 5, 183);
+        sdtStream[188] = 0x47; sdtStream[189] = 0x40; sdtStream[190] = 0x11; sdtStream[191] = 0x11; sdtStream[192] = 17;
+        Array.Copy(sdtSec, 183, sdtStream, 193, 17);
+        sdtStream[210] = 0x4A; sdtStream[211] = 0xB0; sdtStream[212] = 0x04; // trailing BAT header
+        eng.FeedAndAlign(sdtStream, sdtStream.Length, out _);
+        bool sdtPtrOk = eng.GetLiveServices().Any(s => s.ServiceId == 1001 && s.Name == "RAI TEST");
+
+        // Test PAT/PMT fallback when SDT is absent
+        eng.Reset(514_000_000L, 8_000_000, "DVBT");
+        eng._programs[2002] = new ProgramInfo { ServiceId = 2002, PmtPid = 0x0200, VideoPid = 0x0201, VideoType = 0x1B };
+        bool fallbackOk = eng.GetLiveServices().Any(s => s.ServiceId == 2002 && s.Name == "Service 2002");
+
+        bool passed = validCrc && rejectCorrupt && bigOk && sdtPtrOk && fallbackOk;
+        return (passed, $"CRC32={validCrc}/{rejectCorrupt}, Align75KB={aligned}/{big.Length}, SdtPtrTail={sdtPtrOk}, PatPmtFallback={fallbackOk}");
     }
 
     private static uint MpegCrc32(byte[] data, int off, int len)
@@ -534,29 +682,62 @@ public sealed class MpegTsEngine
 
     private void HandleSdt(byte[] buf, int off, int len, bool pusi)
     {
+        int end = off + len;
         if (pusi)
         {
-            if (len < 4) return;
-            int s = off + 1 + buf[off];
-            int avail = (off + len) - s;
-            if (avail < 3 || buf[s] != 0x42) { _sdtCollecting = false; return; }
-            _sdtExpected = (((buf[s + 1] & 0x0F) << 8) | buf[s + 2]) + 3;
-            if (_sdtExpected > _sdtBuf.Length) { _sdtCollecting = false; return; }
-            int copy = Math.Min(avail, _sdtExpected);
-            Array.Copy(buf, s, _sdtBuf, 0, copy);
-            _sdtLen = copy;
-            _sdtCollecting = true;
+            if (len < 1) return;
+            int ptr = buf[off];
+            int s = off + 1 + ptr;
+            if (s > end) { _sdtCollecting = false; return; }
+
+            if (_sdtCollecting && ptr > 0)
+            {
+                int copy = Math.Min(ptr, Math.Min(len - 1, _sdtExpected - _sdtLen));
+                if (copy > 0) { Array.Copy(buf, off + 1, _sdtBuf, _sdtLen, copy); _sdtLen += copy; }
+                if (_sdtLen >= _sdtExpected)
+                {
+                    _sdtCollecting = false;
+                    ParseSdtSection(_sdtBuf, _sdtExpected);
+                }
+            }
+            _sdtCollecting = false;
+
+            while (s + 3 <= end && buf[s] != 0xFF)
+            {
+                int secLen = (((buf[s + 1] & 0x0F) << 8) | buf[s + 2]) + 3;
+                if (secLen > _sdtBuf.Length || secLen < 15) break;
+                int avail = end - s;
+                if (buf[s] != 0x42)
+                {
+                    if (avail < secLen) break;
+                    s += secLen;
+                    continue;
+                }
+                int copy = Math.Min(avail, secLen);
+                Array.Copy(buf, s, _sdtBuf, 0, copy);
+                if (copy >= secLen)
+                {
+                    ParseSdtSection(_sdtBuf, secLen);
+                    s += secLen;
+                }
+                else
+                {
+                    _sdtExpected = secLen;
+                    _sdtLen = copy;
+                    _sdtCollecting = true;
+                    break;
+                }
+            }
         }
         else if (_sdtCollecting)
         {
             int copy = Math.Min(len, _sdtExpected - _sdtLen);
             if (copy > 0) { Array.Copy(buf, off, _sdtBuf, _sdtLen, copy); _sdtLen += copy; }
-        }
-
-        if (_sdtCollecting && _sdtLen >= _sdtExpected)
-        {
-            _sdtCollecting = false;
-            ParseSdtSection(_sdtBuf, _sdtExpected);
+            if (_sdtLen >= _sdtExpected)
+            {
+                _sdtCollecting = false;
+                ParseSdtSection(_sdtBuf, _sdtExpected);
+            }
         }
     }
 
@@ -611,34 +792,68 @@ public sealed class MpegTsEngine
                 }
                 p += dLen;
             }
+            p = descEnd;
         }
     }
 
     private void HandleEit(byte[] buf, int off, int len, bool pusi)
     {
+        int end = off + len;
         if (pusi)
         {
-            if (len < 4) return;
-            int s = off + 1 + buf[off];
-            int avail = (off + len) - s;
-            if (avail < 3 || buf[s] != 0x4E) { _eitCollecting = false; return; }
-            _eitExpected = (((buf[s + 1] & 0x0F) << 8) | buf[s + 2]) + 3;
-            if (_eitExpected > _eitBuf.Length) { _eitCollecting = false; return; }
-            int copy = Math.Min(avail, _eitExpected);
-            Array.Copy(buf, s, _eitBuf, 0, copy);
-            _eitLen = copy;
-            _eitCollecting = true;
+            if (len < 1) return;
+            int ptr = buf[off];
+            int s = off + 1 + ptr;
+            if (s > end) { _eitCollecting = false; return; }
+
+            if (_eitCollecting && ptr > 0)
+            {
+                int copy = Math.Min(ptr, Math.Min(len - 1, _eitExpected - _eitLen));
+                if (copy > 0) { Array.Copy(buf, off + 1, _eitBuf, _eitLen, copy); _eitLen += copy; }
+                if (_eitLen >= _eitExpected)
+                {
+                    _eitCollecting = false;
+                    ParseEitSection(_eitBuf, _eitExpected);
+                }
+            }
+            _eitCollecting = false;
+
+            while (s + 3 <= end && buf[s] != 0xFF)
+            {
+                int secLen = (((buf[s + 1] & 0x0F) << 8) | buf[s + 2]) + 3;
+                if (secLen > _eitBuf.Length || secLen < 18) break;
+                int avail = end - s;
+                if (buf[s] != 0x4E)
+                {
+                    if (avail < secLen) break;
+                    s += secLen;
+                    continue;
+                }
+                int copy = Math.Min(avail, secLen);
+                Array.Copy(buf, s, _eitBuf, 0, copy);
+                if (copy >= secLen)
+                {
+                    ParseEitSection(_eitBuf, secLen);
+                    s += secLen;
+                }
+                else
+                {
+                    _eitExpected = secLen;
+                    _eitLen = copy;
+                    _eitCollecting = true;
+                    break;
+                }
+            }
         }
         else if (_eitCollecting)
         {
             int copy = Math.Min(len, _eitExpected - _eitLen);
             if (copy > 0) { Array.Copy(buf, off, _eitBuf, _eitLen, copy); _eitLen += copy; }
-        }
-
-        if (_eitCollecting && _eitLen >= _eitExpected)
-        {
-            _eitCollecting = false;
-            ParseEitSection(_eitBuf, _eitExpected);
+            if (_eitLen >= _eitExpected)
+            {
+                _eitCollecting = false;
+                ParseEitSection(_eitBuf, _eitExpected);
+            }
         }
     }
 
@@ -715,7 +930,9 @@ public static class ChannelStore
         {
             Directory.CreateDirectory(Path.GetDirectoryName(StorePath)!);
             string json = JsonSerializer.Serialize(channels, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(StorePath, json);
+            string tmp = StorePath + $".{Guid.NewGuid():N}.tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, StorePath, overwrite: true);
         }
         catch { }
     }

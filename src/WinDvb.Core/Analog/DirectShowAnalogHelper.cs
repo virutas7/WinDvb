@@ -78,6 +78,10 @@ public static class DirectShowAnalogHelper
                             Marshal.ReleaseComObject(bag);
                         }
                     }
+                    else if (bagObj != null && Marshal.IsComObject(bagObj))
+                    {
+                        Marshal.ReleaseComObject(bagObj);
+                    }
                 }
                 catch { }
                 finally

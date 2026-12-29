@@ -4,6 +4,32 @@ All notable changes to **WinDvb** are documented in this file.
 
 ---
 
+## [4.3.0] — 2026-12-29 — Deep Codebase Audit, ISDB-T & MPEG-TS Hardening, Zero-Deadlock Lifecycle & 100% 15-Language Parity
+
+### Thank You to the Community
+Thank you to everyone testing WinDvb across real USB TV tuners and SDR dongles worldwide. Your field diagnostics and feedback directly drove every single root-cause fix in this deep stability and DSP hardening release.
+
+### USB Transport, Native Drivers & Hardware Safety
+- **Eliminated Native UAF & Disconnect CPU Spin (`WinUsbDevice.cs`, `LibUsbKDevice.cs`):** Added interlocked active-I/O tracking (`_activePipeIo`), abort-before-wait teardown in `Dispose()`, local handle snapshotting before P/Invoke, `activePending == 0` loop termination, and bounds checking on control transfers and isochronous packet offsets.
+- **Hardened Built-in 1-Click Driver Installer (`UsbDriverInstaller.cs`):** Eliminated DLL load race conditions, matched post-install devices by `DeviceInstanceId`, drained `stderr` concurrently with timeout termination in `BuildCatalogFile` and `RunPnpUtilInstall`, and cleaned up ephemeral CNG keys in `SignCatalogFile`.
+- **Serialized Hardware I/O & Fixed Driver Edge Cases (`Rtl2832Device.cs`, `R82xxTuner.cs`, `Si2168Demod.cs`, `Si2157Tuner.cs`, `Af9033Demod.cs`, `It913xTuner.cs`, `Tm6010IsochDemuxer.cs`, `DvbDeviceRegistry.cs`):** Added `_ioLock` guards, safe `Open()` failure cleanup, corrected `Si2168` property `0x1008` bytes and 17-byte firmware record check, fixed `R82xxTuner.Init()` state resets and PLL `divNum` clamping, synchronized `Tm6010IsochDemuxer`, fixed `Af9033` SNR LUT fallback, and switched `libusbK` deduplication to device path.
+
+### DSP, Radio & ISDB-T 1-Seg
+- **Complete `IsdbtOfdmEngine.cs` Rewrite:** Fixed four core DSP defects that prevented TMCC lock even on strong OFDM signals — upgraded to a 131k zero-drop ring buffer, exact 1-symbol stride (`2048 + GI`) with 1-sample fine timing lock, continuous inter-symbol fractional CFO derotation, integer CFO bin-shift search (`[-16..+16]`), and soft-combined DBPSK TMCC decoding. Upgraded `RunSelfTest()` to run a full synthetic IQ → FFT → CFO (`+2300 Hz`) → DBPSK → TMCC pipeline end-to-end.
+- **DAB+, FM Stereo & RDS Hardening (`DabOfdmEngine.cs`, `FmDemodulator.cs`, `RdsDecoder.cs`, `WinMmAudioOut.cs`, `RadioEngine.cs`):** Added NULL→PRS rising edge refinement and continuous CFO phase tracking for DAB+, fixed the inverted 19 kHz stereo pilot PLL sign with a 2nd-order IIR bandpass filter (`Q=16`), required two consecutive 0-error blocks before RDS lock with atomic 4-segment PS staging, safely unprepared failed `waveOutWrite` headers, and prevented `StopScan()` self-deadlocks.
+
+### MPEG-TS, Engine, Analog & Background Services
+- **Fixed Missing Services on Locked Muxes (`MpegTsEngine.cs`, `LiveTsPipeStream.cs`):** Properly handled `pointer_field` continuation tail bytes and multi-section loops across PAT/PMT/SDT/EIT, fixed `ParseSdtSection` descriptor advancement, aborted partial collectors on `TEI=1`, added PAT/PMT fallback in `GetLiveServices()`, added atomic `ChannelStore.Save`, and guarded `LiveTsPipeStream` disposal.
+- **Fixed Pump Spin & Cancellation (`WinDvbEngine.cs`, `AnalogEngine.cs`, `DirectShowAnalogHelper.cs`):** Guarded pump read/align exceptions with disconnect backoff, fixed SPTS `PcrPid` checks, made scan lock PSI waits cancellation-aware, serialized `AnalogEngine.Stop()`, and released COM property bags properly.
+- **Hardened Self-Updater & Telemetry (`UpdateService.cs`, `TelemetryService.cs`, `AppSettings.cs`):** Wrote updater PowerShell scripts as **UTF-8 with BOM** (fixing non-ASCII Windows usernames), added **ZIP Slip** path-traversal validation, dropped permanent HTTP 4xx poison-pills in telemetry queue flushing with atomic rewrites and `%PROGRAMDATA%` install-meta fallback, and added locked atomic `AppSettings.Save()`.
+
+### WPF Lifecycle, Localization & Installer
+- **Eliminated LibVLC Close Deadlock & `0x0` Playback Proof (`MainWindow.xaml.cs`, `MainWindow.Radio.cs`, `MainWindow.Analog.cs`):** Stored and unsubscribed `MediaPlayer` delegates, detached `VideoView.MediaPlayer`, stopped/disposed LibVLC cleanly off the UI thread with bounded wait, added `media.Tracks` fallback for `playback_proof` resolution, scoped single-key Live TV hotkeys to the Live view, kept Analog volume/mute visible in DirectShow mode, added confirmation prompts before deleting recordings or clearing channels, and supported double-click replay.
+- **100% Translation Parity Across All 15 Languages (`Strings.cs`):** Filled all missing keys across `zh`, `hi`, `ar`, `pt`, `fr`, `de`, `ru`, `ja`, `ko`, `it`, `tr`, `pl`, and `nl` (all **161/161** keys per language), added automatic Arabic RTL `FlowDirection`, and upgraded `Strings.RunSelfTest()` to enforce full parity.
+- **Installer & Telemetry Worker Hardening (`WinDvb.Installer`, `worker.js`):** Added custom `InstallLocation` resolution and self-deleting uninstaller support, de-elevated post-install launch via `explorer.exe`, graceful close-before-kill with extract retries, `%PROGRAMDATA%` metadata fallback, path validation, `Close` guard while busy, dynamic sidebar version badge, and added the official GNU GPL-3.0 `LICENSE` file. Hardened `tools/telemetry-worker/worker.js` (64 KB UTF-8 byte check, modern base64 encoder, `crypto.randomUUID()`, env validation, array rejection).
+
+---
+
 ## [4.2.1] — 2026-12-28 — Smarter Regional Presets, Faster VHF/UHF Scanning & Telemetry Deduplication
 
 ### Thank You to the Community

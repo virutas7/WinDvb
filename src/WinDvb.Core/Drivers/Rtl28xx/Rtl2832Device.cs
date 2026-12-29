@@ -35,6 +35,7 @@ public sealed class Rtl2832Device : IDvbDevice
     private const long XTAL = 28_800_000L;
 
     private readonly WinUsbDeviceInfo _info;
+    private readonly object _ioLock = new();
     private WinUsbDevice? _usb;
     private R82xxTuner? _tuner;
     private string _tunerName = "Unknown";
@@ -127,51 +128,59 @@ public sealed class Rtl2832Device : IDvbDevice
         if (_opened) return;
         _usb = WinUsbDevice.TryOpen(_info.DevicePath)
             ?? throw new IOException($"Failed to open WinUSB device: {_info.DevicePath}");
-
-        PowerControl(true);
-        EnsureBiasTeeOff();
-
-        // Re-read 24C02 EEPROM AFTER powering up the chip so transient cold-boot EP0 glitches
-        // cannot misidentify an RTL-SDR Blog V4 (28.8 MHz) as a generic R828D (16 MHz).
-        if (_info.VendorId == 0x0BDA && _info.ProductId == 0x2838 && !_isBlogV4)
-        {
-            if (TryReadEepromStrings(_usb, out string eM, out string eP, out _))
-            {
-                if (eM == "RTLSDRBlog" && eP == "Blog V4")
-                    _isBlogV4 = true;
-            }
-        }
-
-        // Detect tuner over RTL2832 I2C gate
-        SetI2cGate(true);
         try
         {
-            if (ProbeI2cReg(0x1A, 0x00) == 0x69)
+            PowerControl(true);
+            EnsureBiasTeeOff();
+
+            // Re-read 24C02 EEPROM AFTER powering up the chip so transient cold-boot EP0 glitches
+            // cannot misidentify an RTL-SDR Blog V4 (28.8 MHz) as a generic R828D (16 MHz).
+            if (_info.VendorId == 0x0BDA && _info.ProductId == 0x2838 && !_isBlogV4)
             {
-                _tunerName = "R820T/R820T2";
-                _tuner = new R82xxTuner(this, 0x1A, false, 28_800_000L, false);
+                if (TryReadEepromStrings(_usb, out string eM, out string eP, out _))
+                {
+                    if (eM == "RTLSDRBlog" && eP == "Blog V4")
+                        _isBlogV4 = true;
+                }
             }
-            else if (ProbeI2cReg(0x3A, 0x00) == 0x69)
+
+            // Detect tuner over RTL2832 I2C gate
+            SetI2cGate(true);
+            try
             {
-                _tunerName = "R828D";
-                long xtal = _isBlogV4 ? 28_800_000L : 16_000_000L;
-                _tuner = new R82xxTuner(this, 0x3A, true, xtal, _isBlogV4);
+                if (ProbeI2cReg(0x1A, 0x00) == 0x69)
+                {
+                    _tunerName = "R820T/R820T2";
+                    _tuner = new R82xxTuner(this, 0x1A, false, 28_800_000L, false);
+                }
+                else if (ProbeI2cReg(0x3A, 0x00) == 0x69)
+                {
+                    _tunerName = "R828D";
+                    long xtal = _isBlogV4 ? 28_800_000L : 16_000_000L;
+                    _tuner = new R82xxTuner(this, 0x3A, true, xtal, _isBlogV4);
+                }
+                else
+                {
+                    throw new NotSupportedException("Unsupported or unresponsive tuner behind RTL2832U I2C gate.");
+                }
             }
-            else
-            {
-                throw new NotSupportedException("Unsupported or unresponsive tuner behind RTL2832U I2C gate.");
-            }
+            finally { SetI2cGate(false); }
+
+            if (_isBlogV4)
+                SetGpioOutputBit(5, true); // Disable HF upconverter switch for VHF/UHF
+
+            InitDvbtDemod();
+            _tuner.Init();
+            InitUsbStreaming();
+            _usb.ConfigureBulkPipe(0x81, 500);
+            _opened = true;
         }
-        finally { SetI2cGate(false); }
-
-        if (_isBlogV4)
-            SetGpioOutputBit(5, true); // Disable HF upconverter switch for VHF/UHF
-
-        InitDvbtDemod();
-        _tuner.Init();
-        InitUsbStreaming();
-        _usb.ConfigureBulkPipe(0x81, 500);
-        _opened = true;
+        catch
+        {
+            _usb.Dispose();
+            _usb = null;
+            throw;
+        }
     }
 
     private int ProbeI2cReg(int addr7, int reg)
@@ -187,38 +196,44 @@ public sealed class Rtl2832Device : IDvbDevice
 
     public void Tune(long frequencyHz, int bandwidthHz, DeliverySystem system)
     {
-        if (!_opened || _tuner == null || _usb == null) throw new InvalidOperationException("Device not opened.");
-        if (system != DeliverySystem.DVBT)
-            throw new NotSupportedException("RTL2832U native demodulator supports DVB-T only.");
-
-        if (_inSdrMode)
-            ExitSdrModeToDvbt();
-
-        int bwMhz = (int)((bandwidthHz + 500_000L) / 1_000_000L);
-        // R828D PLL lock is marginal when the VCO is cold/warm: re-init the tuner and retry before giving up
-        bool locked = false;
-        for (int attempt = 0; attempt < 3 && !locked; attempt++)
+        lock (_ioLock)
         {
-            if (attempt > 0)
-            {
-                Thread.Sleep(40);
-                try { _tuner.Init(); } catch { }
-            }
-            locked = _tuner.Tune(frequencyHz, bwMhz);
-        }
-        if (!locked)
-            throw new IOException($"Tuner PLL failed to lock at {frequencyHz / 1_000_000.0:F2} MHz.");
+            if (!_opened || _tuner == null || _usb == null) throw new InvalidOperationException("Device not opened.");
+            if (system != DeliverySystem.DVBT)
+                throw new NotSupportedException("RTL2832U native demodulator supports DVB-T only.");
 
-        SetDemodParams(_tuner.IfFrequencyHz, bandwidthHz);
-        _usb.ResetBulkPipe(0x81);
+            if (_inSdrMode)
+                ExitSdrModeToDvbtCore();
+
+            int bwMhz = (int)((bandwidthHz + 500_000L) / 1_000_000L);
+            // R828D PLL lock is marginal when the VCO is cold/warm: re-init the tuner and retry before giving up
+            bool locked = false;
+            for (int attempt = 0; attempt < 3 && !locked; attempt++)
+            {
+                if (attempt > 0)
+                {
+                    Thread.Sleep(40);
+                    try { _tuner.Init(); } catch { }
+                }
+                locked = _tuner.Tune(frequencyHz, bwMhz);
+            }
+            if (!locked)
+                throw new IOException($"Tuner PLL failed to lock at {frequencyHz / 1_000_000.0:F2} MHz.");
+
+            SetDemodParams(_tuner.IfFrequencyHz, bandwidthHz);
+            _usb.ResetBulkPipe(0x81);
+        }
     }
 
     public void SetBlogV4Options(int vgaCode, bool notchEnabled)
     {
-        if (_tuner == null) return;
-        _tuner.BlogV4VgaCode = vgaCode;
-        _tuner.BlogV4NotchEnabled = notchEnabled;
-        _tuner.ApplyBlogV4LiveOptions();
+        lock (_ioLock)
+        {
+            if (_tuner == null) return;
+            _tuner.BlogV4VgaCode = vgaCode;
+            _tuner.BlogV4NotchEnabled = notchEnabled;
+            _tuner.ApplyBlogV4LiveOptions();
+        }
     }
 
     public int ReadTsBulk(byte[] buffer, int length, out int win32Error)
@@ -241,6 +256,12 @@ public sealed class Rtl2832Device : IDvbDevice
     ];
 
     public void EnterSdrMode(int sampleRateHz)
+    {
+        lock (_ioLock)
+            EnterSdrModeCore(sampleRateHz);
+    }
+
+    private void EnterSdrModeCore(int sampleRateHz)
     {
         if (!_opened || _usb == null || _tuner == null)
             throw new InvalidOperationException("Device not opened.");
@@ -308,6 +329,12 @@ public sealed class Rtl2832Device : IDvbDevice
 
     public void ExitSdrModeToDvbt()
     {
+        lock (_ioLock)
+            ExitSdrModeToDvbtCore();
+    }
+
+    private void ExitSdrModeToDvbtCore()
+    {
         if (!_opened || _usb == null || _tuner == null) return;
         _tuner.ResetSdrState();
         if (_isBlogV4)
@@ -346,6 +373,8 @@ public sealed class Rtl2832Device : IDvbDevice
 
     public void SetSampleRateSdr(int sampleRateHz)
     {
+        if (sampleRateHz <= 0)
+            throw new ArgumentOutOfRangeException(nameof(sampleRateHz), "Sample rate must be positive.");
         ulong rsampRatio = ((ulong)XTAL * 0x400000UL) / (ulong)sampleRateHz;
         rsampRatio &= 0x0FFFFFFCUL;
         ushort hi = (ushort)(rsampRatio >> 16);
@@ -366,20 +395,26 @@ public sealed class Rtl2832Device : IDvbDevice
 
     public bool TuneSdr(long freqHz, int bwHz, bool manualGain, int gainTenthsDb)
     {
-        if (!_opened || _tuner == null || _usb == null)
-            throw new InvalidOperationException("Device not opened.");
-        if (!_inSdrMode)
-            EnterSdrMode(bwHz > 1_000_000 ? 2_048_000 : 1_024_000);
+        lock (_ioLock)
+        {
+            if (!_opened || _tuner == null || _usb == null)
+                throw new InvalidOperationException("Device not opened.");
+            if (!_inSdrMode)
+                EnterSdrModeCore(bwHz > 1_000_000 ? 2_048_000 : 1_024_000);
 
-        bool locked = _tuner.TuneSdr(freqHz, bwHz, manualGain, gainTenthsDb);
-        SetIfFreqSdr(_tuner.IfFrequencyHz);
-        return locked;
+            bool locked = _tuner.TuneSdr(freqHz, bwHz, manualGain, gainTenthsDb);
+            SetIfFreqSdr(_tuner.IfFrequencyHz);
+            return locked;
+        }
     }
 
     public void SetSdrGain(bool manualGain, int gainTenthsDb)
     {
-        if (!_opened || _tuner == null) return;
-        _tuner.SetGainSdr(manualGain, gainTenthsDb);
+        lock (_ioLock)
+        {
+            if (!_opened || _tuner == null) return;
+            _tuner.SetGainSdr(manualGain, gainTenthsDb);
+        }
     }
 
     public void FlushSdrBuffer()
@@ -657,40 +692,43 @@ public sealed class Rtl2832Device : IDvbDevice
 
     public DvbTelemetry ReadTelemetry()
     {
-        var t = new DvbTelemetry();
-        if (!_opened || _tuner == null) return t;
+        lock (_ioLock)
+        {
+            var t = new DvbTelemetry();
+            if (!_opened || _tuner == null) return t;
 
-        t.PllLocked = _tuner.ReadPllLockLive();
-        t.FsmStage = (int)RdBit(DVBT_FSM_STAGE);
-        t.HasSignal = t.FsmStage >= 10;
-        t.HasCarrier = t.FsmStage >= 10;
-        t.HasViterbi = t.FsmStage >= 10;
-        t.HasSync = t.FsmStage == 11;
-        t.HasLock = t.FsmStage == 11;
-        t.DagcVal = (int)RdBit(DVBT_DAGC_VAL);
-        t.IfAgcVal = (int)RdBit(DVBT_IF_AGC_VAL);
-        t.RfStrengthPct = t.FsmStage >= 10 ? (100 * ((~t.DagcVal) & 0xFF)) / 255 : 0;
+            t.PllLocked = _tuner.ReadPllLockLive();
+            t.FsmStage = (int)RdBit(DVBT_FSM_STAGE);
+            t.HasSignal = t.FsmStage >= 10;
+            t.HasCarrier = t.FsmStage >= 10;
+            t.HasViterbi = t.FsmStage >= 10;
+            t.HasSync = t.FsmStage == 11;
+            t.HasLock = t.FsmStage == 11;
+            t.DagcVal = (int)RdBit(DVBT_DAGC_VAL);
+            t.IfAgcVal = (int)RdBit(DVBT_IF_AGC_VAL);
+            t.RfStrengthPct = t.FsmStage >= 10 ? (100 * ((~t.DagcVal) & 0xFF)) / 255 : 0;
 
-        byte[] berBuf = new byte[2];
-        RdDemodRaw(0x4e, 3, berBuf);
-        t.Ber = (berBuf[0] << 8) | berBuf[1];
+            byte[] berBuf = new byte[2];
+            RdDemodRaw(0x4e, 3, berBuf);
+            t.Ber = (berBuf[0] << 8) | berBuf[1];
 
-        int cReg = RdDemodRaw(0x3c, 3);
-        int constel = (cReg >> 2) & 0x03;
-        int hier = (cReg >> 4) & 0x07;
-        t.Constellation = constel switch { 0 => "QPSK", 1 => "16QAM", 2 => "64QAM", _ => "—" };
-        t.FftMode = RdBit(DVBT_FFT_MODE_IDX) == 0 ? "2K" : "8K";
-        t.GuardInterval = RdBit(DVBT_GI_IDX) switch { 0 => "1/32", 1 => "1/16", 2 => "1/8", _ => "1/4" };
-        int hpCr = (RdDemodRaw(0x3d, 3) >> 3) & 0x07;
-        t.CodeRate = hpCr switch { 0 => "1/2", 1 => "2/3", 2 => "3/4", 3 => "5/6", 4 => "7/8", _ => "—" };
+            int cReg = RdDemodRaw(0x3c, 3);
+            int constel = (cReg >> 2) & 0x03;
+            int hier = (cReg >> 4) & 0x07;
+            t.Constellation = constel switch { 0 => "QPSK", 1 => "16QAM", 2 => "64QAM", _ => "—" };
+            t.FftMode = RdBit(DVBT_FFT_MODE_IDX) == 0 ? "2K" : "8K";
+            t.GuardInterval = RdBit(DVBT_GI_IDX) switch { 0 => "1/32", 1 => "1/16", 2 => "1/8", _ => "1/4" };
+            int hpCr = (RdDemodRaw(0x3d, 3) >> 3) & 0x07;
+            t.CodeRate = hpCr switch { 0 => "1/2", 1 => "2/3", 2 => "3/4", 3 => "5/6", 4 => "7/8", _ => "—" };
 
-        byte[] evmBuf = new byte[2];
-        RdDemodRaw(0x0c, 4, evmBuf);
-        int evm = (evmBuf[0] << 8) | evmBuf[1];
-        if (evm > 0 && constel < 3 && hier < 4)
-            t.SnrDb = Math.Max(0, SnrConstDb[constel][hier] - 10.0 * Math.Log10(evm));
+            byte[] evmBuf = new byte[2];
+            RdDemodRaw(0x0c, 4, evmBuf);
+            int evm = (evmBuf[0] << 8) | evmBuf[1];
+            if (evm > 0 && constel < 3 && hier < 4)
+                t.SnrDb = Math.Max(0, SnrConstDb[constel][hier] - 10.0 * Math.Log10(evm));
 
-        return t;
+            return t;
+        }
     }
 
     public void Dispose()

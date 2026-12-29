@@ -108,7 +108,8 @@ public partial class OnboardingWindow : Window
                     _ = Task.Run(() =>
                     {
                         try { proc.WaitForExit(); } catch { }
-                        Dispatcher.BeginInvoke(RunUsbCheck);
+                        if (!Dispatcher.HasShutdownStarted)
+                            Dispatcher.BeginInvoke(() => { if (IsLoaded) RunUsbCheck(); });
                     });
                 }
             }
@@ -123,32 +124,38 @@ public partial class OnboardingWindow : Window
 
     private async void RunUsbCheck()
     {
-        TunerLed.Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
-        TunerStatusTitle.Text = "Scanning USB...";
-        TunerStatusDetail.Text = "";
-
-        var physical = await Task.Run(() => DvbDeviceRegistry.DiscoverAllPhysicalTuners());
-        var ready = physical.Where(t => t.IsDriverReady).ToList();
-        var needInstall = physical.Where(t => !t.IsDirectShowAnalog && !t.IsDriverReady).ToList();
-
-        if (ready.Count > 0 && needInstall.Count == 0)
-        {
-            TunerLed.Fill = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
-            TunerStatusTitle.Text = $"{ready[0].CurrentDriverService} — {ready[0].Name}";
-            TunerStatusDetail.Text = $"{ready[0].VidPid} ({ready.Count} ready)";
-        }
-        else if (needInstall.Count > 0)
+        if (!IsLoaded) return;
+        try
         {
             TunerLed.Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
-            TunerStatusTitle.Text = $"{needInstall[0].Name} → {needInstall[0].RequiredDriver}";
-            TunerStatusDetail.Text = $"{needInstall[0].CurrentDriverService} ({needInstall[0].VidPid})";
-        }
-        else
-        {
-            TunerLed.Fill = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B));
-            TunerStatusTitle.Text = Strings.Instance.NoDevices;
+            TunerStatusTitle.Text = "Scanning USB...";
             TunerStatusDetail.Text = "";
+
+            var physical = await Task.Run(() => DvbDeviceRegistry.DiscoverAllPhysicalTuners());
+            if (!IsLoaded) return;
+            var ready = physical.Where(t => t.IsDriverReady).ToList();
+            var needInstall = physical.Where(t => !t.IsDirectShowAnalog && !t.IsDriverReady).ToList();
+
+            if (ready.Count > 0 && needInstall.Count == 0)
+            {
+                TunerLed.Fill = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
+                TunerStatusTitle.Text = $"{ready[0].CurrentDriverService} — {ready[0].Name}";
+                TunerStatusDetail.Text = $"{ready[0].VidPid} ({ready.Count} ready)";
+            }
+            else if (needInstall.Count > 0)
+            {
+                TunerLed.Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
+                TunerStatusTitle.Text = $"{needInstall[0].Name} → {needInstall[0].RequiredDriver}";
+                TunerStatusDetail.Text = $"{needInstall[0].CurrentDriverService} ({needInstall[0].VidPid})";
+            }
+            else
+            {
+                TunerLed.Fill = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B));
+                TunerStatusTitle.Text = Strings.Instance.NoDevices;
+                TunerStatusDetail.Text = "";
+            }
         }
+        catch { }
     }
 
     private void ShowStep(int target, bool animate = true)

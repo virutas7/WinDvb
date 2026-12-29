@@ -508,20 +508,24 @@ public sealed class AnalogEngine : IDisposable
 
     public void Stop()
     {
-        _scanCts?.Cancel();
-        _scanCts?.Dispose();
-        _scanCts = null;
-        _scanning = false;
-        _running = false;
-        if (_tmDev?.Usb?.IsocInEndpoint != null)
-            _tmDev.Usb.AbortPipe(_tmDev.Usb.IsocInEndpoint.PipeId);
-        _workerThread?.Join(900);
-        _workerThread = null;
-        _audio?.Reset();
-        _mode = AnalogCaptureMode.Off;
-        _tmDev = null;
-        _rtlDev = null;
-        _demux = null;
+        lock (_lock)
+        {
+            var cts = Interlocked.Exchange(ref _scanCts, null);
+            try { cts?.Cancel(); } catch { }
+            try { cts?.Dispose(); } catch { }
+            _scanning = false;
+            _running = false;
+            if (_tmDev?.Usb?.IsocInEndpoint != null)
+                try { _tmDev.Usb.AbortPipe(_tmDev.Usb.IsocInEndpoint.PipeId); } catch { }
+            try { _rtlDev?.AbortTsPipe(); } catch { }
+            _workerThread?.Join(1500);
+            _workerThread = null;
+            _audio?.Reset();
+            _mode = AnalogCaptureMode.Off;
+            _tmDev = null;
+            _rtlDev = null;
+            _demux = null;
+        }
     }
 
     private void UpdateFps()
@@ -580,7 +584,10 @@ public sealed class AnalogEngine : IDisposable
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(StorePath)!);
-            File.WriteAllText(StorePath, JsonSerializer.Serialize(_savedChannels, new JsonSerializerOptions { WriteIndented = true }));
+            string json = JsonSerializer.Serialize(_savedChannels, new JsonSerializerOptions { WriteIndented = true });
+            string tmp = StorePath + $".{Guid.NewGuid():N}.tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, StorePath, overwrite: true);
         }
         catch { }
     }

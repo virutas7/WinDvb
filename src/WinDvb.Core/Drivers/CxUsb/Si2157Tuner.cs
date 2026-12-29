@@ -124,7 +124,7 @@ public sealed class Si2157Tuner
         for (int off = 0; off < fw.Length; off += 17)
         {
             int len = fw[off];
-            if (len > ArgLen)
+            if (len > 16)
                 throw new InvalidDataException("Si2157 firmware chunk exceeds max length.");
             byte[] args = new byte[len];
             Array.Copy(fw, off + 1, args, 0, len);

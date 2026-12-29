@@ -210,6 +210,7 @@ public sealed class LibUsbKDevice : IDisposable
     private IntPtr _usbHandle = IntPtr.Zero;
     private volatile bool _disposed;
     private readonly object _ctrlLock = new();
+    private int _activePipeIo;
 
     public string DevicePath { get; private set; } = "";
     public ushort VendorId { get; private set; }
@@ -391,9 +392,13 @@ public sealed class LibUsbKDevice : IDisposable
 
     public int ControlTransfer(byte requestType, byte request, ushort value, ushort index, byte[]? buffer, int length)
     {
+        if (length > 0 && (buffer == null || buffer.Length < length))
+            throw new ArgumentException("ControlTransfer buffer is null or shorter than requested length.", nameof(buffer));
+
         lock (_ctrlLock)
         {
-            if (!IsOpen) return -1;
+            IntPtr h = _usbHandle;
+            if (_disposed || h == IntPtr.Zero) return -1;
             var pkt = new LibUsbKSetupPacket
             {
                 RequestType = requestType,
@@ -402,9 +407,12 @@ public sealed class LibUsbKDevice : IDisposable
                 Index = index,
                 Length = (ushort)length
             };
-            byte[] buf = (length > 0 && buffer != null) ? buffer : [];
-            if (!UsbK_ControlTransfer(_usbHandle, pkt, buf, (uint)length, out uint transferred, IntPtr.Zero))
-                return -Marshal.GetLastWin32Error();
+            byte[] buf = length > 0 ? buffer! : [];
+            if (!UsbK_ControlTransfer(h, pkt, buf, (uint)length, out uint transferred, IntPtr.Zero))
+            {
+                int err = Marshal.GetLastWin32Error();
+                return err > 0 ? -err : -1;
+            }
             return (int)transferred;
         }
     }
@@ -430,31 +438,47 @@ public sealed class LibUsbKDevice : IDisposable
 
     public int ReadBulk(byte pipeId, byte[] buffer, int length, out int win32Error)
     {
-        if (!IsOpen) { win32Error = 6; return -1; }
-        if (!UsbK_ReadPipe(_usbHandle, pipeId, buffer, (uint)length, out uint transferred, IntPtr.Zero))
+        Interlocked.Increment(ref _activePipeIo);
+        try
         {
-            win32Error = Marshal.GetLastWin32Error();
-            return win32Error == 121 ? 0 : -1;
+            IntPtr h = _usbHandle;
+            if (_disposed || h == IntPtr.Zero) { win32Error = 6; return -1; }
+            if (!UsbK_ReadPipe(h, pipeId, buffer, (uint)length, out uint transferred, IntPtr.Zero))
+            {
+                win32Error = Marshal.GetLastWin32Error();
+                return win32Error == 121 ? 0 : -1;
+            }
+            win32Error = 0;
+            return (int)transferred;
         }
-        win32Error = 0;
-        return (int)transferred;
+        finally { Interlocked.Decrement(ref _activePipeIo); }
     }
 
     public int WriteBulk(byte pipeId, byte[] buffer, int length, out int win32Error)
     {
-        if (!IsOpen) { win32Error = 6; return -1; }
-        if (!UsbK_WritePipe(_usbHandle, pipeId, buffer, (uint)length, out uint transferred, IntPtr.Zero))
+        Interlocked.Increment(ref _activePipeIo);
+        try
         {
-            win32Error = Marshal.GetLastWin32Error();
-            return -1;
+            IntPtr h = _usbHandle;
+            if (_disposed || h == IntPtr.Zero) { win32Error = 6; return -1; }
+            if (!UsbK_WritePipe(h, pipeId, buffer, (uint)length, out uint transferred, IntPtr.Zero))
+            {
+                win32Error = Marshal.GetLastWin32Error();
+                return -1;
+            }
+            win32Error = 0;
+            return (int)transferred;
         }
-        win32Error = 0;
-        return (int)transferred;
+        finally { Interlocked.Decrement(ref _activePipeIo); }
     }
 
     public void AbortPipe(byte pipeId)
     {
-        if (IsOpen) UsbK_AbortPipe(_usbHandle, pipeId);
+        IntPtr h = _usbHandle;
+        if (!_disposed && h != IntPtr.Zero)
+        {
+            try { UsbK_AbortPipe(h, pipeId); } catch { }
+        }
     }
 
     /// <summary>
@@ -462,16 +486,18 @@ public sealed class LibUsbKDevice : IDisposable
     /// </summary>
     public void RunBulkLoop(PipeEndpointInfo ep, Func<bool> shouldContinue, Action<byte[], int> onData, Action<string>? onError, uint bufSize = 512 * 64, int numTransfers = 16, bool useRawIo = true)
     {
-        if (!IsOpen || ep == null)
+        IntPtr hDev = _usbHandle;
+        if (_disposed || hDev == IntPtr.Zero || ep == null)
         {
             onError?.Invoke("No Bulk IN endpoint available.");
             return;
         }
+        Interlocked.Increment(ref _activePipeIo);
 
         SetAltSetting(ep.AltSetting);
         ConfigureBulkPipe(ep.PipeId, 1000);
         uint raw = useRawIo ? 1u : 0u;
-        UsbK_SetPipePolicy(_usbHandle, ep.PipeId, RAW_IO, 4, ref raw);
+        UsbK_SetPipePolicy(hDev, ep.PipeId, RAW_IO, 4, ref raw);
 
         IntPtr ovlPool = IntPtr.Zero;
         IntPtr[] rawBufs = new IntPtr[numTransfers];
@@ -480,7 +506,7 @@ public sealed class LibUsbKDevice : IDisposable
 
         try
         {
-            if (!OvlK_Init(out ovlPool, _usbHandle, numTransfers, 0))
+            if (!OvlK_Init(out ovlPool, hDev, numTransfers, 0))
             {
                 onError?.Invoke("OvlK_Init Bulk failed: " + Marshal.GetLastWin32Error());
                 return;
@@ -494,20 +520,30 @@ public sealed class LibUsbKDevice : IDisposable
                     return;
                 }
             }
+            int activePending = 0;
             for (int i = 0; i < numTransfers; i++)
             {
-                bool ok = UsbK_ReadPipe(_usbHandle, ep.PipeId, rawBufs[i], bufSize, IntPtr.Zero, ovls[i]);
+                bool ok = UsbK_ReadPipe(hDev, ep.PipeId, rawBufs[i], bufSize, IntPtr.Zero, ovls[i]);
                 if (ok || Marshal.GetLastWin32Error() == ERROR_IO_PENDING)
+                {
                     pending[i] = true;
+                    activePending++;
+                }
             }
 
             int cur = 0;
             while (shouldContinue() && IsOpen)
             {
+                if (activePending == 0)
+                {
+                    onError?.Invoke("All USB bulk transfers failed (device disconnected).");
+                    break;
+                }
                 if (!pending[cur]) { cur = (cur + 1) % numTransfers; continue; }
 
                 bool ok = OvlK_WaitOrCancel(ovls[cur], 300, out uint transferred);
                 pending[cur] = false;
+                activePending--;
 
                 if (ok && transferred > 0)
                 {
@@ -519,16 +555,19 @@ public sealed class LibUsbKDevice : IDisposable
                 if (shouldContinue() && IsOpen)
                 {
                     OvlK_ReUse(ovls[cur]);
-                    bool sub = UsbK_ReadPipe(_usbHandle, ep.PipeId, rawBufs[cur], bufSize, IntPtr.Zero, ovls[cur]);
+                    bool sub = UsbK_ReadPipe(hDev, ep.PipeId, rawBufs[cur], bufSize, IntPtr.Zero, ovls[cur]);
                     if (sub || Marshal.GetLastWin32Error() == ERROR_IO_PENDING)
+                    {
                         pending[cur] = true;
+                        activePending++;
+                    }
                 }
                 cur = (cur + 1) % numTransfers;
             }
         }
         finally
         {
-            try { if (IsOpen) UsbK_AbortPipe(_usbHandle, ep.PipeId); } catch { }
+            try { if (hDev != IntPtr.Zero && !_disposed) UsbK_AbortPipe(hDev, ep.PipeId); } catch { }
             for (int i = 0; i < numTransfers; i++)
             {
                 if (pending[i] && ovls[i] != IntPtr.Zero)
@@ -537,6 +576,7 @@ public sealed class LibUsbKDevice : IDisposable
                 if (rawBufs[i] != IntPtr.Zero) Marshal.FreeHGlobal(rawBufs[i]);
             }
             if (ovlPool != IntPtr.Zero) try { OvlK_Free(ovlPool); } catch { }
+            Interlocked.Decrement(ref _activePipeIo);
         }
     }
 
@@ -545,15 +585,17 @@ public sealed class LibUsbKDevice : IDisposable
     /// </summary>
     public void RunIsochLoop(PipeEndpointInfo ep, Func<bool> shouldContinue, Action<byte[], int, int> onPacket, Action<string>? onError)
     {
-        if (!IsOpen || ep == null)
+        IntPtr hDev = _usbHandle;
+        if (_disposed || hDev == IntPtr.Zero || ep == null)
         {
             onError?.Invoke("No Isochronous IN endpoint available.");
             return;
         }
+        Interlocked.Increment(ref _activePipeIo);
 
         SetAltSetting(ep.AltSetting);
-        UsbK_ResetPipe(_usbHandle, ep.PipeId);
-        UsbK_FlushPipe(_usbHandle, ep.PipeId);
+        UsbK_ResetPipe(hDev, ep.PipeId);
+        UsbK_FlushPipe(hDev, ep.PipeId);
 
         const int numPackets = 64;
         int pktSize = (int)ep.EffectivePacketSize;
@@ -570,7 +612,7 @@ public sealed class LibUsbKDevice : IDisposable
 
         try
         {
-            if (!OvlK_Init(out ovlPool, _usbHandle, numTransfers, 0))
+            if (!OvlK_Init(out ovlPool, hDev, numTransfers, 0))
             {
                 onError?.Invoke("OvlK_Init failed: " + Marshal.GetLastWin32Error());
                 return;
@@ -591,20 +633,27 @@ public sealed class LibUsbKDevice : IDisposable
                 }
             }
 
+            int activePending = 0;
             for (int i = 0; i < numTransfers; i++)
             {
-                bool ok = UsbK_IsoReadPipe(_usbHandle, ep.PipeId, rawBufs[i], bufSize, ovls[i], isoCtxs[i]);
+                bool ok = UsbK_IsoReadPipe(hDev, ep.PipeId, rawBufs[i], bufSize, ovls[i], isoCtxs[i]);
                 if (!ok && Marshal.GetLastWin32Error() != ERROR_IO_PENDING)
                 {
                     onError?.Invoke("UsbK_IsoReadPipe failed: " + Marshal.GetLastWin32Error());
                     return;
                 }
                 pending[i] = true;
+                activePending++;
             }
 
             int cur = 0;
             while (shouldContinue() && IsOpen)
             {
+                if (activePending == 0)
+                {
+                    onError?.Invoke("All USB isochronous transfers failed (device disconnected).");
+                    break;
+                }
                 if (!pending[cur])
                 {
                     cur = (cur + 1) % numTransfers;
@@ -613,6 +662,7 @@ public sealed class LibUsbKDevice : IDisposable
 
                 bool ok = OvlK_WaitOrCancel(ovls[cur], 250, out _);
                 pending[cur] = false;
+                activePending--;
 
                 if (ok)
                 {
@@ -621,6 +671,7 @@ public sealed class LibUsbKDevice : IDisposable
                         if (IsoK_GetPacket(isoCtxs[cur], p, out KIsoPacket kp) && kp.Status == 0 && kp.Length > 0)
                         {
                             int len = kp.Length;
+                            if (kp.Offset + (uint)len > bufSize) continue;
                             if (len > copyBuf.Length) copyBuf = new byte[len];
                             Marshal.Copy(IntPtr.Add(rawBufs[cur], (int)kp.Offset), copyBuf, 0, len);
                             onPacket(copyBuf, 0, len);
@@ -633,9 +684,12 @@ public sealed class LibUsbKDevice : IDisposable
                     OvlK_ReUse(ovls[cur]);
                     IsoK_ReUse(isoCtxs[cur]);
                     IsoK_SetPackets(isoCtxs[cur], pktSize);
-                    bool sub = UsbK_IsoReadPipe(_usbHandle, ep.PipeId, rawBufs[cur], bufSize, ovls[cur], isoCtxs[cur]);
+                    bool sub = UsbK_IsoReadPipe(hDev, ep.PipeId, rawBufs[cur], bufSize, ovls[cur], isoCtxs[cur]);
                     if (sub || Marshal.GetLastWin32Error() == ERROR_IO_PENDING)
+                    {
                         pending[cur] = true;
+                        activePending++;
+                    }
                 }
 
                 cur = (cur + 1) % numTransfers;
@@ -643,7 +697,7 @@ public sealed class LibUsbKDevice : IDisposable
         }
         finally
         {
-            try { if (IsOpen) UsbK_AbortPipe(_usbHandle, ep.PipeId); } catch { }
+            try { if (hDev != IntPtr.Zero && !_disposed) UsbK_AbortPipe(hDev, ep.PipeId); } catch { }
             for (int i = 0; i < numTransfers; i++)
             {
                 if (pending[i] && ovls[i] != IntPtr.Zero)
@@ -653,12 +707,23 @@ public sealed class LibUsbKDevice : IDisposable
                 if (rawBufs[i] != IntPtr.Zero) Marshal.FreeHGlobal(rawBufs[i]);
             }
             if (ovlPool != IntPtr.Zero) try { OvlK_Free(ovlPool); } catch { }
+            Interlocked.Decrement(ref _activePipeIo);
         }
     }
 
     public void Dispose()
     {
         _disposed = true;
+        IntPtr hAbort = _usbHandle;
+        if (hAbort != IntPtr.Zero)
+        {
+            try { if (IsocInEndpoint != null) UsbK_AbortPipe(hAbort, IsocInEndpoint.PipeId); } catch { }
+            try { if (BulkInEndpoint != null) UsbK_AbortPipe(hAbort, BulkInEndpoint.PipeId); } catch { }
+        }
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (Volatile.Read(ref _activePipeIo) > 0 && sw.ElapsedMilliseconds < 1500)
+            Thread.Sleep(5);
+
         lock (_ctrlLock)
         {
             if (_usbHandle != IntPtr.Zero)

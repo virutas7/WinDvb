@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
-using System.Net.Http;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -24,7 +23,7 @@ namespace WinDvb.Installer;
 public partial class SetupWindow : Window
 {
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
-    private const string SetupVersion = "4.2.1";
+    private const string SetupVersion = "4.3.0";
 
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -54,6 +53,7 @@ public partial class SetupWindow : Window
 
         if (_uninstallMode)
         {
+            _installDir = ResolveInstalledDir();
             SideSteps.Visibility = Visibility.Collapsed;
             ShowPage(4, animate: false);
         }
@@ -61,7 +61,24 @@ public partial class SetupWindow : Window
         {
             ShowPage(0, animate: false);
         }
+        Closing += (_, e) => { if (_busy) e.Cancel = true; };
         ApplyLocalization();
+    }
+
+    private static string ResolveInstalledDir()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\WinDvb");
+            string? regDir = key?.GetValue("InstallLocation") as string;
+            if (!string.IsNullOrWhiteSpace(regDir) && Directory.Exists(regDir))
+                return regDir;
+        }
+        catch { }
+        string? exeDir = Path.GetDirectoryName(Environment.ProcessPath);
+        if (!string.IsNullOrWhiteSpace(exeDir) && File.Exists(Path.Combine(exeDir, "WinDvb.exe")))
+            return exeDir;
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WinDvb");
     }
 
     private void OnSetEn(object sender, RoutedEventArgs e) { _es = false; ApplyLocalization(); }
@@ -69,6 +86,7 @@ public partial class SetupWindow : Window
 
     private void ApplyLocalization()
     {
+        SideVersionBadge.Text = $"v{SetupVersion} · RF Studio · x64";
         BtnLangEn.Foreground = new SolidColorBrush(_es ? Color.FromRgb(0x9B, 0xB8, 0xD4) : Color.FromRgb(0x7E, 0xE8, 0xFA));
         BtnLangEs.Foreground = new SolidColorBrush(_es ? Color.FromRgb(0x7E, 0xE8, 0xFA) : Color.FromRgb(0x9B, 0xB8, 0xD4));
 
@@ -263,6 +281,9 @@ public partial class SetupWindow : Window
 
         BtnAutoInstallDriver.IsEnabled = false;
         BtnAction.IsEnabled = false;
+        BtnBack.IsEnabled = false;
+        BtnCancel.IsEnabled = false;
+        _busy = true;
         DriverProgressBar.Visibility = Visibility.Visible;
         DriverProgressBar.Value = 5;
         _usbPollTimer.Stop();
@@ -284,7 +305,10 @@ public partial class SetupWindow : Window
         }
         finally
         {
+            _busy = false;
             BtnAction.IsEnabled = true;
+            BtnBack.IsEnabled = true;
+            BtnCancel.IsEnabled = true;
             PollUsbTuners();
             _usbPollTimer.Start();
         }
@@ -295,7 +319,10 @@ public partial class SetupWindow : Window
         var dlg = new OpenFolderDialog { InitialDirectory = Path.GetDirectoryName(_installDir) ?? "C:\\" };
         if (dlg.ShowDialog() == true)
         {
-            _installDir = Path.Combine(dlg.FolderName, "WinDvb");
+            string picked = dlg.FolderName.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            _installDir = string.Equals(Path.GetFileName(picked), "WinDvb", StringComparison.OrdinalIgnoreCase)
+                ? picked
+                : Path.Combine(picked, "WinDvb");
             TxtInstallDir.Text = _installDir;
         }
     }
@@ -327,7 +354,10 @@ public partial class SetupWindow : Window
             {
                 string exe = Path.Combine(_installDir, "WinDvb.exe");
                 if (File.Exists(exe))
-                    Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = _installDir, UseShellExecute = true });
+                {
+                    try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{exe}\"") { UseShellExecute = true }); }
+                    catch { try { Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = _installDir, UseShellExecute = true }); } catch { } }
+                }
             }
             Close();
             return;
@@ -338,12 +368,24 @@ public partial class SetupWindow : Window
             _busy = true;
             BtnAction.IsEnabled = false;
             BtnCancel.IsEnabled = false;
-            await RunUninstallAsync();
-            _busy = false;
-            _finished = true;
-            BtnAction.IsEnabled = true;
-            BtnCancel.Visibility = Visibility.Collapsed;
-            ApplyLocalization();
+            try
+            {
+                await RunUninstallAsync();
+                _finished = true;
+                BtnCancel.Visibility = Visibility.Collapsed;
+            }
+            catch (Exception ex)
+            {
+                StatusText.Text = "Error: " + ex.Message;
+                BtnCancel.IsEnabled = true;
+                MessageBox.Show(ex.Message, "WinDvb Uninstall", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                _busy = false;
+                BtnAction.IsEnabled = true;
+                ApplyLocalization();
+            }
             return;
         }
 
@@ -360,8 +402,20 @@ public partial class SetupWindow : Window
         }
         if (_page == 2)
         {
-            if (!string.IsNullOrWhiteSpace(TxtInstallDir.Text))
-                _installDir = TxtInstallDir.Text.Trim();
+            string raw = (TxtInstallDir.Text ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(raw) || !Path.IsPathFullyQualified(raw))
+            {
+                MessageBox.Show(_es ? "Introduce una ruta absoluta válida." : "Please enter a valid full install path.", "WinDvb Setup", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            string full = Path.GetFullPath(raw).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string? root = Path.GetPathRoot(full)?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
+            {
+                full = Path.Combine(full + Path.DirectorySeparatorChar, "WinDvb");
+            }
+            _installDir = full;
+            TxtInstallDir.Text = _installDir;
             ShowPage(3);
             return;
         }
@@ -384,6 +438,7 @@ public partial class SetupWindow : Window
             {
                 _busy = false;
                 StatusText.Text = "Error: " + ex.Message;
+                BtnBack.IsEnabled = true;
                 BtnCancel.IsEnabled = true;
                 MessageBox.Show(ex.Message, "WinDvb Setup", MessageBoxButton.OK, MessageBoxImage.Error);
             }
@@ -409,14 +464,27 @@ public partial class SetupWindow : Window
                 });
                 foreach (var p in Process.GetProcessesByName("WinDvb"))
                 {
-                    try { p.Kill(); p.WaitForExit(1500); } catch { }
+                    using (p)
+                    {
+                        try
+                        {
+                            if (p.CloseMainWindow())
+                                p.WaitForExit(2000);
+                            if (!p.HasExited)
+                            {
+                                p.Kill();
+                                p.WaitForExit(3000);
+                            }
+                        }
+                        catch { }
+                    }
                 }
 
                 try
                 {
                     var tuners = DvbDeviceRegistry.DiscoverAllPhysicalTuners();
                     tunersDetected = tuners.Count;
-                    winUsbReady = tuners.Any(t => t.IsWinUsbBound);
+                    winUsbReady = tuners.Any(t => t.IsDriverReady);
                 }
                 catch { }
 
@@ -430,7 +498,18 @@ public partial class SetupWindow : Window
                 using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("WinDvb.Installer.payload.zip")
                     ?? throw new InvalidOperationException("Embedded payload.zip not found.");
                 using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
-                zip.ExtractToDirectory(_installDir, overwriteFiles: true);
+                for (int attempt = 1; ; attempt++)
+                {
+                    try
+                    {
+                        zip.ExtractToDirectory(_installDir, overwriteFiles: true);
+                        break;
+                    }
+                    catch (IOException) when (attempt < 5)
+                    {
+                        Thread.Sleep(500);
+                    }
+                }
 
                 Dispatcher.Invoke(() =>
                 {
@@ -493,36 +572,60 @@ public partial class SetupWindow : Window
 
     private static void WriteInstallMeta(long durationMs, bool winUsbReady, int tunersDetected, bool success, string? error)
     {
+        var payload = new
+        {
+            installedAtUtc = DateTimeOffset.UtcNow.ToString("O"),
+            installerVersion = SetupVersion,
+            installDurationMs = durationMs,
+            winUsbReady,
+            tunersDetected,
+            success,
+            error
+        };
+        string json = JsonSerializer.Serialize(payload);
         try
         {
             string metaDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 "WinDvb");
             Directory.CreateDirectory(metaDir);
-            string metaPath = Path.Combine(metaDir, "install_meta.json");
-            var payload = new
-            {
-                installedAtUtc = DateTimeOffset.UtcNow.ToString("O"),
-                installerVersion = SetupVersion,
-                installDurationMs = durationMs,
-                winUsbReady,
-                tunersDetected,
-                success,
-                error
-            };
-            File.WriteAllText(metaPath, JsonSerializer.Serialize(payload));
+            File.WriteAllText(Path.Combine(metaDir, "install_meta.json"), json);
+        }
+        catch { }
+        try
+        {
+            string progDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "WinDvb");
+            Directory.CreateDirectory(progDir);
+            File.WriteAllText(Path.Combine(progDir, "install_meta.json"), json);
         }
         catch { }
     }
 
     private async Task RunUninstallAsync()
     {
+        string? selfPath = Environment.ProcessPath;
+        bool needSelfDelete = false;
         await Task.Run(() =>
         {
             Dispatcher.Invoke(() => { ProgressBar.Value = 35; StatusText.Text = _es ? "Eliminando accesos directos y registro..." : "Removing shortcuts and registry..."; });
             foreach (var p in Process.GetProcessesByName("WinDvb"))
             {
-                try { p.Kill(); p.WaitForExit(1500); } catch { }
+                using (p)
+                {
+                    try
+                    {
+                        if (p.CloseMainWindow())
+                            p.WaitForExit(2000);
+                        if (!p.HasExited)
+                        {
+                            p.Kill();
+                            p.WaitForExit(3000);
+                        }
+                    }
+                    catch { }
+                }
             }
 
             try { File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "WinDvb.lnk")); } catch { }
@@ -534,13 +637,36 @@ public partial class SetupWindow : Window
             {
                 foreach (var file in Directory.GetFiles(_installDir, "*", SearchOption.AllDirectories))
                 {
+                    if (!string.IsNullOrEmpty(selfPath) && file.Equals(selfPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        needSelfDelete = true;
+                        continue;
+                    }
                     try { File.Delete(file); } catch { }
                 }
                 foreach (var sub in Directory.GetDirectories(_installDir, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length))
                 {
                     try { Directory.Delete(sub, false); } catch { }
                 }
-                try { Directory.Delete(_installDir, false); } catch { }
+                if (!needSelfDelete)
+                {
+                    try { Directory.Delete(_installDir, false); } catch { }
+                }
+            }
+
+            if (needSelfDelete && !string.IsNullOrEmpty(selfPath))
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo("cmd.exe",
+                        $"/c ping -n 2 127.0.0.1 >nul & del /f /q \"{selfPath}\" & rmdir \"{_installDir}\"")
+                    {
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        WindowStyle = ProcessWindowStyle.Hidden
+                    });
+                }
+                catch { }
             }
 
             Dispatcher.Invoke(() => { ProgressBar.Value = 100; StatusText.Text = _es ? "WinDvb ha sido desinstalado." : "WinDvb has been uninstalled."; });
@@ -549,15 +675,28 @@ public partial class SetupWindow : Window
 
     private static void CreateShortcut(string shortcutPath, string targetPath, string workingDir, string description, string args = "")
     {
-        Type? shellType = Type.GetTypeFromProgID("WScript.Shell");
-        if (shellType == null) return;
-        dynamic? shell = Activator.CreateInstance(shellType);
-        if (shell == null) return;
-        dynamic lnk = shell.CreateShortcut(shortcutPath);
-        lnk.TargetPath = targetPath;
-        lnk.WorkingDirectory = workingDir;
-        lnk.Description = description;
-        if (!string.IsNullOrEmpty(args)) lnk.Arguments = args;
-        lnk.Save();
+        object? shellObj = null;
+        object? lnkObj = null;
+        try
+        {
+            Type? shellType = Type.GetTypeFromProgID("WScript.Shell");
+            if (shellType == null) return;
+            shellObj = Activator.CreateInstance(shellType);
+            if (shellObj == null) return;
+            dynamic shell = shellObj;
+            lnkObj = shell.CreateShortcut(shortcutPath);
+            dynamic lnk = lnkObj;
+            lnk.TargetPath = targetPath;
+            lnk.WorkingDirectory = workingDir;
+            lnk.Description = description;
+            if (!string.IsNullOrEmpty(args)) lnk.Arguments = args;
+            lnk.Save();
+        }
+        catch { }
+        finally
+        {
+            if (lnkObj != null && Marshal.IsComObject(lnkObj)) try { Marshal.FinalReleaseComObject(lnkObj); } catch { }
+            if (shellObj != null && Marshal.IsComObject(shellObj)) try { Marshal.FinalReleaseComObject(shellObj); } catch { }
+        }
     }
 }

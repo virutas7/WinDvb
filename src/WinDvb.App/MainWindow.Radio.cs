@@ -112,6 +112,8 @@ public partial class MainWindow
 
     private async void TuneFmFrequency(double mhz)
     {
+        if (_hwBusy) return;
+        _hwBusy = true;
         _fmSliderUpdating = true;
         SldFmFreq.Value = Math.Clamp(mhz, 87.5, 108.0);
         TxtFmFreq.Text = mhz.ToString("F1", CultureInfo.InvariantCulture);
@@ -130,6 +132,10 @@ public partial class MainWindow
         catch (Exception ex)
         {
             MessageBox.Show(ex.Message, "WinDvb Radio", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _hwBusy = false;
         }
     }
 
@@ -167,6 +173,8 @@ public partial class MainWindow
 
     private async void TuneDabChannel(string ch)
     {
+        if (_hwBusy) return;
+        _hwBusy = true;
         try
         {
             StopPlayer();
@@ -180,6 +188,10 @@ public partial class MainWindow
         catch (Exception ex)
         {
             MessageBox.Show(ex.Message, "WinDvb DAB+", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _hwBusy = false;
         }
     }
 
@@ -224,6 +236,8 @@ public partial class MainWindow
 
     private async void TuneIsdbtChannel(int ch)
     {
+        if (_hwBusy) return;
+        _hwBusy = true;
         try
         {
             StopPlayer();
@@ -237,6 +251,10 @@ public partial class MainWindow
         catch (Exception ex)
         {
             MessageBox.Show(ex.Message, "WinDvb ISDB-T 1-Seg", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _hwBusy = false;
         }
     }
 

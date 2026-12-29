@@ -94,7 +94,10 @@ public sealed class RdsDecoder
     private int _piVotes;
     private readonly char[] _psChars = new string(' ', 8).ToCharArray();
     private readonly char[] _psPending = new string(' ', 8).ToCharArray();
+    private int _psMask;
     private readonly int[] _psConfidence = new int[4];
+    private int _acqCandidateBlk = -1;
+    private int _acqBitsLeft;
     private readonly char[] _rtChars = new string(' ', 64).ToCharArray();
     private int _rtAbFlag = -1;
     private int _pty;
@@ -128,6 +131,8 @@ public sealed class RdsDecoder
         _bitsSinceSync = 0;
         _goodBlockStreak = 0;
         _badBlockStreak = 0;
+        _acqCandidateBlk = -1;
+        _acqBitsLeft = 0;
         Array.Clear(_groupBlockValid);
 
         lock (_stateLock)
@@ -136,6 +141,7 @@ public sealed class RdsDecoder
             _piVotes = 0;
             Array.Fill(_psChars, ' ');
             Array.Fill(_psPending, ' ');
+            _psMask = 0;
             Array.Clear(_psConfidence);
             Array.Fill(_rtChars, ' ');
             _rtAbFlag = -1;
@@ -261,6 +267,31 @@ public sealed class RdsDecoder
 
         if (!_synced)
         {
+            if (_acqCandidateBlk >= 0)
+            {
+                _acqBitsLeft--;
+                if (_acqBitsLeft > 0) return;
+
+                ushort syn2 = ComputeSyndrome(_shiftReg);
+                int expBlk = (_acqCandidateBlk + 1) & 3;
+                bool match2 = (expBlk == 2)
+                    ? (syn2 == OffsetSyndrome[2] || syn2 == OffsetSyndrome[4])
+                    : (syn2 == OffsetSyndrome[expBlk]);
+                if (match2)
+                {
+                    _synced = true;
+                    _expectedBlock = (expBlk + 1) & 3;
+                    _bitsSinceSync = 0;
+                    _goodBlockStreak = 2;
+                    _badBlockStreak = 0;
+                    _groupBlocks[expBlk] = (ushort)((_shiftReg >> 10) & 0xFFFF);
+                    _groupBlockValid[expBlk] = true;
+                    _acqCandidateBlk = -1;
+                    return;
+                }
+                _acqCandidateBlk = -1;
+            }
+
             ushort syn = ComputeSyndrome(_shiftReg);
             int matchedBlk = syn == OffsetSyndrome[0] ? 0
                            : syn == OffsetSyndrome[1] ? 1
@@ -268,11 +299,9 @@ public sealed class RdsDecoder
                            : syn == OffsetSyndrome[3] ? 3 : -1;
             if (matchedBlk >= 0)
             {
-                _synced = true;
-                _expectedBlock = (matchedBlk + 1) & 3;
-                _bitsSinceSync = 0;
-                _goodBlockStreak = 1;
-                _badBlockStreak = 0;
+                // Require 2 consecutive 0-error blocks at exact 26-bit spacing before locking
+                _acqCandidateBlk = matchedBlk;
+                _acqBitsLeft = 26;
                 Array.Clear(_groupBlockValid);
                 _groupBlocks[matchedBlk] = (ushort)((_shiftReg >> 10) & 0xFFFF);
                 _groupBlockValid[matchedBlk] = true;
@@ -387,21 +416,21 @@ public sealed class RdsDecoder
                     char c1 = SanitizeRdsChar((byte)(d >> 8));
                     char c2 = SanitizeRdsChar((byte)(d & 0xFF));
                     int idx = seg * 2;
-                    if (_psPending[idx] == c1 && _psPending[idx + 1] == c2)
+                    _psPending[idx] = c1;
+                    _psPending[idx + 1] = c2;
+                    _psMask |= (1 << seg);
+                    if (_psConfidence[seg] == 0)
                     {
                         _psChars[idx] = c1;
                         _psChars[idx + 1] = c2;
-                        _psConfidence[seg] = Math.Min(_psConfidence[seg] + 1, 5);
+                        _psConfidence[seg] = 1;
                     }
-                    else
+                    // Commit full 8-char PS atomically once all 4 segments arrive (clean Dynamic PS!)
+                    if (_psMask == 0x0F)
                     {
-                        _psPending[idx] = c1;
-                        _psPending[idx + 1] = c2;
-                        if (_psConfidence[seg] == 0)
-                        {
-                            _psChars[idx] = c1;
-                            _psChars[idx + 1] = c2;
-                        }
+                        Array.Copy(_psPending, _psChars, 8);
+                        _psMask = 0;
+                        for (int s = 0; s < 4; s++) _psConfidence[s] = 2;
                     }
                 }
             }
@@ -418,13 +447,25 @@ public sealed class RdsDecoder
                     int idx = seg * 4;
                     if (cOk && idx + 1 < 64)
                     {
-                        _rtChars[idx] = SanitizeRdsChar((byte)(c >> 8));
-                        _rtChars[idx + 1] = SanitizeRdsChar((byte)(c & 0xFF));
+                        byte b0 = (byte)(c >> 8), b1 = (byte)(c & 0xFF);
+                        _rtChars[idx] = SanitizeRdsChar(b0);
+                        if (b0 == 0x0D) Array.Fill(_rtChars, ' ', idx, 64 - idx);
+                        else
+                        {
+                            _rtChars[idx + 1] = SanitizeRdsChar(b1);
+                            if (b1 == 0x0D) Array.Fill(_rtChars, ' ', idx + 1, 64 - (idx + 1));
+                        }
                     }
                     if (dOk && idx + 3 < 64)
                     {
-                        _rtChars[idx + 2] = SanitizeRdsChar((byte)(d >> 8));
-                        _rtChars[idx + 3] = SanitizeRdsChar((byte)(d & 0xFF));
+                        byte b2 = (byte)(d >> 8), b3 = (byte)(d & 0xFF);
+                        _rtChars[idx + 2] = SanitizeRdsChar(b2);
+                        if (b2 == 0x0D) Array.Fill(_rtChars, ' ', idx + 2, 64 - (idx + 2));
+                        else
+                        {
+                            _rtChars[idx + 3] = SanitizeRdsChar(b3);
+                            if (b3 == 0x0D) Array.Fill(_rtChars, ' ', idx + 3, 64 - (idx + 3));
+                        }
                     }
                 }
                 else if (dOk)
@@ -432,8 +473,14 @@ public sealed class RdsDecoder
                     int idx = seg * 2;
                     if (idx + 1 < 32)
                     {
-                        _rtChars[idx] = SanitizeRdsChar((byte)(d >> 8));
-                        _rtChars[idx + 1] = SanitizeRdsChar((byte)(d & 0xFF));
+                        byte b0 = (byte)(d >> 8), b1 = (byte)(d & 0xFF);
+                        _rtChars[idx] = SanitizeRdsChar(b0);
+                        if (b0 == 0x0D) Array.Fill(_rtChars, ' ', idx, 64 - idx);
+                        else
+                        {
+                            _rtChars[idx + 1] = SanitizeRdsChar(b1);
+                            if (b1 == 0x0D) Array.Fill(_rtChars, ' ', idx + 1, 64 - (idx + 1));
+                        }
                     }
                 }
             }

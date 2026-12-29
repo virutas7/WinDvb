@@ -42,20 +42,29 @@ public sealed class HauppaugeTm6010Device : IDvbDevice
     {
         if (_opened) return;
         _usb = new LibUsbKDevice();
-        if (!_usb.OpenByVidPid(_info.VendorId, _info.ProductId, out string? err))
-            throw new IOException(err ?? $"Failed to open TM6010 device {_info.VendorId:X4}:{_info.ProductId:X4} via libusbK.");
+        try
+        {
+            if (!_usb.OpenByVidPid(_info.VendorId, _info.ProductId, out string? err))
+                throw new IOException(err ?? $"Failed to open TM6010 device {_info.VendorId:X4}:{_info.ProductId:X4} via libusbK.");
 
-        _tm = new Tm6010Controller(_usb);
-        if (!_tm.Initialize())
-            throw new IOException("Failed to initialize TM6010 bridge chip.");
+            _tm = new Tm6010Controller(_usb);
+            if (!_tm.Initialize())
+                throw new IOException("Failed to initialize TM6010 bridge chip.");
 
-        _tuner = new Xc3028Tuner(_tm);
-        if (!_tuner.LoadDefaultFirmware())
-            throw new FileNotFoundException("XC3028/XC3028L firmware not found in embedded resources or AppData\\WinDvb\\firmware.");
+            _tuner = new Xc3028Tuner(_tm);
+            if (!_tuner.LoadDefaultFirmware())
+                throw new FileNotFoundException("XC3028/XC3028L firmware not found in embedded resources or AppData\\WinDvb\\firmware.");
 
-        _demod = new Zl10353Demod(_tm, _tuner);
-        _demod.ProbeAndInit();
-        _opened = true;
+            _demod = new Zl10353Demod(_tm, _tuner);
+            _demod.ProbeAndInit();
+            _opened = true;
+        }
+        catch
+        {
+            _usb.Dispose();
+            _usb = null;
+            throw;
+        }
     }
 
     public void EnsureDigitalMode()

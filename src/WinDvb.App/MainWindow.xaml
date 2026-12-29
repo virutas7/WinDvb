@@ -3,14 +3,15 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
         xmlns:loc="clr-namespace:WinDvb.App.Localization"
-        Title="WinDvb 4.2.1"
+        Title="WinDvb 4.3.0"
         Icon="windvb.ico"
         Width="1400" Height="860"
         MinWidth="1080" MinHeight="700"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource AppBgBrush}"
         PreviewKeyDown="OnWindowPreviewKeyDown"
-        DataContext="{x:Static loc:Strings.Instance}">
+        DataContext="{x:Static loc:Strings.Instance}"
+        FlowDirection="{Binding FlowDirection}">
 
     <Grid x:Name="RootGrid">
         <Grid.RowDefinitions>
@@ -167,9 +168,6 @@
 
         <!-- MAIN VIEWS HOST -->
         <Grid x:Name="ViewsHost" Grid.Row="1" Grid.Column="1" ClipToBounds="True">
-            <Grid.RenderTransform>
-                <TranslateTransform x:Name="ViewSlide" Y="0"/>
-            </Grid.RenderTransform>
 
             <!-- ================= VIEW 1: LIVE TV ================= -->
             <Grid x:Name="ViewLive" Visibility="Visible">
@@ -328,7 +326,8 @@
                         <Grid>
                             <ListBox x:Name="LstChannels" Background="Transparent" BorderThickness="0"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                     SelectionChanged="OnChannelSelected">
+                                     SelectionChanged="OnChannelSelected"
+                                     MouseDoubleClick="OnChannelDoubleClick">
                                 <ListBox.ItemContainerStyle>
                                     <Style TargetType="ListBoxItem">
                                         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -546,8 +545,8 @@
                             </UniformGrid>
                             <TextBlock Text="{Binding Oscilloscope}" FontSize="11.5" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6"/>
                             <Border Background="#060B14" BorderBrush="#1E2D4A" BorderThickness="1" CornerRadius="9" Height="130" ClipToBounds="True">
-                                <Canvas x:Name="SnrScopeCanvas" Width="880" Height="130">
-                                    <Line X1="0" Y1="69" X2="880" Y2="69" Stroke="#5510B981" StrokeThickness="1" StrokeDashArray="4 4"/>
+                                <Canvas x:Name="SnrScopeCanvas" Height="130">
+                                    <Line X1="0" Y1="69" X2="2000" Y2="69" Stroke="#5510B981" StrokeThickness="1" StrokeDashArray="4 4"/>
                                     <Polyline x:Name="SnrLine" Stroke="#38BDF8" StrokeThickness="2.2" StrokeLineJoin="Round"/>
                                 </Canvas>
                             </Border>
@@ -765,7 +764,7 @@
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <Button Style="{StaticResource PrimaryButton}" Content="{Binding CheckNow}" Margin="0,0,10,0" Click="OnCheckUpdatesNow"/>
                                 <Button x:Name="BtnInstallUpdate" Style="{StaticResource DarkButton}" Content="{Binding InstallUpdate}" Visibility="Collapsed" Margin="0,0,12,0" Click="OnInstallUpdate"/>
-                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v4.2.1" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
+                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v4.3.0" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -818,7 +817,7 @@
                         <StackPanel>
                             <TextBlock Text="Open-Source Credits &amp; Attributions (GPL-3.0)" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
                             <TextBlock FontSize="12" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" LineHeight="19">
-                                WinDvb v4.2.1 — open-source desktop TV &amp; radio receiver (GPL-3.0). Built with contributions and reference drivers from:&#x0a;
+                                WinDvb v4.3.0 — open-source desktop TV &amp; radio receiver (GPL-3.0). Built with contributions and reference drivers from:&#x0a;
                                 • signalwareltd/AndroidDvbDriver (RTL2832U, CXUSB Si2168/Si2157, AF9035/IT9135)&#x0a;
                                 • osmocom/rtl-sdr &amp; rtlsdrblog/rtl-sdr-blog (Blog V4 28.8 MHz R828D tuning)&#x0a;
                                 • AlbrechtL/welle.io (DAB / DAB+ Mode I OFDM &amp; FIC architecture)&#x0a;
@@ -918,8 +917,8 @@
                                     <WrapPanel Grid.Row="2" Margin="0,6,0,0">
                                         <TextBox x:Name="TxtFmFreqInput" Width="86" Text="92.9" Margin="0,0,8,0" VerticalContentAlignment="Center"/>
                                         <Button Style="{StaticResource PrimaryButton}" Content="▶ Tune FM" Margin="0,0,8,0" Click="OnFmTuneClick"/>
-                                        <Button x:Name="BtnFmScan" Style="{StaticResource DarkButton}" Content="Auto-Scan FM (87.5–108)" Margin="0,0,8,0" Click="OnFmScanClick"/>
-                                        <Button Style="{StaticResource DarkButton}" Content="★ Save Station" Margin="0,0,8,0" Click="OnFmSaveCurrentClick"/>
+                                        <Button x:Name="BtnFmScan" Style="{StaticResource DarkButton}" Content="{Binding AutoScanFm}" Margin="0,0,8,0" Click="OnFmScanClick"/>
+                                        <Button Style="{StaticResource DarkButton}" Content="{Binding SaveStation}" Margin="0,0,8,0" Click="OnFmSaveCurrentClick"/>
                                         <TextBlock x:Name="TxtRdsAf" Text="" FontSize="11.5" Foreground="#67E8F9" VerticalAlignment="Center" Margin="6,0,0,0"/>
                                     </WrapPanel>
                                 </Grid>
@@ -938,7 +937,7 @@
                                     <StackPanel Grid.Column="0">
                                         <TextBlock Text="RF Gain &amp; Audio Controls" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
                                         <Grid Margin="0,0,0,8">
-                                            <CheckBox x:Name="ChkRadioAgc" Content="Auto RF Gain (Smart AGC)" IsChecked="True" Checked="OnRadioGainChanged" Unchecked="OnRadioGainChanged"/>
+                                            <CheckBox x:Name="ChkRadioAgc" Content="{Binding AutoGainLabel}" IsChecked="True" Checked="OnRadioGainChanged" Unchecked="OnRadioGainChanged"/>
                                             <TextBlock x:Name="TxtRadioGainDb" Text="29.7 dB" FontFamily="Consolas" FontSize="12" Foreground="#F59E0B" FontWeight="Bold" HorizontalAlignment="Right"/>
                                         </Grid>
                                         <Slider x:Name="SldRadioGain" Minimum="0" Maximum="49.6" Value="29.7" TickFrequency="1" IsEnabled="False" ValueChanged="OnRadioGainSliderChanged" Margin="0,0,0,10"/>
@@ -955,8 +954,8 @@
                                         </Grid>
 
                                         <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                            <CheckBox x:Name="ChkFmMono" Content="Force Mono" Margin="0,0,16,0" Checked="OnFmOptionChanged" Unchecked="OnFmOptionChanged"/>
-                                            <TextBlock Text="De-emphasis:" FontSize="12" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <CheckBox x:Name="ChkFmMono" Content="{Binding ForceMonoLabel}" Margin="0,0,16,0" Checked="OnFmOptionChanged" Unchecked="OnFmOptionChanged"/>
+                                            <TextBlock Text="{Binding DeEmphasisLabel}" FontSize="12" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                             <ComboBox x:Name="CmbDeEmp" Width="96" SelectionChanged="OnFmOptionChanged">
                                                 <ComboBoxItem Content="50 µs (EU)" Tag="50" IsSelected="True"/>
                                                 <ComboBoxItem Content="75 µs (US)" Tag="75"/>
@@ -1138,7 +1137,7 @@
                     <DockPanel>
                         <Grid DockPanel.Dock="Top" Margin="0,0,0,10">
                             <TextBlock x:Name="TxtRadioListHeader" Text="Saved FM Stations" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
-                            <Button Style="{StaticResource DarkButton}" Content="Clear" Padding="9,4" HorizontalAlignment="Right" Click="OnRadioClearListClick"/>
+                            <Button Style="{StaticResource DarkButton}" Content="{Binding ClearList}" Padding="9,4" HorizontalAlignment="Right" Click="OnRadioClearListClick"/>
                         </Grid>
 
                         <ListBox x:Name="LstFmStations" SelectionChanged="OnFmStationSelected">
@@ -1329,7 +1328,7 @@
                                         <ColumnDefinition Width="8"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <Button Grid.Column="0" Style="{StaticResource PrimaryButton}" Content="▶ Start Capture" Click="OnDshowStartClick"/>
+                                    <Button Grid.Column="0" Style="{StaticResource PrimaryButton}" Content="{Binding StartCapture}" Click="OnDshowStartClick"/>
                                     <Button Grid.Column="2" Style="{StaticResource DangerButton}" Content="■ Stop" Padding="14,6" Click="OnDshowStopClick"/>
                                 </Grid>
                                 <Button Style="{StaticResource DarkButton}" Content="📷 Local PNG Snapshot" Padding="10,6" Click="OnAnalogSnapshotClick" Margin="0,0,0,8"/>
@@ -1407,19 +1406,8 @@
                                 <Button Style="{StaticResource DarkButton}" Content="Force Color" Padding="9,3" Click="OnAnalogForceColorClick"/>
                             </StackPanel>
 
-                            <Grid Margin="0,0,0,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="38"/>
-                                </Grid.ColumnDefinitions>
-                                <Button x:Name="BtnAnalogMute" Grid.Column="0" Style="{StaticResource DarkButton}" Content="🔊" Padding="8,4" Click="OnAnalogMuteClick"/>
-                                <Slider x:Name="SldAnalogVol" Grid.Column="1" Minimum="0" Maximum="100" Value="85" VerticalAlignment="Center" Margin="8,0" ValueChanged="OnAnalogVolChanged"/>
-                                <TextBlock x:Name="TxtAnalogVol" Grid.Column="2" Text="85%" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Right"/>
-                            </Grid>
-
                             <DockPanel Margin="0,0,0,6">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource DarkButton}" Content="Clear" Padding="8,2" FontSize="10.5" Click="OnAnalogClearListClick"/>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource DarkButton}" Content="{Binding ClearList}" Padding="8,2" FontSize="10.5" Click="OnAnalogClearListClick"/>
                                 <TextBlock Text="Detected Carriers" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
                             </DockPanel>
                             <ListBox x:Name="LstAnalogChannels" Height="130" Background="#0A101D" BorderBrush="#233454" SelectionChanged="OnAnalogChannelSelected">
@@ -1433,6 +1421,18 @@
                                 </ListBox.ItemTemplate>
                             </ListBox>
                             </StackPanel>
+
+                            <!-- Shared Audio Volume/Mute (visible in both RF Tuner and DirectShow modes) -->
+                            <Grid Margin="0,12,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="38"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="BtnAnalogMute" Grid.Column="0" Style="{StaticResource DarkButton}" Content="🔊" Padding="8,4" Click="OnAnalogMuteClick"/>
+                                <Slider x:Name="SldAnalogVol" Grid.Column="1" Minimum="0" Maximum="100" Value="85" VerticalAlignment="Center" Margin="8,0" ValueChanged="OnAnalogVolChanged"/>
+                                <TextBlock x:Name="TxtAnalogVol" Grid.Column="2" Text="85%" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                            </Grid>
                         </StackPanel>
                     </ScrollViewer>
                 </Border>

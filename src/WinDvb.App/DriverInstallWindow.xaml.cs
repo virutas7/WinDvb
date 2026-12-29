@@ -60,6 +60,7 @@ public partial class DriverInstallWindow : Window
 
         InitializeComponent();
         SourceInitialized += (_, _) => EnableDarkTitleBar();
+        Closing += (_, e) => { if (_busy) e.Cancel = true; };
         Loaded += OnLoaded;
     }
 
@@ -81,13 +82,13 @@ public partial class DriverInstallWindow : Window
             ? "🛡️ Running elevated (Administrator) — ready to install directly"
             : "🔒 One Windows UAC prompt will appear when installing";
 
-        RefreshDevicesAsync();
+        await RefreshDevicesAsync();
 
         if (_autoStartOnLoad && elev && LstTuners.SelectedItem is TunerInstallRowVm row && !row.Tuner.IsDirectShowAnalog)
             await RunInstallElevatedAsync(row.Tuner);
     }
 
-    private async void RefreshDevicesAsync()
+    private async Task RefreshDevicesAsync()
     {
         var raw = await Task.Run(() => DvbDeviceRegistry.DiscoverAllPhysicalTuners());
         var tuners = raw.Select(t => new TunerInstallRowVm { Tuner = t }).ToList();
@@ -106,7 +107,7 @@ public partial class DriverInstallWindow : Window
         UpdateInstallButtonState();
     }
 
-    private void RefreshDevices() => RefreshDevicesAsync();
+    private void RefreshDevices() => _ = RefreshDevicesAsync();
 
     private void UpdateInstallButtonState()
     {
