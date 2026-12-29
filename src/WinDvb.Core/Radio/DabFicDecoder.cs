@@ -385,15 +385,38 @@ public sealed class DabFicDecoder
         }
     }
 
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    public static string DecodeDabLabel(ReadOnlySpan<byte> raw, int charset)
+    {
+        if (charset == 0x0F)
+            return Encoding.UTF8.GetString(raw).Trim();
+        if (charset == 0x06)
+            return Encoding.BigEndianUnicode.GetString(raw).Trim();
+
+        bool hasUtf8Lead = false;
+        for (int i = 0; i < raw.Length; i++)
+        {
+            if (raw[i] >= 0xC2) { hasUtf8Lead = true; break; }
+        }
+        if (hasUtf8Lead)
+        {
+            try { return StrictUtf8.GetString(raw).Trim(); }
+            catch (DecoderFallbackException) { }
+        }
+        return Encoding.Latin1.GetString(raw).Trim();
+    }
+
     private void ParseFig1(ReadOnlySpan<byte> body)
     {
         if (body.Length < 19) return;
+        int charset = (body[0] >> 4) & 0x0F;
         int ext = body[0] & 0x07;
         // FIG 1/0: Ensemble label (2-byte EId + 16-byte label + 2-byte char flag)
         if (ext == 0 && body.Length >= 19)
         {
             int eid = (body[1] << 8) | body[2];
-            string label = Encoding.Latin1.GetString(body.Slice(3, 16)).Trim();
+            string label = DecodeDabLabel(body.Slice(3, 16), charset);
             lock (_lock)
             {
                 _ensembleId = eid;
@@ -404,7 +427,7 @@ public sealed class DabFicDecoder
         else if (ext == 1 && body.Length >= 19)
         {
             uint sid = (uint)((body[1] << 8) | body[2]);
-            string label = Encoding.Latin1.GetString(body.Slice(3, 16)).Trim();
+            string label = DecodeDabLabel(body.Slice(3, 16), charset);
             lock (_lock)
             {
                 if (!_services.TryGetValue(sid, out var svc))
@@ -524,13 +547,18 @@ public sealed class DabFicDecoder
         dec.ProcessFicBlock(punct);
         var svcs = dec.GetServicesSnapshot();
 
+        byte[] utf8Sample = Encoding.UTF8.GetBytes("#RTL102.5 napulè");
+        bool utf8Ok = DecodeDabLabel(utf8Sample, 0x0F) == "#RTL102.5 napulè"
+                   && DecodeDabLabel(utf8Sample, 0x00) == "#RTL102.5 napulè";
+
         bool ok = dec.CrcPassCount == 3 && dec.CrcFailCount == 0
                && dec.EnsembleLabel == "SPAIN DAB+ TEST"
                && svcs.Count == 1
                && svcs[0].ServiceLabel == "RNE RADIO 3"
                && svcs[0].BitrateKbps == 96
-               && svcs[0].IsDabPlus;
+               && svcs[0].IsDabPlus
+               && utf8Ok;
 
-        return (ok, $"CRC={dec.CrcPassCount}/3 Ensemble='{dec.EnsembleLabel}' Service='{(svcs.Count > 0 ? svcs[0].ServiceLabel : "none")}' {(svcs.Count > 0 ? $"{svcs[0].BitrateKbps}kbps {svcs[0].ModeBadge} {svcs[0].ProtectionLabel}" : "")}");
+        return (ok, $"CRC={dec.CrcPassCount}/3 Ensemble='{dec.EnsembleLabel}' Service='{(svcs.Count > 0 ? svcs[0].ServiceLabel : "none")}' {(svcs.Count > 0 ? $"{svcs[0].BitrateKbps}kbps {svcs[0].ModeBadge} {svcs[0].ProtectionLabel}" : "")} UTF8={utf8Ok}");
     }
 }

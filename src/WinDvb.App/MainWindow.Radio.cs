@@ -310,14 +310,16 @@ public partial class MainWindow
         if (!IsLoaded) return;
         bool agc = ChkRadioAgc.IsChecked == true;
         SldRadioGain.IsEnabled = !agc;
-        _engine.Radio.SetGain(agc, SldRadioGain.Value);
+        try { _engine.Radio.SetGain(agc, SldRadioGain.Value); }
+        catch (Exception ex) { TxtRadioScanStatus.Text = ex.Message; }
     }
 
     private void OnRadioGainSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (!IsLoaded || ChkRadioAgc.IsChecked == true) return;
         TxtRadioGainDb.Text = $"{SldRadioGain.Value:F1} dB";
-        _engine.Radio.SetGain(false, SldRadioGain.Value);
+        try { _engine.Radio.SetGain(false, SldRadioGain.Value); }
+        catch (Exception ex) { TxtRadioScanStatus.Text = ex.Message; }
     }
 
     private void OnRadioVolChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -344,7 +346,8 @@ public partial class MainWindow
     private void ApplyCurrentRadioAudioAndGain()
     {
         _engine.Radio.SetAudioVolume((float)(SldRadioVol.Value / 100.0), _radioMuted);
-        _engine.Radio.SetGain(ChkRadioAgc.IsChecked == true, SldRadioGain.Value);
+        try { _engine.Radio.SetGain(ChkRadioAgc.IsChecked == true, SldRadioGain.Value); }
+        catch (Exception ex) { TxtRadioScanStatus.Text = ex.Message; }
         int deEmp = (CmbDeEmp.SelectedItem as ComboBoxItem)?.Tag?.ToString() == "75" ? 75 : 50;
         _engine.Radio.SetFmOptions(ChkFmMono.IsChecked == true, deEmp);
     }

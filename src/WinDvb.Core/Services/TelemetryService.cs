@@ -32,7 +32,7 @@ public sealed partial class TelemetryService : IDisposable
     [GeneratedRegex(@"[A-Za-z]:\\Users\\[^\\/\r\n""]+", RegexOptions.IgnoreCase)]
     private static partial Regex WinUserPathRegex();
 
-    public TelemetryService(AppSettings settings, string appVersion = "4.3.3")
+    public TelemetryService(AppSettings settings, string appVersion = "4.3.4")
     {
         _settings = settings;
         _appVersion = appVersion;

@@ -411,7 +411,7 @@ public static class UsbDriverInstaller
             ClassGUID   = {88BAE032-5A81-49f0-BC3D-A4FF138216D6}
             Provider    = "WinDvb"
             CatalogFile = windvb_driver.cat
-            DriverVer   = {{DateTime.UtcNow:MM/dd/yyyy}}, 4.3.3.0
+            DriverVer   = {{DateTime.UtcNow:MM/dd/yyyy}}, 4.3.4.0
 
             [Manufacturer]
             %VendorName% = WinDvb_WinUsb,NTamd64

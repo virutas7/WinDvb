@@ -96,7 +96,7 @@ public sealed class WinDvbStatusSnapshot
 /// </summary>
 public sealed class WinDvbEngine : IDisposable
 {
-    public const string CurrentVersion = "4.3.3";
+    public const string CurrentVersion = "4.3.4";
 
     public RadioEngine Radio { get; } = new();
     public AnalogEngine Analog { get; } = new();

@@ -112,7 +112,7 @@ public sealed class R82xxTuner
             Write(REG_SHADOW_START, InitRegs);
             _initDone = true;
         }
-        finally { _rtl.SetI2cGate(false); }
+        finally { try { _rtl.SetI2cGate(false); } catch { } }
     }
 
     private void SetMux(long freqHz)
@@ -307,14 +307,14 @@ public sealed class R82xxTuner
             if (locked) SysFreqSel(freqHz);
             return locked;
         }
-        finally { _rtl.SetI2cGate(false); }
+        finally { try { _rtl.SetI2cGate(false); } catch { } }
     }
 
     public bool ReadPllLockLive()
     {
         _rtl.SetI2cGate(true);
         try { return (ReadRegs(0x00, 3)[2] & 0x40) != 0; }
-        finally { _rtl.SetI2cGate(false); }
+        finally { try { _rtl.SetI2cGate(false); } catch { } }
     }
 
     public void ApplyBlogV4LiveOptions()
@@ -328,7 +328,7 @@ public sealed class R82xxTuner
             int openD = (BlogV4NotchEnabled && !inNotchBand) ? 0x08 : 0x00;
             WriteRegMask(0x17, openD, 0x08);
         }
-        finally { _rtl.SetI2cGate(false); }
+        finally { try { _rtl.SetI2cGate(false); } catch { } }
     }
 
     private static readonly int[] LnaGainSteps = [0, 9, 13, 40, 38, 13, 31, 22, 26, 31, 26, 14, 19, 5, 35, 13];
@@ -413,7 +413,7 @@ public sealed class R82xxTuner
     {
         _rtl.SetI2cGate(true);
         try { SetGainSdrCore(manual, gainTenthsDb); }
-        finally { _rtl.SetI2cGate(false); }
+        finally { try { _rtl.SetI2cGate(false); } catch { } }
     }
 
     private void SetGainSdrCore(bool manual, int gainTenthsDb)
@@ -498,7 +498,7 @@ public sealed class R82xxTuner
             SetGainSdrCore(manualGain, gainTenthsDb);
             return locked;
         }
-        finally { _rtl.SetI2cGate(false); }
+        finally { try { _rtl.SetI2cGate(false); } catch { } }
     }
 
     public void ResetSdrState() => _sdrStdReady = false;
@@ -514,6 +514,6 @@ public sealed class R82xxTuner
             WriteReg(0x0c, 0x35); WriteReg(0x0f, 0x68); WriteReg(0x11, 0x03);
             WriteReg(0x17, 0xf4); WriteReg(0x19, 0x0c);
         }
-        finally { _rtl.SetI2cGate(false); }
+        finally { try { _rtl.SetI2cGate(false); } catch { } }
     }
 }

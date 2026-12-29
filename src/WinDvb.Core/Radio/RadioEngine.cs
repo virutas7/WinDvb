@@ -223,7 +223,10 @@ public sealed class RadioEngine : IDisposable
         lock (_lock)
         {
             if (_rtl != null && _rtl.IsInSdrMode)
-                _rtl.SetSdrGain(true, R82xxTuner.GainStepsTenthsDb[_gainStepIdx]);
+            {
+                try { _rtl.SetSdrGain(true, R82xxTuner.GainStepsTenthsDb[_gainStepIdx]); }
+                catch { /* ignore transient USB hiccup / unplug during live UI gain change */ }
+            }
         }
     }
 

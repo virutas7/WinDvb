@@ -151,27 +151,27 @@ public sealed class Rtl2832Device : IDvbDevice
                 }
             }
 
-            // Detect tuner over RTL2832 I2C gate
+            // Detect tuner over RTL2832 I2C gate (with one cold-boot retry and chip ID reporting)
             SetI2cGate(true);
             try
             {
-                if (ProbeI2cReg(0x1A, 0x00) == 0x69)
+                bool found = TryProbeSupportedTuner();
+                if (!found)
                 {
-                    _tunerName = "R820T/R820T2";
-                    _tuner = new R82xxTuner(this, 0x1A, false, 28_800_000L, false);
+                    try { SetI2cGate(false); } catch { }
+                    Thread.Sleep(25);
+                    SetI2cGate(true);
+                    found = TryProbeSupportedTuner();
                 }
-                else if (ProbeI2cReg(0x3A, 0x00) == 0x69)
+                if (!found || _tuner == null)
                 {
-                    _tunerName = "R828D";
-                    long xtal = _isBlogV4 ? 28_800_000L : 16_000_000L;
-                    _tuner = new R82xxTuner(this, 0x3A, true, xtal, _isBlogV4);
-                }
-                else
-                {
+                    string? unsupported = ProbeUnsupportedTunerName();
+                    if (unsupported != null)
+                        throw new NotSupportedException($"Detected unsupported tuner ({unsupported}) behind RTL2832U I2C gate — currently only R820T/R820T2/R828D tuners are supported.");
                     throw new NotSupportedException("Unsupported or unresponsive tuner behind RTL2832U I2C gate.");
                 }
             }
-            finally { SetI2cGate(false); }
+            finally { try { SetI2cGate(false); } catch { } }
 
             if (_isBlogV4)
                 SetGpioOutputBit(5, true); // Disable HF upconverter switch for VHF/UHF
@@ -189,6 +189,33 @@ public sealed class Rtl2832Device : IDvbDevice
             _usb = null;
             throw;
         }
+    }
+
+    private bool TryProbeSupportedTuner()
+    {
+        if (ProbeI2cReg(0x1A, 0x00) == 0x69)
+        {
+            _tunerName = "R820T/R820T2";
+            _tuner = new R82xxTuner(this, 0x1A, false, 28_800_000L, false);
+            return true;
+        }
+        if (ProbeI2cReg(0x3A, 0x00) == 0x69)
+        {
+            _tunerName = "R828D";
+            long xtal = _isBlogV4 ? 28_800_000L : 16_000_000L;
+            _tuner = new R82xxTuner(this, 0x3A, true, xtal, _isBlogV4);
+            return true;
+        }
+        return false;
+    }
+
+    private string? ProbeUnsupportedTunerName()
+    {
+        if (ProbeI2cReg(0x64, 0x02) == 0x40) return "Elonics E4000";
+        if (ProbeI2cReg(0x63, 0x00) == 0xA1) return "Fitipower FC0012";
+        if (ProbeI2cReg(0x63, 0x00) == 0xA3) return "Fitipower FC0013";
+        if (ProbeI2cReg(0x56, 0x01) == 0x56) return "FCI FC2580";
+        return null;
     }
 
     private int ProbeI2cReg(int addr7, int reg)
@@ -470,7 +497,7 @@ public sealed class Rtl2832Device : IDvbDevice
                 if (xfer != length) throw new IOException($"Short USB control transfer ({xfer}/{length})");
                 return;
             }
-            catch (Exception ex) { last = ex; Thread.Sleep(5); }
+            catch (Exception ex) { last = ex; Thread.Sleep(10 << a); }
         }
         throw last!;
     }

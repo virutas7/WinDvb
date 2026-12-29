@@ -4,6 +4,16 @@ All notable changes to **WinDvb** are documented in this file.
 
 ---
 
+## [4.3.4] — 2026-12-29 — Telemetry-Driven Stability Fixes (USB Glitch Recovery, Radio Gain Guard & DAB+ UTF-8 Labels)
+
+### Stability & Bug Fixes (from live `v4.3.3` telemetry — 4,206 events across 13 countries)
+- **Guarded Radio Gain UI Against USB Glitches (`RadioEngine.cs`, `MainWindow.Radio.cs`):** Fixed an unhandled `Win32Exception` (`err=31` / `ERROR_GEN_FAILURE`) on the WPF UI dispatcher when toggling AGC or dragging the RF gain slider during a transient USB hiccup or unplug. Both `RadioEngine.SetGain()` and the Radio UI event handlers now catch USB control errors cleanly instead of crashing the dispatcher.
+- **Progressive USB Control Backoff & Safe I2C Gate Teardown (`Rtl2832Device.cs`, `R82xxTuner.cs`):** Replaced the flat `5 ms` retry delay in `CtrlMsg()` with progressive backoff (`10 / 20 / 40 / 80 ms`) so transient `err=31` control transfer glitches recover reliably. Wrapped all `SetI2cGate(false)` calls in `finally` blocks so a failed gate-close never masks the underlying error.
+- **Cold-Boot Tuner Retry & Unsupported Tuner Identification (`Rtl2832Device.cs`):** Retries `R820T/R820T2` (`0x1A`) and `R828D` (`0x3A`) probing once after a `25 ms` I2C gate reset to eliminate cold-boot NACK failures. When an unsupported tuner responds, WinDvb now identifies it explicitly (`Elonics E4000`, `Fitipower FC0012`, `Fitipower FC0013`, or `FCI FC2580`) instead of showing a generic failure.
+- **DAB+ FIG 1 UTF-8 Label Decoding (`DabFicDecoder.cs`):** Fixed mojibake in accented DAB+ service and ensemble labels (such as `#RTL102.5 napulè` showing as `#RTL102.5 napulÃ¨`). Added `DecodeDabLabel()` supporting `charset=0x0F` (UTF-8), `charset=0x06` (UCS-2 BE), and strict UTF-8 auto-detection for stations broadcasting UTF-8 bytes under `charset=0x00`, with a regression check in `DabFicDecoder.RunSelfTest()`.
+
+---
+
 ## [4.3.3] — 2026-12-29 — Critical Hardware Safety Hotfix: RTL-SDR Blog V4 Bias-T (GPIO0) Active-LOW Fix
 
 ### Critical Hardware Safety Fix

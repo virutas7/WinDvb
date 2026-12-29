@@ -7,9 +7,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <AssemblyName>WinDvb-Setup-4.3.3</AssemblyName>
+    <AssemblyName>WinDvb-Setup-4.3.4</AssemblyName>
     <RootNamespace>WinDvb.Installer</RootNamespace>
-    <Version>4.3.3</Version>
+    <Version>4.3.4</Version>
     <SatelliteResourceLanguages>en;es</SatelliteResourceLanguages>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <ApplicationIcon>windvb.ico</ApplicationIcon>
