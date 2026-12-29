@@ -96,7 +96,7 @@ public sealed class WinDvbStatusSnapshot
 /// </summary>
 public sealed class WinDvbEngine : IDisposable
 {
-    public const string CurrentVersion = "4.3.0";
+    public const string CurrentVersion = "4.3.1";
 
     public RadioEngine Radio { get; } = new();
     public AnalogEngine Analog { get; } = new();
@@ -595,12 +595,14 @@ public sealed class WinDvbEngine : IDisposable
         if (dev is HauppaugeTm6010Device tmDev)
         {
             _analogActive = true;
-            Analog.StartTm6010(tmDev, freqHz, std, input, amux);
+            try { Analog.StartTm6010(tmDev, freqHz, std, input, amux); }
+            catch { _analogActive = false; throw; }
         }
         else if (dev is Rtl2832Device rtlDev)
         {
             _analogActive = true;
-            Analog.StartRtlExperimental(rtlDev, freqHz, std);
+            try { Analog.StartRtlExperimental(rtlDev, freqHz, std); }
+            catch { _analogActive = false; throw; }
         }
         else
         {
@@ -621,11 +623,18 @@ public sealed class WinDvbEngine : IDisposable
         if (dev is HauppaugeTm6010Device tmDev)
         {
             _analogActive = true;
-            Analog.StartAnalogScan(tmDev, std);
+            try { Analog.StartAnalogScan(tmDev, std); }
+            catch { _analogActive = false; throw; }
+        }
+        else if (dev is Rtl2832Device rtlDev)
+        {
+            _analogActive = true;
+            try { Analog.StartAnalogScan(rtlDev, std); }
+            catch { _analogActive = false; throw; }
         }
         else
         {
-            throw new NotSupportedException("Hardware analog carrier scan requires a Hauppauge HVR-900H (TM6010 / libusbK).");
+            throw new NotSupportedException("Analog channel scan requires a Hauppauge HVR-900H (TM6010 / libusbK) or an RTL2832U / Blog V4 dongle.");
         }
     }
 
@@ -815,8 +824,13 @@ public sealed class WinDvbEngine : IDisposable
 
                 if (_tuning || _radioActive || _analogActive)
                 {
-                    Thread.Sleep(50);
-                    continue;
+                    if (_analogActive && !Analog.IsActive && !Analog.IsScanning)
+                        _analogActive = false;
+                    else
+                    {
+                        Thread.Sleep(50);
+                        continue;
+                    }
                 }
 
                 // Poll telemetry every ~850 ms

@@ -4,6 +4,17 @@ All notable changes to **WinDvb** are documented in this file.
 
 ---
 
+## [4.3.1] — 2026-12-29 — Full-Frame Analog TV Fix, 11 World Channel Plans & Multi-Tuner Auto-Scan
+
+### Analog TV Studio Overhaul
+- **Fixed 1/4-Screen Snow / 3/4-Black RTL2832U Analog Rasterizer (`AnalogEngine.cs`):** Previously, each scanline (~131 samples at `2.048 MS/s`) was written into only the left third of the `384`-pixel frame buffer, leaving the rest empty/black. Upgraded to `2.4 MS/s` exact decimation (`28.8 MHz / 12`) with a dedicated `RtlEnvelopeRasterizer` that linearly resamples every horizontal scanline across **all `384` pixels** (`384×288` for 625-line, `384×240` for 525-line), adds fractional line-length phase accumulation, broad VSync alignment, positive modulation support (`SECAM-L`), live Brightness/Contrast controls, and calm Smart RF AGC.
+- **Complete Worldwide Analog Channel Plans (`AnalogChannelPlan.cs`, `Tm6010Controller.cs`, `Xc3028Tuner.cs`):** Added **11 broadcast standards** with exact VHF/UHF vision carrier presets (`600+` presets total): `PAL-B/G (Europe)`, `PAL-I (UK / Ireland)`, `PAL-D/K (OIRT)`, `SECAM-L (France)`, `SECAM-D/K (OIRT)`, `NTSC-M (Americas / Korea)`, `NTSC-J (Japan)`, `PAL-M (Brazil)`, `PAL-Nc (Argentina / Uruguay)`, `PAL-B/G (Australia)`, and `PAL-B/G (Italy)`.
+- **Multi-Tuner Standard-Based Auto-Scan (`AnalogEngine.cs`, `WinDvbEngine.cs`):** Analog channel scanning now works on **both** `Hauppauge HVR-900H (TM6010)` **and** `RTL2832U / Blog V4` dongles (no longer Hauppauge-only!). The RTL2832U scanner steps through the selected standard's preset channels and scores true analog carriers using horizontal line-rate (`15.625 / 15.734 kHz`) autocorrelation minus half-line rejection, saving labeled presets (`E21 (471.25 MHz)`, etc.).
+- **Channel Stepping & Preset Picker (`MainWindow.xaml`, `MainWindow.Analog.cs`):** Added a **Broadcast Channel** dropdown with `◀ Ch-` / `Ch+ ▶` wrap-around stepping right above Fine Frequency (`-0.25` / `+0.25 MHz`), synced automatically when changing standards or clicking saved channels, and wired `Stop` to cancel active scans cleanly.
+- **Expanded Verification (12/12 Self-Tests + Live RTL-SDR Blog V4 Test):** Added `AnalogEngine.RunSelfTest()` (all 11 standards, 4-quadrant full-frame coverage on noise & synthetic PAL-B/G, HSync lock, and scanner discrimination) and a `--test-rtl-analog` live hardware smoke test.
+
+---
+
 ## [4.3.0] — 2026-12-29 — Deep Codebase Audit, ISDB-T & MPEG-TS Hardening, Zero-Deadlock Lifecycle & 100% 15-Language Parity
 
 ### Thank You to the Community

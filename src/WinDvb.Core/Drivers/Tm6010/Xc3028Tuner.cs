@@ -363,13 +363,13 @@ public sealed class Xc3028Tuner
     {
         (ulong v4lStd, uint type) = std switch
         {
-            AnalogVideoStandard.PAL_BG => (V4L2_STD_PAL_BG, F8MHZ),
+            AnalogVideoStandard.PAL_BG or AnalogVideoStandard.PAL_BG_AU or AnalogVideoStandard.PAL_BG_IT => (V4L2_STD_PAL_BG, F8MHZ),
             AnalogVideoStandard.PAL_I => (V4L2_STD_PAL_I, F8MHZ),
-            AnalogVideoStandard.PAL_DK => (V4L2_STD_PAL_DK, F8MHZ),
+            AnalogVideoStandard.PAL_DK or AnalogVideoStandard.SECAM_DK => (V4L2_STD_PAL_DK, F8MHZ),
             AnalogVideoStandard.SECAM_L => (V4L2_STD_SECAM_L | V4L2_STD_AM, F8MHZ),
             AnalogVideoStandard.PAL_M => (V4L2_STD_PAL_M, 0u),
             AnalogVideoStandard.PAL_Nc => (V4L2_STD_PAL_Nc, 0u),
-            _ => (V4L2_STD_NTSC_M, 0u)
+            _ => (V4L2_STD_NTSC_M, 0u) // NTSC_M, NTSC_J
         };
         return CheckAndLoadFirmware(type, v4lStd, 0) && SetFreqRaw(freqHz, 0, true, settleMs);
     }

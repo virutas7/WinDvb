@@ -238,12 +238,22 @@ public sealed class Rtl2832Device : IDvbDevice
 
     public int ReadTsBulk(byte[] buffer, int length, out int win32Error)
     {
-        if (_usb == null) { win32Error = -1; return -1; }
-        return _usb.ReadBulk(0x81, buffer, length, out win32Error);
+        var usb = _usb;
+        if (usb == null || !_opened) { win32Error = -1; return -1; }
+        return usb.ReadBulk(0x81, buffer, length, out win32Error);
     }
 
-    public void ResetTsPipe() => _usb?.ResetBulkPipe(0x81);
-    public void AbortTsPipe() => _usb?.AbortPipe(0x81);
+    public void ResetTsPipe()
+    {
+        var usb = _usb;
+        if (usb != null && _opened) usb.ResetBulkPipe(0x81);
+    }
+
+    public void AbortTsPipe()
+    {
+        var usb = _usb;
+        if (usb != null) usb.AbortPipe(0x81);
+    }
 
     // =========================================================================
     // Native RTL2832U SDR / IQ Mode (for FM Radio + RDS and DAB / DAB+)
@@ -419,16 +429,21 @@ public sealed class Rtl2832Device : IDvbDevice
 
     public void FlushSdrBuffer()
     {
-        if (_usb == null) return;
-        WrReg(USB_EPA_CTL, [0x10, 0x02]);
-        WrReg(USB_EPA_CTL, [0x00, 0x00]);
-        _usb.ResetBulkPipe(0x81);
+        lock (_ioLock)
+        {
+            var usb = _usb;
+            if (usb == null || !_opened) return;
+            WrReg(USB_EPA_CTL, [0x10, 0x02]);
+            WrReg(USB_EPA_CTL, [0x00, 0x00]);
+            usb.ResetBulkPipe(0x81);
+        }
     }
 
     public int ReadIqBulk(byte[] buffer, int length, out int win32Error)
     {
-        if (_usb == null) { win32Error = -1; return -1; }
-        return _usb.ReadBulk(0x81, buffer, length, out win32Error);
+        var usb = _usb;
+        if (usb == null || !_opened) { win32Error = -1; return -1; }
+        return usb.ReadBulk(0x81, buffer, length, out win32Error);
     }
 
     internal void CtrlMsg(int value, int index, byte[] data, int length)

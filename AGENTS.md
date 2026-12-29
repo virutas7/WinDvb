@@ -66,7 +66,8 @@ WinDvb/
 │   │   │   ├── Af9035/              # Beta AF9035 / IT9135 (AF9033 + IT913x, checksum self-test)
 │   │   │   └── Tm6010/              # Full Hauppauge HVR-900H (TM6010 + XC3028L + ZL10353)
 │   │   ├── Analog/
-│   │   │   ├── AnalogEngine.cs      # TM6010 HW color TV + RTL2832 HSync-locked envelope beta
+│   │   │   ├── AnalogChannelPlan.cs # 11 worldwide analog TV channel plans (PAL/NTSC/SECAM)
+│   │   │   ├── AnalogEngine.cs      # TM6010 HW color TV + full-frame RTL2832 rasterizer & multi-tuner scan
 │   │   │   └── DirectShowAnalogHelper.cs # Pure COM ICreateDevEnum for EasyCAP/EM28xx/CX231xx
 │   │   ├── Radio/
 │   │   │   ├── RadioModels.cs       # SavedFmStation, SavedDabService, RadioStore, snapshots
@@ -147,7 +148,7 @@ WinDvb/
 Before committing or opening a PR, run and verify:
 
 1. **Zero-warning build:** `dotnet build WinDvb.sln -c Release --nologo` → `0 Warning(s), 0 Error(s)`.
-2. **Deterministic self-test suite (11/11):** Run `WinDvb.exe --self-test` and verify `11/11 [PASS]` (`ExitCode 0`), covering MPEG-TS (`SdtPtrTail` & `PatPmtFallback`), AF9035, TM6010, DAB+, ISDB-T end-to-end IQ→TMCC, DriverInstaller, DirectShow, UpdateService (`ZipSlip`), Telemetry (`drop4xx` & dedup), ScanPlan, and 15-language 100%-key localization.
+2. **Deterministic self-test suite (12/12):** Run `WinDvb.exe --self-test` and verify `12/12 [PASS]` (`ExitCode 0`), covering MPEG-TS, AF9035, TM6010, DAB+, ISDB-T end-to-end IQ→TMCC, DriverInstaller, DirectShow, UpdateService (`ZipSlip`), Telemetry (`drop4xx` & dedup), ScanPlan, 15-language 100%-key localization, and Analog 11-standard + full-frame 4Q rasterizer.
 3. **Runtime smoke check:** Launch `dist\app-win-x64\WinDvb.exe`, verify the window stays alive without XAML/resource exceptions and does **not** listen on TCP port `8765` unless LAN HTTP mode is manually enabled.
 4. **Live hardware check (when a WinUSB RTL-SDR dongle is attached):** Verify `BiasTeeSafelyOff == true`, FM band scan & audio playback without dropouts, and clean return from Radio mode back to DVB-T mode (`PllLocked == true`).
 5. **Keep test scripts out of Git:** Put temporary test harnesses outside the `WinDvb/` repository (do not commit scratch projects or `.ts` captures).
@@ -164,7 +165,7 @@ Before committing or opening a PR, run and verify:
 
 ## Release & Version Bump Checklist
 
-When bumping the version (e.g. `4.2.1` → `4.3.0`), update all of these files consistently:
+When bumping the version (e.g. `4.3.0` → `4.3.1`), update all of these files consistently:
 1. `src/WinDvb.Core/Server/WinDvbEngine.cs` (`CurrentVersion` and `WinDvbStatusSnapshot.AppVersion`)
 2. `src/WinDvb.Core/Services/TelemetryService.cs` (default `appVersion`)
 3. `src/WinDvb.Core/Services/UpdateService.cs` (`User-Agent`)

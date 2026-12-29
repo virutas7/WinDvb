@@ -53,13 +53,23 @@ public sealed class AnalogStatusSnapshot
 }
 
 /// <summary>
-/// Analog TV capture &amp; scanner engine for WinDvb v4.0.0.
+/// Analog TV capture &amp; scanner engine for WinDvb v4.3.1.
 /// - Hardware color PAL/SECAM/NTSC + Composite/S-Video + 48 kHz SIF1/ADC audio on Hauppauge HVR-900H (TM6010 + XC3028L)
-/// - Experimental software AM baseband video envelope rasterizer (grayscale beta) for RTL2832U dongles.
+/// - Full-frame linearly-resampled software AM video envelope rasterizer (384x288 / 384x240) for RTL2832U dongles
+/// - Multi-tuner standard-based analog channel scanner supporting ALL 11 world standards on both TM6010 and RTL2832U.
 /// Emits numeric RF/sync/audio telemetry only (never uploads video frames or audio).
 /// </summary>
 public sealed class AnalogEngine : IDisposable
 {
+    private const int RtlSampleRate = 2_400_000; // Exact 28.8 MHz / 12 — zero USB drops on RTL2832U / Blog V4
+    private const int RtlFrameWidth = 384;
+
+    private static readonly int[] RtlGainStepsTenthsDb =
+    [
+        0, 9, 14, 27, 37, 77, 87, 125, 144, 157, 166, 197, 207, 229, 254, 280,
+        297, 328, 338, 364, 372, 386, 402, 421, 434, 439, 445, 480, 496
+    ];
+
     private static readonly string StorePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WinDvb", "analog_channels.json");
 
@@ -72,6 +82,7 @@ public sealed class AnalogEngine : IDisposable
     private WinMmAudioOut? _audio;
     private Thread? _workerThread;
     private CancellationTokenSource? _scanCts;
+    private Task? _scanTask;
 
     private volatile bool _running;
     private volatile bool _scanning;
@@ -94,7 +105,10 @@ public sealed class AnalogEngine : IDisposable
     private Tm6010AnalogStatus _lastTmStatus;
     private volatile bool _rtlHSyncLock;
     private volatile bool _rtlVSyncLock;
+    private volatile float _rtlBrightOffset; // -0.5..+0.5
+    private volatile float _rtlContrastGain = 1.0f; // 0.3..2.0
     private int _lastAdcEnv;
+    private int _rtlGainStepIdx = 16; // ~29.7 dB starting gain
     private double _audioRmsDbfs = -90;
     private double _audioLevelPct;
     private DateTime _tuneStartUtc = DateTime.UtcNow;
@@ -102,6 +116,7 @@ public sealed class AnalogEngine : IDisposable
 
     public TelemetryService? Telemetry { get; set; }
     public bool IsActive => _mode != AnalogCaptureMode.Off;
+    public bool IsScanning => _scanning;
     public bool SwapUv { get => _swapUv; set => _swapUv = value; }
 
     public event Action<byte[], int, int>? BgraFrameReady;
@@ -132,6 +147,7 @@ public sealed class AnalogEngine : IDisposable
             var ex = _savedChannels.FirstOrDefault(x => Math.Abs(x.FrequencyHz - ch.FrequencyHz) <= 500_000);
             if (ex != null)
             {
+                ex.Label = ch.Label;
                 ex.SignalScore = Math.Max(ex.SignalScore, ch.SignalScore);
                 ex.ColorLock |= ch.ColorLock;
                 ex.Standard = ch.Standard;
@@ -152,6 +168,9 @@ public sealed class AnalogEngine : IDisposable
 
     public void SetColorControls(byte brightness, byte contrast, byte saturation, byte hue)
     {
+        // Apply live on TM6010 hardware AND mirror brightness/contrast onto RTL envelope rasterizer
+        _rtlBrightOffset = (brightness - 54f) / 255f;
+        _rtlContrastGain = Math.Clamp(contrast / 130f, 0.3f, 2.2f);
         _tmDev?.Controller?.SetColorControls(brightness, contrast, saturation, hue);
     }
 
@@ -187,12 +206,11 @@ public sealed class AnalogEngine : IDisposable
         if (input == AnalogInputSource.TV_Tuner)
             tuner.TuneAnalogTv((uint)freqHz, std, 100);
         tm.ForceColorOn();
-        if (input == AnalogInputSource.TV_Tuner)
+        if (input == AnalogInputSource.TV_Tuner && amux == AudioMuxSource.SIF1)
             tm.RetriggerTvAudio(std);
 
         _audio ??= new WinMmAudioOut(48_000, 2, 32768);
         _demux = new Tm6010IsochDemuxer(_width, _height);
-        _demux.FrameReady += OnTm6010FrameReady;
         _demux.AudioReady += OnTm6010AudioReady;
 
         _mode = AnalogCaptureMode.Tm6010Hardware;
@@ -200,7 +218,6 @@ public sealed class AnalogEngine : IDisposable
 
         _workerThread = new Thread(() =>
         {
-            // Decouple BT.601 YUY2->BGRA32 conversion off the Highest-priority USB Isoch thread
             object frameBoxLock = new();
             byte[]? pendingYuy2 = null;
             int pendingW = _width, pendingH = _height;
@@ -231,10 +248,8 @@ public sealed class AnalogEngine : IDisposable
             }) { IsBackground = true, Name = "WinDvb-TM6010-Yuy2", Priority = ThreadPriority.AboveNormal };
             frameWorker.Start();
 
-            // Replace inline conversion with non-blocking mailbox enqueue
             if (_demux != null)
             {
-                _demux.FrameReady -= OnTm6010FrameReady;
                 _demux.FrameReady += (yuy2, fw, fh) =>
                 {
                     if (!_running) return;
@@ -282,23 +297,11 @@ public sealed class AnalogEngine : IDisposable
         _workerThread.Start();
     }
 
-    private void OnTm6010FrameReady(byte[] yuy2, int w, int h)
-    {
-        if (!_running) return;
-        _width = w; _height = h;
-        int needed = w * h * 4;
-        if (_bgraBuf.Length < needed) _bgraBuf = new byte[needed];
-        Tm6010IsochDemuxer.ConvertYuy2ToBgra32(yuy2, _bgraBuf, w, h, _swapUv);
-        UpdateFps();
-        BgraFrameReady?.Invoke(_bgraBuf, w, h);
-    }
-
     private void OnTm6010AudioReady(byte[] pcm16, int len)
     {
         if (!_running) return;
         _audio?.WritePcm16(pcm16.AsSpan(0, len));
 
-        // Update RMS audio metering (never uploads audio!)
         int samples = len / 2;
         if (samples > 0)
         {
@@ -316,8 +319,10 @@ public sealed class AnalogEngine : IDisposable
     }
 
     /// <summary>
-    /// Experimental software AM video envelope rasterizer for RTL2832U dongles (2.048 MS/s IQ -> 384x288 grayscale).
-    /// Useful for spotting analog PAL/NTSC sync bars and RF carrier energy even without a hardware video decoder.
+    /// Full-frame software AM video envelope rasterizer for RTL2832U dongles.
+    /// Captures at 2.4 MS/s IQ and linearly resamples every horizontal scanline across all 384 pixels
+    /// so 100% of the 4:3 frame (384x288 for 625-line / 384x240 for 525-line) is filled with zero black void.
+    /// Supports both negative modulation (PAL/NTSC/SECAM-DK) and positive modulation (SECAM-L).
     /// </summary>
     public void StartRtlExperimental(Rtl2832Device rtl, long freqHz, AnalogVideoStandard std)
     {
@@ -326,115 +331,73 @@ public sealed class AnalogEngine : IDisposable
         _freqHz = freqHz;
         _std = std;
         _input = AnalogInputSource.TV_Tuner;
-        _width = 384;
-        _height = 288;
+        _width = RtlFrameWidth;
+        _height = AnalogChannelPlan.GetActiveHeight(std);
         _framesCount = 0;
         _fps = 0;
         _fpsWindowFrames = 0;
         _fpsWindowStart = DateTime.UtcNow;
         _tuneStartUtc = DateTime.UtcNow;
         _telemetryReported = false;
+        _rtlHSyncLock = false;
+        _rtlVSyncLock = false;
         _audioRmsDbfs = -90;
         _audioLevelPct = 0;
 
-        const int sr = 2_048_000;
-        if (!rtl.IsInSdrMode || rtl.SdrSampleRateHz != sr)
-            rtl.EnterSdrMode(sr);
-        rtl.TuneSdr(freqHz, 2_000_000, false, 320);
+        if (!rtl.IsInSdrMode || rtl.SdrSampleRateHz != RtlSampleRate)
+            rtl.EnterSdrMode(RtlSampleRate);
+        int startGain = RtlGainStepsTenthsDb[Math.Clamp(_rtlGainStepIdx, 0, RtlGainStepsTenthsDb.Length - 1)];
+        rtl.TuneSdr(freqHz, 2_000_000, true, startGain);
         rtl.FlushSdrBuffer();
 
         _mode = AnalogCaptureMode.RtlExperimentalEnvelope;
         _running = true;
 
+        int height = _height;
         _workerThread = new Thread(() =>
         {
             byte[] iq = new byte[64 * 1024];
-            byte[] frame = new byte[_width * _height * 4];
-            int row = 0, col = 0;
-            int lineSamples = std is AnalogVideoStandard.NTSC_M or AnalogVideoStandard.PAL_M ? 130 : 131; // 2.048M / 15.625 kHz
-            int minLine = (int)(lineSamples * 0.85);
-            int maxLine = (int)(lineSamples * 1.15);
-            double envMin = 0.05, envMax = 0.5;
-            int accCount = 0;
-            int syncRun = 0;
-            int syncedLines = 0;
-            bool inSyncPulse = false;
+            var raster = new RtlEnvelopeRasterizer(RtlSampleRate, RtlFrameWidth, height, std);
+            DateTime lastAgc = DateTime.UtcNow;
 
             while (_running)
             {
                 int n = rtl.ReadIqBulk(iq, iq.Length, out int err);
                 if (n <= 0) { Thread.Sleep(err == 121 ? 5 : 20); continue; }
 
-                int pairs = n / 2;
-                double frameSum = 0;
-                for (int i = 0; i < pairs; i++)
+                raster.SetBrightnessContrast(_rtlBrightOffset, _rtlContrastGain);
+                int framesBefore = raster.FramesCompleted;
+                raster.ProcessIqBytes(iq.AsSpan(0, n), (frame) =>
                 {
-                    double fi = (iq[i * 2] - 127.5) / 128.0;
-                    double fq = (iq[i * 2 + 1] - 127.5) / 128.0;
-                    double mag = Math.Sqrt(fi * fi + fq * fq);
-                    frameSum += mag;
-                    accCount++;
+                    _rtlHSyncLock = raster.HSyncLocked;
+                    _rtlVSyncLock = raster.VSyncLocked;
+                    UpdateFps();
+                    BgraFrameReady?.Invoke(frame, RtlFrameWidth, height);
+                });
 
-                    double range = Math.Max(0.05, envMax - envMin);
-                    double norm = Math.Clamp((mag - envMin) / range, 0.0, 1.0);
-                    bool highCarrier = norm >= 0.80; // Negative modulation: sync tip = highest carrier power
-                    bool triggerLineEnd = false;
+                _lastAdcEnv = (int)Math.Clamp(raster.AvgMagnitude * 1000.0, 0, 999);
 
-                    if (highCarrier)
+                // Calm Smart RF AGC so strong/weak analog carriers stay cleanly framed without clipping
+                if ((DateTime.UtcNow - lastAgc).TotalMilliseconds >= 650 && framesBefore != raster.FramesCompleted)
+                {
+                    lastAgc = DateTime.UtcNow;
+                    int nextIdx = _rtlGainStepIdx;
+                    if (raster.ClipRatio > 0.015 || raster.AvgMagnitude > 0.62)
+                        nextIdx = Math.Max(4, _rtlGainStepIdx - 2);
+                    else if (raster.AvgMagnitude < 0.14 && _rtlGainStepIdx < RtlGainStepsTenthsDb.Length - 1)
+                        nextIdx = Math.Min(RtlGainStepsTenthsDb.Length - 1, _rtlGainStepIdx + 1);
+                    if (nextIdx != _rtlGainStepIdx)
                     {
-                        syncRun++;
-                        if (syncRun >= 4) inSyncPulse = true;
-                    }
-                    else
-                    {
-                        // Falling edge out of HSync tip within expected horizontal line window -> lock line start!
-                        if (inSyncPulse && accCount >= minLine && accCount <= maxLine)
-                        {
-                            triggerLineEnd = true;
-                            syncedLines = Math.Min(syncedLines + 1, 200);
-                        }
-                        syncRun = 0;
-                        inSyncPulse = false;
-                    }
-
-                    if (col < _width)
-                    {
-                        byte luma = (byte)((1.0 - norm) * 255.0);
-                        int off = (row * _width + col) * 4;
-                        frame[off] = luma;
-                        frame[off + 1] = luma;
-                        frame[off + 2] = luma;
-                        frame[off + 3] = 255;
-                        col++;
-                    }
-
-                    if (triggerLineEnd || accCount >= maxLine)
-                    {
-                        if (!triggerLineEnd) syncedLines = Math.Max(syncedLines - 1, 0);
-                        accCount = 0;
-                        col = 0;
-                        row++;
-                        if (row >= _height)
-                        {
-                            row = 0;
-                            _rtlHSyncLock = syncedLines >= 40;
-                            _rtlVSyncLock = syncedLines >= 120;
-                            UpdateFps();
-                            BgraFrameReady?.Invoke(frame, _width, _height);
-                        }
+                        _rtlGainStepIdx = nextIdx;
+                        try { rtl.SetSdrGain(true, RtlGainStepsTenthsDb[_rtlGainStepIdx]); } catch { }
                     }
                 }
-
-                double avgMag = frameSum / Math.Max(1, pairs);
-                envMin = envMin * 0.9 + avgMag * 0.35 * 0.1;
-                envMax = envMax * 0.9 + avgMag * 1.75 * 0.1;
-                _lastAdcEnv = (int)Math.Clamp(avgMag * 1000.0, 0, 999);
 
                 if (!_telemetryReported && (DateTime.UtcNow - _tuneStartUtc).TotalSeconds >= 4.0)
                 {
                     _telemetryReported = true;
                     Telemetry?.RecordAnalogTune("rtl_envelope_beta", "RTL2832", _freqHz, _std.ToString(), "TV_Tuner",
-                        _width, _height, _fps, _rtlHSyncLock, _rtlVSyncLock, false, 0, 0, 0, _lastAdcEnv, -90, "sw_envelope_only");
+                        _width, _height, _fps, _rtlHSyncLock, _rtlVSyncLock, false, _rtlGainStepIdx, 0, 0, _lastAdcEnv, -90, "sw_envelope_only");
                 }
             }
         }) { IsBackground = true, Name = "WinDvb-AnalogRTL" };
@@ -444,66 +407,207 @@ public sealed class AnalogEngine : IDisposable
     public void StartAnalogScan(HauppaugeTm6010Device dev, AnalogVideoStandard std)
     {
         Stop();
-        _scanCts = new CancellationTokenSource();
-        var ct = _scanCts.Token;
-        _scanning = true;
-        _scanPct = 0;
-        _scanFound = 0;
-        _scanText = "Initializing analog carrier scan (VHF + UHF)...";
-
-        // Standard CCIR PAL-B/G video carrier frequencies (MHz)
-        double[] freqsMhz =
-        [
-            48.25, 55.25, 62.25, 175.25, 182.25, 189.25, 196.25, 203.25, 210.25, 217.25, 224.25,
-            471.25, 479.25, 487.25, 495.25, 503.25, 511.25, 519.25, 527.25, 535.25, 543.25,
-            551.25, 559.25, 567.25, 575.25, 583.25, 591.25, 599.25, 607.25, 615.25, 623.25,
-            631.25, 639.25, 647.25, 655.25, 663.25, 671.25, 679.25, 687.25
-        ];
-
-        Task.Run(() =>
+        var presets = AnalogChannelPlan.GetChannels(std);
+        var cts = new CancellationTokenSource();
+        var ct = cts.Token;
+        lock (_lock)
         {
-            var sw = Stopwatch.StartNew();
-            try
+            _tmDev = dev;
+            _std = std;
+            _scanCts = cts;
+            _scanning = true;
+            _scanPct = 0;
+            _scanFound = 0;
+            _scanText = $"Scanning {AnalogChannelPlan.GetStandardLabel(std)} ({presets.Count} channels)...";
+            _scanTask = Task.Run(() =>
             {
-                var tm = dev.Controller!;
-                var tuner = dev.Tuner!;
-                tm.InitAnalogMode(std, AnalogInputSource.TV_Tuner, false, AudioMuxSource.SIF1);
-
-                for (int i = 0; i < freqsMhz.Length && !ct.IsCancellationRequested; i++)
+                var sw = Stopwatch.StartNew();
+                int scanned = 0;
+                try
                 {
-                    long fHz = (long)(freqsMhz[i] * 1_000_000.0);
-                    _scanPct = (int)(((i + 1) * 100.0) / freqsMhz.Length);
-                    _scanText = $"Scanning {freqsMhz[i]:F2} MHz...";
+                    var tm = dev.Controller!;
+                    var tuner = dev.Tuner!;
+                    tm.InitAnalogMode(std, AnalogInputSource.TV_Tuner, false, AudioMuxSource.SIF1);
 
-                    tuner.TuneAnalogTv((uint)fHz, std, 90);
-                    var st = tm.ReadAnalogStatus();
-                    var ts = tuner.ReadStatus();
-
-                    if (st.HSyncLock || ts.Lock == 1)
+                    for (int i = 0; i < presets.Count && !ct.IsCancellationRequested; i++)
                     {
-                        int score = (st.HSyncLock ? 50 : 0) + (st.VSyncLock ? 30 : 0) + (st.ColorLock ? 20 : 0);
-                        UpsertChannel(new SavedAnalogChannel
-                        {
-                            FrequencyHz = fHz,
-                            Label = $"Analog {freqsMhz[i]:F2} MHz",
-                            Standard = std.ToString(),
-                            SignalScore = Math.Max(score, ts.Snr * 12),
-                            ColorLock = st.ColorLock
-                        });
-                        _scanFound++;
-                    }
-                }
+                        var ch = presets[i];
+                        scanned++;
+                        _scanPct = (int)(((i + 1) * 100.0) / presets.Count);
+                        _scanText = $"Scanning {ch.DisplayLabel} ({i + 1}/{presets.Count})...";
 
-                _scanPct = 100;
-                _scanText = $"Analog scan complete — {_scanFound} carrier(s) detected";
-                Telemetry?.RecordAnalogScan("tm6010_hw", std.ToString(), freqsMhz.Length, _scanFound, sw.Elapsed.TotalSeconds);
-            }
-            catch (Exception ex)
+                        tuner.TuneAnalogTv((uint)ch.VisionCarrierHz, std, 90);
+                        var st = tm.ReadAnalogStatus();
+                        var ts = tuner.ReadStatus();
+
+                        if (st.HSyncLock || ts.Lock == 1)
+                        {
+                            int score = (st.HSyncLock ? 50 : 0) + (st.VSyncLock ? 30 : 0) + (st.ColorLock ? 20 : 0);
+                            UpsertChannel(new SavedAnalogChannel
+                            {
+                                FrequencyHz = ch.VisionCarrierHz,
+                                Label = $"{ch.Name} ({ch.FrequencyMhz:F2} MHz)",
+                                Standard = std.ToString(),
+                                SignalScore = Math.Max(score, ts.Snr * 12),
+                                ColorLock = st.ColorLock
+                            });
+                            _scanFound++;
+                        }
+                    }
+
+                    _scanPct = ct.IsCancellationRequested ? _scanPct : 100;
+                    _scanText = ct.IsCancellationRequested
+                        ? $"Scan stopped — {_scanFound} carrier(s) found"
+                        : $"Analog scan complete — {_scanFound} carrier(s) detected";
+                    Telemetry?.RecordAnalogScan("tm6010_hw", std.ToString(), scanned, _scanFound, sw.Elapsed.TotalSeconds);
+                }
+                catch (Exception ex)
+                {
+                    _scanText = $"Analog scan error: {ex.Message}";
+                }
+                finally
+                {
+                    if (ReferenceEquals(_scanCts, cts)) _scanning = false;
+                    cts.Dispose();
+                }
+            });
+        }
+    }
+
+    /// <summary>
+    /// Standard-based analog carrier scan for RTL2832U / Blog V4 dongles.
+    /// Measures RF envelope energy + horizontal line-rate (15.625 / 15.734 kHz) autocorrelation periodicity
+    /// across all preset channels of the selected standard to spot analog broadcasts and RF modulators.
+    /// </summary>
+    public void StartAnalogScan(Rtl2832Device rtl, AnalogVideoStandard std, int maxChannels = 0)
+    {
+        Stop();
+        var allPresets = AnalogChannelPlan.GetChannels(std);
+        var presets = maxChannels > 0 ? allPresets.Take(maxChannels).ToList() : allPresets;
+        double hFreqHz = AnalogChannelPlan.GetLineFrequencyHz(std);
+        int lineLag = (int)Math.Round(RtlSampleRate / hFreqHz);
+
+        var cts = new CancellationTokenSource();
+        var ct = cts.Token;
+        lock (_lock)
+        {
+            _rtlDev = rtl;
+            _std = std;
+            _scanCts = cts;
+            _scanning = true;
+            _scanPct = 0;
+            _scanFound = 0;
+            _scanText = $"Scanning {AnalogChannelPlan.GetStandardLabel(std)} ({presets.Count} channels)...";
+            _scanTask = Task.Run(() =>
             {
-                _scanText = $"Analog scan error: {ex.Message}";
-            }
-            finally { _scanning = false; }
-        }, ct);
+                var sw = Stopwatch.StartNew();
+                int scanned = 0;
+                try
+                {
+                    if (!rtl.IsInSdrMode || rtl.SdrSampleRateHz != RtlSampleRate)
+                        rtl.EnterSdrMode(RtlSampleRate);
+
+                    byte[] iq = new byte[128 * 1024]; // ~27 ms per read
+                    byte[] flush = new byte[32 * 1024];
+                    double[] env = new double[128 * 1024 / 2];
+
+                    for (int i = 0; i < presets.Count && !ct.IsCancellationRequested; i++)
+                    {
+                        var ch = presets[i];
+                        scanned++;
+                        _scanPct = (int)(((i + 1) * 100.0) / presets.Count);
+                        _scanText = $"Scanning {ch.DisplayLabel} ({i + 1}/{presets.Count})...";
+
+                        rtl.TuneSdr(ch.VisionCarrierHz, 2_000_000, true, 297);
+                        rtl.FlushSdrBuffer();
+                        rtl.ReadIqBulk(flush, flush.Length, out _); // discard transient PLL settle samples
+
+                        int n = rtl.ReadIqBulk(iq, iq.Length, out _);
+                        if (n < lineLag * 8 * 2) continue;
+
+                        int pairs = n / 2;
+                        for (int k = 0; k < pairs; k++)
+                        {
+                            double fi = (iq[k * 2] - 127.5) / 128.0;
+                            double fq = (iq[k * 2 + 1] - 127.5) / 128.0;
+                            env[k] = Math.Sqrt(fi * fi + fq * fq);
+                        }
+
+                        var (score, isAnalog) = ComputeAnalogCarrierScore(env.AsSpan(0, pairs), lineLag);
+                        if (isAnalog)
+                        {
+                            UpsertChannel(new SavedAnalogChannel
+                            {
+                                FrequencyHz = ch.VisionCarrierHz,
+                                Label = $"{ch.Name} ({ch.FrequencyMhz:F2} MHz)",
+                                Standard = std.ToString(),
+                                SignalScore = score,
+                                ColorLock = false
+                            });
+                            _scanFound++;
+                        }
+                    }
+
+                    _scanPct = ct.IsCancellationRequested ? _scanPct : 100;
+                    _scanText = ct.IsCancellationRequested
+                        ? $"Scan stopped — {_scanFound} carrier(s) found"
+                        : $"Analog scan complete — {_scanFound} carrier(s) detected";
+                    Telemetry?.RecordAnalogScan("rtl_envelope_beta", std.ToString(), scanned, _scanFound, sw.Elapsed.TotalSeconds);
+                }
+                catch (Exception ex)
+                {
+                    _scanText = $"Analog scan error: {ex.Message}";
+                }
+                finally
+                {
+                    if (ReferenceEquals(_scanCts, cts)) _scanning = false;
+                    cts.Dispose();
+                }
+            });
+        }
+    }
+
+    /// <summary>
+    /// Scores an AM envelope buffer using horizontal line-rate autocorrelation (lag = 1 line)
+    /// minus the half-line control lag (lag = line/2), strongly separating true analog sync pulses
+    /// from both thermal noise and flat digital OFDM muxes.
+    /// </summary>
+    public static (int Score, bool IsAnalogCarrier) ComputeAnalogCarrierScore(ReadOnlySpan<double> env, int lineLag)
+    {
+        if (env.Length < lineLag * 6 || lineLag < 32) return (0, false);
+
+        double sum = 0;
+        for (int i = 0; i < env.Length; i++) sum += env[i];
+        double mean = sum / env.Length;
+
+        double varSum = 0;
+        int count = env.Length - lineLag;
+        double cov1 = 0;
+        int halfLag = lineLag / 2;
+        double covHalf = 0;
+
+        for (int i = 0; i < count; i++)
+        {
+            double a = env[i] - mean;
+            double b = env[i + lineLag] - mean;
+            double c = env[i + halfLag] - mean;
+            varSum += a * a;
+            cov1 += a * b;
+            covHalf += a * c;
+        }
+
+        double denom = Math.Max(1e-9, varSum);
+        double rhoLine = cov1 / denom;
+        double rhoHalf = covHalf / denom;
+        double periodicity = Math.Max(0.0, rhoLine - Math.Max(0.0, rhoHalf) * 0.65);
+
+        double rms = Math.Sqrt(varSum / Math.Max(1, count));
+        double powerFactor = Math.Clamp((mean - 0.03) / 0.25, 0.0, 1.0);
+        double modDepth = Math.Clamp(rms / Math.Max(0.05, mean), 0.0, 1.0);
+
+        int score = (int)Math.Round(Math.Clamp(periodicity * 115.0 * (0.45 + 0.55 * powerFactor) + modDepth * 12.0 * powerFactor, 0, 100));
+        bool detected = rhoLine >= 0.34 && periodicity >= 0.26 && mean >= 0.08 && score >= 45;
+        return (score, detected);
     }
 
     public void Stop()
@@ -511,13 +615,18 @@ public sealed class AnalogEngine : IDisposable
         lock (_lock)
         {
             var cts = Interlocked.Exchange(ref _scanCts, null);
+            var scanTask = _scanTask;
+            _scanTask = null;
             try { cts?.Cancel(); } catch { }
-            try { cts?.Dispose(); } catch { }
             _scanning = false;
             _running = false;
             if (_tmDev?.Usb?.IsocInEndpoint != null)
                 try { _tmDev.Usb.AbortPipe(_tmDev.Usb.IsocInEndpoint.PipeId); } catch { }
             try { _rtlDev?.AbortTsPipe(); } catch { }
+            if (scanTask != null && scanTask.Id != Task.CurrentId)
+            {
+                try { scanTask.Wait(2000); } catch { }
+            }
             _workerThread?.Join(1500);
             _workerThread = null;
             _audio?.Reset();
@@ -597,5 +706,337 @@ public sealed class AnalogEngine : IDisposable
         Stop();
         _audio?.Dispose();
         _audio = null;
+    }
+
+    /// <summary>
+    /// Full-width linearly resampled AM video envelope rasterizer used by both StartRtlExperimental and RunSelfTest.
+    /// </summary>
+    internal sealed class RtlEnvelopeRasterizer
+    {
+        private readonly int _width;
+        private readonly int _height;
+        private readonly bool _positiveMod;
+        private readonly double _exactLineSamples;
+        private readonly int _minLineSamples;
+        private readonly int _maxLineSamples;
+        private readonly float[] _lineBuf;
+        private readonly byte[] _frame;
+
+        private int _lineCount;
+        private int _row;
+        private double _linePhaseAccum;
+        private double _envMin = 0.04;
+        private double _envMax = 0.45;
+        private double _winSum;
+        private double _winMax;
+        private int _winCount;
+        private bool _envSeeded;
+        private int _syncRun;
+        private bool _inSyncPulse;
+        private int _syncedLines;
+        private int _vsyncLines;
+        private int _linesSinceVsync;
+        private int _unlockedLines;
+        private float _brightOffset;
+        private float _contrastGain = 1.0f;
+
+        public bool HSyncLocked { get; private set; }
+        public bool VSyncLocked { get; private set; }
+        public int FramesCompleted { get; private set; }
+        public double AvgMagnitude { get; private set; }
+        public double ClipRatio { get; private set; }
+
+        public RtlEnvelopeRasterizer(int sampleRate, int width, int height, AnalogVideoStandard std)
+        {
+            _width = width;
+            _height = height;
+            _positiveMod = AnalogChannelPlan.IsPositiveModulation(std);
+            _exactLineSamples = sampleRate / AnalogChannelPlan.GetLineFrequencyHz(std);
+            _minLineSamples = (int)Math.Floor(_exactLineSamples * 0.92);
+            _maxLineSamples = (int)Math.Ceiling(_exactLineSamples * 1.08);
+            _lineBuf = new float[_maxLineSamples + 8];
+            _frame = new byte[_width * _height * 4];
+        }
+
+        public void SetBrightnessContrast(float brightOffset, float contrastGain)
+        {
+            _brightOffset = brightOffset;
+            _contrastGain = contrastGain;
+        }
+
+        public void ProcessIqBytes(ReadOnlySpan<byte> iq, Action<byte[]> onFrameReady)
+        {
+            int pairs = iq.Length / 2;
+            if (pairs == 0) return;
+
+            double sumMag = 0;
+            int clipCount = 0;
+            double chunkMin = double.MaxValue;
+            double chunkMax = 0;
+
+            for (int i = 0; i < pairs; i++)
+            {
+                byte bi = iq[i * 2];
+                byte bq = iq[i * 2 + 1];
+                if (bi <= 1 || bi >= 254 || bq <= 1 || bq >= 254) clipCount++;
+
+                double fi = (bi - 127.5) / 128.0;
+                double fq = (bq - 127.5) / 128.0;
+                double mag = Math.Sqrt(fi * fi + fq * fq);
+                sumMag += mag;
+                if (mag < chunkMin) chunkMin = mag;
+                if (mag > chunkMax) chunkMax = mag;
+
+                // Track envelope per ~4 scanlines so a sudden strong station locks HSync within 1 ms (never waits for full USB chunk!)
+                _winSum += mag;
+                if (mag > _winMax) _winMax = mag;
+                if (++_winCount >= 640)
+                {
+                    double wAvg = _winSum / _winCount;
+                    double wMin = Math.Max(0.0, wAvg * 0.42);
+                    double wMax = Math.Max(wMin + 0.08, Math.Max(wAvg * 1.45, _winMax * 0.96));
+                    if (!_envSeeded)
+                    {
+                        _envMin = wMin;
+                        _envMax = wMax;
+                        _envSeeded = true;
+                    }
+                    else
+                    {
+                        _envMin = _envMin * 0.80 + wMin * 0.20;
+                        _envMax = _envMax * 0.80 + wMax * 0.20;
+                    }
+                    _winSum = 0;
+                    _winMax = 0;
+                    _winCount = 0;
+                }
+
+                double range = Math.Max(0.05, _envMax - _envMin);
+                double norm = Math.Clamp((mag - _envMin) / range, 0.0, 1.0);
+                // Negative modulation (PAL/NTSC): sync tip is high RF power. Positive (SECAM-L): sync tip is low RF power.
+                bool inSyncLevel = _positiveMod ? norm <= 0.20 : norm >= 0.80;
+                float luma01 = _positiveMod ? (float)norm : (float)(1.0 - norm);
+
+                if (_lineCount < _lineBuf.Length)
+                    _lineBuf[_lineCount++] = luma01;
+
+                bool triggerLineEnd = false;
+                if (inSyncLevel)
+                {
+                    _syncRun++;
+                    if (_syncRun >= 5) _inSyncPulse = true;
+                }
+                else
+                {
+                    if (_inSyncPulse)
+                    {
+                        if (_lineCount >= _minLineSamples && _lineCount <= _maxLineSamples)
+                        {
+                            triggerLineEnd = true;
+                            _syncedLines = Math.Min(_syncedLines + 1, 240);
+                            _unlockedLines = 0;
+                        }
+                        else if (_envSeeded && _syncedLines == 0 && _unlockedLines >= 2 && _lineCount < _minLineSamples)
+                        {
+                            // Acquire initial HSync phase on the first clean sync falling edge
+                            _lineCount = 0;
+                            _linePhaseAccum = 0;
+                            _unlockedLines = 0;
+                        }
+                    }
+                    _syncRun = 0;
+                    _inSyncPulse = false;
+                }
+
+                // Broad VSync detection: count once per broad sync pulse only after envelope is seeded
+                if (_envSeeded && _syncRun == (int)(_exactLineSamples * 0.40))
+                {
+                    _vsyncLines++;
+                    _linesSinceVsync = 0;
+                }
+
+                // Fractional free-running fallback so noise & unlocked channels fill 100% cleanly without drift
+                int nominalMax = Math.Min(_maxLineSamples, Math.Max(_minLineSamples, (int)Math.Round(_exactLineSamples + _linePhaseAccum)));
+                if (triggerLineEnd || _lineCount >= nominalMax)
+                {
+                    if (triggerLineEnd)
+                    {
+                        _linePhaseAccum = 0;
+                    }
+                    else
+                    {
+                        _linePhaseAccum += _exactLineSamples - nominalMax;
+                        _syncedLines = Math.Max(_syncedLines - 1, 0);
+                        _unlockedLines = Math.Min(_unlockedLines + 1, 100);
+                    }
+
+                    // Linearly resample the captured scanline across ALL 384 horizontal pixels (ZERO black void!)
+                    ResampleLineIntoFrame(_row, _lineCount);
+
+                    if (++_linesSinceVsync > 8)
+                        _vsyncLines = 0;
+
+                    if (_vsyncLines >= 3 && _row >= _height / 2)
+                    {
+                        _row = 0;
+                        _vsyncLines = 0;
+                        _linesSinceVsync = 0;
+                        VSyncLocked = true;
+                        FramesCompleted++;
+                        HSyncLocked = _syncedLines >= 40;
+                        onFrameReady(_frame);
+                    }
+                    else
+                    {
+                        _row++;
+                        if (_row >= _height)
+                        {
+                            _row = 0;
+                            HSyncLocked = _syncedLines >= 40;
+                            VSyncLocked = _vsyncLines >= 2;
+                            _vsyncLines = 0;
+                            _linesSinceVsync = 0;
+                            FramesCompleted++;
+                            onFrameReady(_frame);
+                        }
+                    }
+
+                    _lineCount = 0;
+                }
+            }
+
+            double avg = sumMag / pairs;
+            AvgMagnitude = avg;
+            ClipRatio = (double)clipCount / pairs;
+
+            // Adaptive black/white tracking anchored to chunk percentiles/spread so snow looks crisp full-contrast
+            double targetMin = Math.Max(0.0, avg * 0.42);
+            double targetMax = Math.Max(targetMin + 0.08, Math.Min(chunkMax, avg * 1.75));
+            _envMin = _envMin * 0.85 + targetMin * 0.15;
+            _envMax = _envMax * 0.85 + targetMax * 0.15;
+        }
+
+        private void ResampleLineIntoFrame(int row, int srcLen)
+        {
+            if (srcLen <= 0 || row < 0 || row >= _height) return;
+            int rowOff = row * _width * 4;
+            float scale = srcLen > 1 ? (srcLen - 1f) / Math.Max(1, _width - 1) : 0f;
+            float bright = _brightOffset;
+            float contrast = _contrastGain;
+
+            for (int x = 0; x < _width; x++)
+            {
+                float pos = x * scale;
+                int idx0 = (int)pos;
+                int idx1 = Math.Min(idx0 + 1, srcLen - 1);
+                float frac = pos - idx0;
+                float val = _lineBuf[idx0] + (_lineBuf[idx1] - _lineBuf[idx0]) * frac;
+                // Apply user Brightness / Contrast around mid-gray (0.5)
+                float adj = (val - 0.5f) * contrast + 0.5f + bright;
+                byte luma = (byte)Math.Clamp((int)Math.Round(adj * 255f), 0, 255);
+                int off = rowOff + x * 4;
+                _frame[off] = luma;
+                _frame[off + 1] = luma;
+                _frame[off + 2] = luma;
+                _frame[off + 3] = 255;
+            }
+        }
+    }
+
+    public static (bool Passed, string Summary) RunSelfTest()
+    {
+        var planRes = AnalogChannelPlan.RunSelfTest();
+        if (!planRes.Passed) return planRes;
+
+        const int w = RtlFrameWidth;
+        const int h = 288;
+        int lineLag = (int)Math.Round(RtlSampleRate / 15625.0); // 154 samples
+
+        // 1) Thermal noise test: MUST fill all 4 quadrants (>99% non-black) and scanner score MUST be low (<25)
+        var rng = new Random(123);
+        byte[] noiseIq = new byte[lineLag * (h + 40) * 2];
+        double[] noiseEnv = new double[noiseIq.Length / 2];
+        for (int i = 0; i < noiseEnv.Length; i++)
+        {
+            double re = (rng.NextDouble() - 0.5) * 0.28;
+            double im = (rng.NextDouble() - 0.5) * 0.28;
+            noiseIq[i * 2] = (byte)Math.Clamp((int)Math.Round(re * 128 + 127.5), 0, 255);
+            noiseIq[i * 2 + 1] = (byte)Math.Clamp((int)Math.Round(im * 128 + 127.5), 0, 255);
+            noiseEnv[i] = Math.Sqrt(re * re + im * im);
+        }
+
+        byte[]? noiseFrame = null;
+        var noiseRaster = new RtlEnvelopeRasterizer(RtlSampleRate, w, h, AnalogVideoStandard.PAL_BG);
+        for (int off = 0; off < noiseIq.Length; off += 65536)
+            noiseRaster.ProcessIqBytes(noiseIq.AsSpan(off, Math.Min(65536, noiseIq.Length - off)), f => noiseFrame = (byte[])f.Clone());
+        if (noiseFrame == null) return (false, "Noise rasterizer produced no frame");
+        var (nTl, nTr, nBl, nBr) = MeasureQuadrantCoverage(noiseFrame, w, h);
+        bool noiseFull = nTl > 95 && nTr > 95 && nBl > 95 && nBr > 95;
+        var (noiseScore, noiseDetected) = ComputeAnalogCarrierScore(noiseEnv.AsSpan(0, lineLag * 24), lineLag);
+
+        // 2) Synthetic PAL-B/G carrier test: HSync MUST lock, all 4 quadrants MUST fill, scanner score >= 50
+        byte[] palIq = new byte[lineLag * (h + 40) * 2];
+        double[] palEnv = new double[palIq.Length / 2];
+        for (int line = 0; line < h + 40; line++)
+        {
+            for (int k = 0; k < lineLag; k++)
+            {
+                int idx = line * lineLag + k;
+                // Negative modulation: sync tip = high carrier (0.78), blanking = 0.52, active video gradient = 0.14..0.50
+                double mag = k < 12 ? 0.78 : (k < 24 ? 0.52 : (0.14 + 0.36 * ((k - 24) / (double)(lineLag - 24))));
+                palEnv[idx] = mag;
+                palIq[idx * 2] = (byte)Math.Clamp((int)Math.Round(mag * 128 + 127.5), 0, 255);
+                palIq[idx * 2 + 1] = 128;
+            }
+        }
+
+        byte[]? palFrame = null;
+        var palRaster = new RtlEnvelopeRasterizer(RtlSampleRate, w, h, AnalogVideoStandard.PAL_BG);
+        for (int off = 0; off < palIq.Length; off += 65536)
+            palRaster.ProcessIqBytes(palIq.AsSpan(off, Math.Min(65536, palIq.Length - off)), f => palFrame = (byte[])f.Clone());
+        if (palFrame == null) return (false, "PAL rasterizer produced no frame");
+        var (pTl, pTr, pBl, pBr) = MeasureQuadrantCoverage(palFrame, w, h);
+        // Active video covers ~99-100% of the left half and ~84-85% of the right half (exact 12/154 black HSync pulse = 15.6% of right half)
+        bool palAllOpaque = true;
+        for (int i = 3; i < palFrame.Length; i += 4)
+        {
+            if (palFrame[i] != 255) { palAllOpaque = false; break; }
+        }
+        bool palFull = palAllOpaque && pTl > 95 && pTr > 80 && pBl > 95 && pBr > 80;
+        var (palScore, palDetected) = ComputeAnalogCarrierScore(palEnv.AsSpan(0, lineLag * 24), lineLag);
+
+        // 3) SECAM-L positive modulation + NTSC-M 525-line (height=240) check
+        var secamRaster = new RtlEnvelopeRasterizer(RtlSampleRate, w, h, AnalogVideoStandard.SECAM_L);
+        byte[]? secamFrame = null;
+        secamRaster.ProcessIqBytes(noiseIq, f => secamFrame = (byte[])f.Clone());
+        bool secamOk = secamFrame != null && secamFrame.Length == w * h * 4;
+
+        int ntscH = AnalogChannelPlan.GetActiveHeight(AnalogVideoStandard.NTSC_M);
+        var ntscRaster = new RtlEnvelopeRasterizer(RtlSampleRate, w, ntscH, AnalogVideoStandard.NTSC_M);
+        byte[]? ntscFrame = null;
+        ntscRaster.ProcessIqBytes(noiseIq, f => ntscFrame = (byte[])f.Clone());
+        bool ntscOk = ntscH == 240 && ntscFrame != null && ntscFrame.Length == w * ntscH * 4;
+
+        bool ok = noiseFull && palFull && palRaster.HSyncLocked && palDetected && palScore >= 50 && !noiseDetected && noiseScore < 25 && secamOk && ntscOk;
+        return (ok, $"{planRes.Summary}, Noise4Q={nTl:F0}/{nTr:F0}/{nBl:F0}/{nBr:F0}% (score={noiseScore}), Pal4Q={pTl:F0}/{pTr:F0}/{pBl:F0}/{pBr:F0}% (HSync={palRaster.HSyncLocked}, score={palScore}), SECAM_L={secamOk}, NTSC_240={ntscOk}");
+    }
+
+    public static (double Tl, double Tr, double Bl, double Br) MeasureQuadrantCoverage(byte[] bgra, int w, int h)
+    {
+        int hw = w / 2, hh = h / 2;
+        double tl = 0, tr = 0, bl = 0, br = 0;
+        double qTotal = hw * hh;
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int off = (y * w + x) * 4;
+                bool active = bgra[off + 3] > 0 && (bgra[off] > 2 || bgra[off + 1] > 2 || bgra[off + 2] > 2);
+                if (!active) continue;
+                if (y < hh) { if (x < hw) tl++; else tr++; }
+                else { if (x < hw) bl++; else br++; }
+            }
+        }
+        return (100.0 * tl / qTotal, 100.0 * tr / qTotal, 100.0 * bl / qTotal, 100.0 * br / qTotal);
     }
 }

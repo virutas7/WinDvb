@@ -14,7 +14,11 @@ public enum AnalogVideoStandard
     PAL_M,
     PAL_Nc,
     SECAM_L,
-    NTSC_M
+    SECAM_DK,
+    NTSC_M,
+    NTSC_J,
+    PAL_BG_AU,
+    PAL_BG_IT
 }
 
 public enum AnalogInputSource
@@ -86,7 +90,7 @@ public sealed class Tm6010Controller
     public bool IsRadioMode { get; private set; }
     public AnalogVideoStandard CurrentStandard { get; private set; } = AnalogVideoStandard.PAL_BG;
     public int VideoWidth => 720;
-    public int VideoHeight => CurrentStandard is AnalogVideoStandard.NTSC_M or AnalogVideoStandard.PAL_M ? 480 : 576;
+    public int VideoHeight => CurrentStandard is AnalogVideoStandard.NTSC_M or AnalogVideoStandard.NTSC_J or AnalogVideoStandard.PAL_M ? 480 : 576;
 
     private readonly Action<string> _log;
 
@@ -435,7 +439,7 @@ public sealed class Tm6010Controller
 
     private static byte[,] GetStdRegs(AnalogVideoStandard std, bool svideo) => std switch
     {
-        AnalogVideoStandard.NTSC_M => new byte[,]
+        AnalogVideoStandard.NTSC_M or AnalogVideoStandard.NTSC_J => new byte[,]
         {
             {0x3F, 0x01}, {0x00, (byte)(svideo ? 0x01 : 0x00)}, {0x01, 0x0F}, {0x02, 0x5F},
             {0x03, (byte)(svideo ? 0x03 : 0x00)}, {0x07, (byte)(svideo ? 0x30 : 0x31)},
@@ -488,8 +492,9 @@ public sealed class Tm6010Controller
 
         byte areg05 = std switch
         {
-            AnalogVideoStandard.NTSC_M or AnalogVideoStandard.PAL_M => 0x23,
+            AnalogVideoStandard.NTSC_M or AnalogVideoStandard.NTSC_J or AnalogVideoStandard.PAL_M or AnalogVideoStandard.PAL_Nc => 0x23,
             AnalogVideoStandard.SECAM_L => 0x01,
+            AnalogVideoStandard.PAL_DK or AnalogVideoStandard.SECAM_DK => 0x09,
             _ => 0x11
         };
 
@@ -530,10 +535,11 @@ public sealed class Tm6010Controller
         // Hardware PAL-B/G 5.5 MHz A2 FM SIF demodulator with -14 dB headroom (zero clipping)
         byte r05 = std switch
         {
-            AnalogVideoStandard.PAL_DK => 0x09,
-            AnalogVideoStandard.SECAM_L => 0x0A,
-            AnalogVideoStandard.NTSC_M or AnalogVideoStandard.PAL_M => 0x23,
-            _ => 0x05 // PAL-B/G / PAL-I 5.5 MHz FM
+            AnalogVideoStandard.PAL_DK or AnalogVideoStandard.SECAM_DK => 0x09, // 6.5 MHz FM
+            AnalogVideoStandard.SECAM_L => 0x0A, // 6.5 MHz AM
+            AnalogVideoStandard.PAL_I => 0x07, // 6.0 MHz FM
+            AnalogVideoStandard.NTSC_M or AnalogVideoStandard.NTSC_J or AnalogVideoStandard.PAL_M or AnalogVideoStandard.PAL_Nc => 0x23, // 4.5 MHz FM
+            _ => 0x05 // PAL-B/G 5.5 MHz FM
         };
         SetReg(0x08, 0x01, 0x00);
         SetReg(0x08, 0xF0, 0x62);

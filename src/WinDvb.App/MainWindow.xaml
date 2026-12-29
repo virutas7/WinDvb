@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
         xmlns:loc="clr-namespace:WinDvb.App.Localization"
-        Title="WinDvb 4.3.0"
+        Title="WinDvb 4.3.1"
         Icon="windvb.ico"
         Width="1400" Height="860"
         MinWidth="1080" MinHeight="700"
@@ -764,7 +764,7 @@
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <Button Style="{StaticResource PrimaryButton}" Content="{Binding CheckNow}" Margin="0,0,10,0" Click="OnCheckUpdatesNow"/>
                                 <Button x:Name="BtnInstallUpdate" Style="{StaticResource DarkButton}" Content="{Binding InstallUpdate}" Visibility="Collapsed" Margin="0,0,12,0" Click="OnInstallUpdate"/>
-                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v4.3.0" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
+                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v4.3.1" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -817,7 +817,7 @@
                         <StackPanel>
                             <TextBlock Text="Open-Source Credits &amp; Attributions (GPL-3.0)" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
                             <TextBlock FontSize="12" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" LineHeight="19">
-                                WinDvb v4.3.0 — open-source desktop TV &amp; radio receiver (GPL-3.0). Built with contributions and reference drivers from:&#x0a;
+                                WinDvb v4.3.1 — open-source desktop TV &amp; radio receiver (GPL-3.0). Built with contributions and reference drivers from:&#x0a;
                                 • signalwareltd/AndroidDvbDriver (RTL2832U, CXUSB Si2168/Si2157, AF9035/IT9135)&#x0a;
                                 • osmocom/rtl-sdr &amp; rtlsdrblog/rtl-sdr-blog (Blog V4 28.8 MHz R828D tuning)&#x0a;
                                 • AlbrechtL/welle.io (DAB / DAB+ Mode I OFDM &amp; FIC architecture)&#x0a;
@@ -1334,9 +1334,21 @@
                                 <Button Style="{StaticResource DarkButton}" Content="📷 Local PNG Snapshot" Padding="10,6" Click="OnAnalogSnapshotClick" Margin="0,0,0,8"/>
                             </StackPanel>
 
-                            <!-- RF Tuner Panel (TM6010 HW Color / RTL2832 Envelope Beta) -->
+                            <!-- RF Tuner Panel (TM6010 HW Color / RTL2832 Envelope Full-Frame) -->
                             <StackPanel x:Name="PanelAnalogRf">
-                            <TextBlock Text="Frequency (MHz)" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,0,0,4"/>
+                            <TextBlock Text="Broadcast Channel" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,0,0,4"/>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Style="{StaticResource DarkButton}" Content="◀ Ch-" Padding="9,5" Click="OnAnalogChDown" ToolTip="Previous channel preset"/>
+                                <ComboBox x:Name="CmbAnalogChannel" Grid.Column="1" Margin="6,0" SelectionChanged="OnAnalogPresetSelected"/>
+                                <Button Grid.Column="2" Style="{StaticResource DarkButton}" Content="Ch+ ▶" Padding="9,5" Click="OnAnalogChUp" ToolTip="Next channel preset"/>
+                            </Grid>
+
+                            <TextBlock Text="Fine Frequency (MHz)" FontSize="11.5" Foreground="{StaticResource TextMuted}" Margin="0,0,0,4"/>
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
@@ -1356,7 +1368,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="Standard" FontSize="11.5" Foreground="{StaticResource TextMuted}" Margin="0,0,0,3"/>
-                                    <ComboBox x:Name="CmbAnalogStd"/>
+                                    <ComboBox x:Name="CmbAnalogStd" SelectionChanged="OnAnalogStdChanged"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Text="Input" FontSize="11.5" Foreground="{StaticResource TextMuted}" Margin="0,0,0,3"/>
@@ -1383,12 +1395,11 @@
                                     <ColumnDefinition Width="8"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <Button Grid.Column="0" Style="{StaticResource DarkButton}" Content="Scan VHF+UHF" Click="OnAnalogScanClick"/>
+                                <Button Grid.Column="0" Style="{StaticResource DarkButton}" Content="Auto-Scan Channels" Click="OnAnalogScanClick" ToolTip="Scans all preset channels for the selected standard (TM6010 &amp; RTL2832U)"/>
                                 <Button Grid.Column="2" Style="{StaticResource DarkButton}" Content="📷 Local PNG" Padding="10,6" Click="OnAnalogSnapshotClick"/>
                             </Grid>
 
                             <ProgressBar x:Name="PbAnalogScan" Height="5" Maximum="100" Value="0" Margin="0,0,0,4"/>
-                            <TextBlock x:Name="TxtAnalogStatus" Text="Ready" FontSize="11" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,0,0,10"/>
 
                             <!-- Color Controls -->
                             <TextBlock Text="Hardware Picture Controls" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
@@ -1422,8 +1433,9 @@
                             </ListBox>
                             </StackPanel>
 
-                            <!-- Shared Audio Volume/Mute (visible in both RF Tuner and DirectShow modes) -->
-                            <Grid Margin="0,12,0,0">
+                            <!-- Shared Status + Audio Volume/Mute (visible in both RF Tuner and DirectShow modes) -->
+                            <TextBlock x:Name="TxtAnalogStatus" Text="Ready" FontSize="11" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,10,0,6"/>
+                            <Grid Margin="0,0,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>

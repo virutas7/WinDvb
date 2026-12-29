@@ -23,7 +23,7 @@ namespace WinDvb.Installer;
 public partial class SetupWindow : Window
 {
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
-    private const string SetupVersion = "4.3.0";
+    private const string SetupVersion = "4.3.1";
 
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);

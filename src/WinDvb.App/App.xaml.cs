@@ -38,6 +38,12 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Any(a => a.Equals("--test-rtl-analog", StringComparison.OrdinalIgnoreCase)))
+        {
+            RunLiveRtlAnalogTestAndExit();
+            return;
+        }
+
         if (e.Args.Any(a => a.Equals("--install-driver", StringComparison.OrdinalIgnoreCase)))
         {
             Settings = AppSettings.Load();
@@ -145,6 +151,7 @@ public partial class App : Application
         Check("Localization (15 Languages + Auto-Detect + Fallback)", Strings.RunSelfTest());
         Check("TelemetryService (Sanitize + Dedup Window)", TelemetryService.RunSelfTest());
         Check("WinDvbEngine.BuildScanPlan (EU VHF+UHF + T2/C)", WinDvbEngine.RunScanPlanSelfTest());
+        Check("AnalogEngine (11 World Standards + Full-Frame 4Q + Scan)", AnalogEngine.RunSelfTest());
 
         var phys = DvbDeviceRegistry.DiscoverAllPhysicalTuners();
         lines.Add($"[INFO] Physical USB Tuners Detected: {phys.Count}");
@@ -254,6 +261,86 @@ public partial class App : Application
 
         string report = string.Join(Environment.NewLine, lines);
         File.WriteAllText(Path.Combine(Path.GetTempPath(), "windvb_hvr900h_test.txt"), report);
+        Console.WriteLine(report);
+        Shutdown(allOk ? 0 : 1);
+    }
+
+    private void RunLiveRtlAnalogTestAndExit()
+    {
+        var lines = new List<string>();
+        bool allOk = false;
+        try
+        {
+            var devs = DvbDeviceRegistry.DiscoverDevices();
+            var rtlInfo = devs.FirstOrDefault(d => string.Equals(d.DriverFamily, "RTL2832", StringComparison.OrdinalIgnoreCase));
+            if (rtlInfo == null)
+            {
+                lines.Add("[FAIL] No RTL2832U / Blog V4 WinUSB device detected.");
+            }
+            else
+            {
+                lines.Add($"[INFO] Found: {rtlInfo.DisplayName}");
+                using var rtl = new WinDvb.Core.Drivers.Rtl28xx.Rtl2832Device(rtlInfo);
+                rtl.Open();
+                bool biasSafe = rtl.BiasTeeSafelyOff;
+                lines.Add($"[{(biasSafe ? "PASS" : "FAIL")}] RTL Open & Bias-T Safety: {rtl.DebugInfo} BiasTeeSafelyOff={biasSafe}");
+                allOk = biasSafe;
+
+                using var analog = new AnalogEngine();
+                byte[]? lastFrame = null;
+                int lastW = 0, lastH = 0;
+                int cbCount = 0;
+                object fLock = new();
+                analog.BgraFrameReady += (buf, w, h) =>
+                {
+                    lock (fLock)
+                    {
+                        if (lastFrame == null || lastFrame.Length != w * h * 4)
+                            lastFrame = new byte[w * h * 4];
+                        Buffer.BlockCopy(buf, 0, lastFrame, 0, w * h * 4);
+                        lastW = w;
+                        lastH = h;
+                        cbCount++;
+                    }
+                };
+
+                // 1) Full-frame live capture @ PAL E21 (471.25 MHz) for 2.5 s
+                analog.StartRtlExperimental(rtl, 471_250_000L, AnalogVideoStandard.PAL_BG);
+                Thread.Sleep(2500);
+                var snap = analog.GetSnapshot();
+                analog.Stop();
+
+                double qTl = 0, qTr = 0, qBl = 0, qBr = 0;
+                byte[]? frameSnap;
+                int fw, fh;
+                lock (fLock) { frameSnap = lastFrame; fw = lastW; fh = lastH; }
+                if (frameSnap != null && fw > 0 && fh > 0)
+                    (qTl, qTr, qBl, qBr) = AnalogEngine.MeasureQuadrantCoverage(frameSnap, fw, fh);
+
+                bool full4Q = fw == 384 && fh == 288 && snap.FramesCount >= 10 && qTl > 95 && qTr > 95 && qBl > 95 && qBr > 95;
+                lines.Add($"[{(full4Q ? "PASS" : "FAIL")}] Live RTL Analog E21 (471.25 MHz): frames={snap.FramesCount} (cb={cbCount}) {fw}x{fh} fps={snap.Fps} 4Q={qTl:F1}/{qTr:F1}/{qBl:F1}/{qBr:F1}% ADC={snap.AdcEnv} H={snap.HSyncLock} V={snap.VSyncLock}");
+                allOk &= full4Q;
+
+                // 2) Multi-channel standard-based live scan (first 5 PAL-B/G presets)
+                analog.StartAnalogScan(rtl, AnalogVideoStandard.PAL_BG, maxChannels: 5);
+                var sw = Stopwatch.StartNew();
+                while (analog.IsScanning && sw.Elapsed.TotalSeconds < 12)
+                    Thread.Sleep(150);
+                var scanSnap = analog.GetSnapshot();
+                analog.Stop();
+                bool scanOk = !scanSnap.Scanning && scanSnap.ScanPct == 100;
+                lines.Add($"[{(scanOk ? "PASS" : "FAIL")}] Live RTL Analog Scan (5 PAL-B/G presets): pct={scanSnap.ScanPct}% found={scanSnap.FoundCount} elapsed={sw.Elapsed.TotalSeconds:F2}s text='{scanSnap.ScanText}'");
+                allOk &= scanOk;
+            }
+        }
+        catch (Exception ex)
+        {
+            lines.Add($"[FAIL] Exception: {ex}");
+            allOk = false;
+        }
+
+        string report = string.Join(Environment.NewLine, lines);
+        File.WriteAllText(Path.Combine(Path.GetTempPath(), "windvb_rtl_analog_test.txt"), report);
         Console.WriteLine(report);
         Shutdown(allOk ? 0 : 1);
     }

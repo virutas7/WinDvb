@@ -14,6 +14,7 @@ namespace WinDvb.App;
 public partial class MainWindow
 {
     private bool _analogUiInit;
+    private bool _analogPresetSyncing;
     private bool _analogMuted;
     private bool _analogEventsWired;
     private bool _analogDirectShowMode;
@@ -22,6 +23,7 @@ public partial class MainWindow
     private int _pendingAnalogW, _pendingAnalogH;
     private readonly object _analogFrameLock = new();
     private int _analogRenderPending;
+    private int _dshowRefreshSeq;
     private string _lastAnalogListSig = "";
 
     private LibVLCSharp.Shared.MediaPlayer? _dshowPlayer;
@@ -32,22 +34,31 @@ public partial class MainWindow
         if (!_analogUiInit)
         {
             _analogUiInit = true;
-            CmbAnalogStd.Items.Clear();
-            foreach (var name in Enum.GetNames<AnalogVideoStandard>())
-                CmbAnalogStd.Items.Add(new ComboBoxItem { Content = name.Replace('_', '-'), Tag = name });
-            CmbAnalogStd.SelectedIndex = 0;
+            _analogPresetSyncing = true;
+            try
+            {
+                CmbAnalogStd.Items.Clear();
+                foreach (var std in Enum.GetValues<AnalogVideoStandard>())
+                    CmbAnalogStd.Items.Add(new ComboBoxItem { Content = AnalogChannelPlan.GetStandardLabel(std), Tag = std.ToString() });
+                CmbAnalogStd.SelectedIndex = 0;
 
-            CmbAnalogInput.Items.Clear();
-            CmbAnalogInput.Items.Add(new ComboBoxItem { Content = "RF Tuner", Tag = "TV_Tuner" });
-            CmbAnalogInput.Items.Add(new ComboBoxItem { Content = "Composite (CVBS)", Tag = "Composite" });
-            CmbAnalogInput.Items.Add(new ComboBoxItem { Content = "S-Video (Y/C)", Tag = "SVideo" });
-            CmbAnalogInput.SelectedIndex = 0;
+                CmbAnalogInput.Items.Clear();
+                CmbAnalogInput.Items.Add(new ComboBoxItem { Content = "RF Tuner", Tag = "TV_Tuner" });
+                CmbAnalogInput.Items.Add(new ComboBoxItem { Content = "Composite (CVBS)", Tag = "Composite" });
+                CmbAnalogInput.Items.Add(new ComboBoxItem { Content = "S-Video (Y/C)", Tag = "SVideo" });
+                CmbAnalogInput.SelectedIndex = 0;
 
-            CmbAnalogAudio.Items.Clear();
-            CmbAnalogAudio.Items.Add(new ComboBoxItem { Content = "SIF1 (TV Audio)", Tag = "SIF1" });
-            CmbAnalogAudio.Items.Add(new ComboBoxItem { Content = "ADC1 (Line In)", Tag = "ADC1" });
-            CmbAnalogAudio.Items.Add(new ComboBoxItem { Content = "ADC2 (Aux In)", Tag = "ADC2" });
-            CmbAnalogAudio.SelectedIndex = 0;
+                CmbAnalogAudio.Items.Clear();
+                CmbAnalogAudio.Items.Add(new ComboBoxItem { Content = "SIF1 (TV Audio)", Tag = "SIF1" });
+                CmbAnalogAudio.Items.Add(new ComboBoxItem { Content = "ADC1 (Line In)", Tag = "ADC1" });
+                CmbAnalogAudio.Items.Add(new ComboBoxItem { Content = "ADC2 (Aux In)", Tag = "ADC2" });
+                CmbAnalogAudio.SelectedIndex = 0;
+            }
+            finally
+            {
+                _analogPresetSyncing = false;
+            }
+            PopulateAnalogChannelPresets(471_250_000L);
         }
 
         if (!_analogEventsWired)
@@ -73,9 +84,11 @@ public partial class MainWindow
 
     private async Task RefreshDirectShowDevicesAsync()
     {
+        int seq = Interlocked.Increment(ref _dshowRefreshSeq);
         var (vids, auds) = await Task.Run(() => (
             DirectShowAnalogHelper.EnumerateVideoDevices(),
             DirectShowAnalogHelper.EnumerateAudioDevices()));
+        if (seq != _dshowRefreshSeq || _isClosing) return;
 
         CmbDshowVideo.Items.Clear();
         CmbDshowAudio.Items.Clear();
@@ -89,7 +102,7 @@ public partial class MainWindow
 
     private void RefreshDirectShowDevices() => _ = RefreshDirectShowDevicesAsync();
 
-    private void OnAnalogSourceModeChanged(object sender, RoutedEventArgs e)
+    private async void OnAnalogSourceModeChanged(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded) return;
         _analogDirectShowMode = RbAnalogDshow.IsChecked == true;
@@ -98,12 +111,18 @@ public partial class MainWindow
 
         if (_analogDirectShowMode)
         {
-            _engine.StopAnalog();
             ImgAnalogVideo.Visibility = Visibility.Collapsed;
             RefreshDirectShowDevices();
             TxtAnalogModeBadge.Text = "DIRECTSHOW / UVC";
             TxtAnalogStandby.Text = "Select a DirectShow / UVC capture device (EasyCAP, EM28xx, CX231xx, USB-Live2, AV-to-USB) and press Start Capture.";
             TxtAnalogStandby.Visibility = Visibility.Visible;
+            if (!_hwBusy)
+            {
+                _hwBusy = true;
+                try { await Task.Run(() => _engine.StopAnalog()); }
+                catch { }
+                finally { _hwBusy = false; }
+            }
         }
         else
         {
@@ -111,14 +130,14 @@ public partial class MainWindow
             VlcAnalogView.Visibility = Visibility.Collapsed;
             ImgAnalogVideo.Visibility = Visibility.Visible;
             TxtAnalogModeBadge.Text = "STANDBY";
-            TxtAnalogStandby.Text = "Analog TV ready (Hauppauge HVR-900H / TM6010 hardware color · RTL2832U envelope beta).\nPress Start to begin capture.";
+            TxtAnalogStandby.Text = "Analog TV ready (Hauppauge HVR-900H / TM6010 hardware color · RTL2832U full-frame envelope).\nPress Start to begin capture.";
             TxtAnalogStandby.Visibility = Visibility.Visible;
         }
     }
 
     private void OnRefreshDshowClick(object sender, RoutedEventArgs e) => RefreshDirectShowDevices();
 
-    private void OnDshowStartClick(object sender, RoutedEventArgs e)
+    private async void OnDshowStartClick(object sender, RoutedEventArgs e)
     {
         if (_libVlc == null)
         {
@@ -130,13 +149,16 @@ public partial class MainWindow
             MessageBox.Show("No DirectShow / UVC capture device selected.", "WinDvb Analog Capture", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
+        if (_hwBusy) return;
 
         string adev = (CmbDshowAudio.SelectedIndex > 0 && CmbDshowAudio.SelectedItem is string a) ? a : "none";
+        _hwBusy = true;
         try
         {
             StopPlayer();
-            _engine.StopAnalog();
             StopDirectShowCapture();
+            await Task.Run(() => _engine.StopAnalog());
+            if (_isClosing || !_analogDirectShowMode) return;
 
             _dshowPlayer = new LibVLCSharp.Shared.MediaPlayer(_libVlc)
             {
@@ -164,6 +186,10 @@ public partial class MainWindow
         catch (Exception ex)
         {
             MessageBox.Show(ex.Message, "WinDvb DirectShow Capture", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _hwBusy = false;
         }
     }
 
@@ -272,6 +298,71 @@ public partial class MainWindow
         Enum.TryParse<AudioMuxSource>((CmbAnalogAudio.SelectedItem as ComboBoxItem)?.Tag as string, out var s)
             ? s : AudioMuxSource.SIF1;
 
+    private void PopulateAnalogChannelPresets(long preferredFreqHz)
+    {
+        var std = GetSelectedAnalogStd();
+        var presets = AnalogChannelPlan.GetChannels(std);
+        _analogPresetSyncing = true;
+        try
+        {
+            CmbAnalogChannel.Items.Clear();
+            foreach (var ch in presets)
+                CmbAnalogChannel.Items.Add(new ComboBoxItem { Content = ch.DisplayLabel, Tag = ch.VisionCarrierHz });
+            int idx = AnalogChannelPlan.FindNearestIndex(std, preferredFreqHz);
+            if (idx >= 0 && idx < CmbAnalogChannel.Items.Count)
+                CmbAnalogChannel.SelectedIndex = idx;
+        }
+        finally
+        {
+            _analogPresetSyncing = false;
+        }
+    }
+
+    private void OnAnalogStdChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_analogUiInit || _analogPresetSyncing) return;
+        string raw = (TxtAnalogFreq.Text ?? "471.25").Trim().Replace(',', '.');
+        long curHz = double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
+            ? (long)Math.Round(v * 1_000_000.0) : 471_250_000L;
+        PopulateAnalogChannelPresets(curHz);
+        if (CmbAnalogChannel.SelectedItem is ComboBoxItem ci && ci.Tag is long chHz)
+        {
+            TxtAnalogFreq.Text = (chHz / 1_000_000.0).ToString("F2", CultureInfo.InvariantCulture);
+            if (_engine.Analog.IsActive && !_engine.Analog.IsScanning)
+                StartAnalogFrequency(chHz / 1_000_000.0);
+        }
+    }
+
+    private void OnAnalogPresetSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_analogUiInit || _analogPresetSyncing) return;
+        if (CmbAnalogChannel.SelectedItem is ComboBoxItem ci && ci.Tag is long hz)
+        {
+            double mhz = hz / 1_000_000.0;
+            TxtAnalogFreq.Text = mhz.ToString("F2", CultureInfo.InvariantCulture);
+            if (_engine.Analog.IsActive && !_engine.Analog.IsScanning)
+                StartAnalogFrequency(mhz);
+        }
+    }
+
+    private void OnAnalogChDown(object sender, RoutedEventArgs e) => StepAnalogPreset(-1);
+    private void OnAnalogChUp(object sender, RoutedEventArgs e) => StepAnalogPreset(+1);
+
+    private void StepAnalogPreset(int delta)
+    {
+        if (_hwBusy || CmbAnalogChannel.Items.Count == 0) return;
+        int next = CmbAnalogChannel.SelectedIndex + delta;
+        if (next < 0) next = CmbAnalogChannel.Items.Count - 1;
+        if (next >= CmbAnalogChannel.Items.Count) next = 0;
+
+        _analogPresetSyncing = true;
+        try { CmbAnalogChannel.SelectedIndex = next; }
+        finally { _analogPresetSyncing = false; }
+
+        if (CmbAnalogChannel.SelectedItem is ComboBoxItem ci && ci.Tag is long hz)
+            StartAnalogFrequency(hz / 1_000_000.0);
+    }
+
     private void OnAnalogStartClick(object sender, RoutedEventArgs e)
     {
         string raw = (TxtAnalogFreq.Text ?? "471.25").Trim().Replace(',', '.');
@@ -293,50 +384,62 @@ public partial class MainWindow
             var std = GetSelectedAnalogStd();
             var input = GetSelectedAnalogInput();
             var amux = GetSelectedAnalogAudio();
-            bool swapUv = ChkAnalogSwapUv.IsChecked == true;
-            float vol = (float)(SldAnalogVol.Value / 100.0);
-            bool muted = _analogMuted;
+            _engine.Analog.SwapUv = ChkAnalogSwapUv.IsChecked == true;
+            _engine.Analog.SetAudioVolume((float)(SldAnalogVol.Value / 100.0), _analogMuted);
             long hz = (long)Math.Round(mhz * 1_000_000.0);
 
             ImgAnalogVideo.Visibility = Visibility.Visible;
             TxtAnalogStandby.Text = $"Starting Analog TV @ {mhz:F2} MHz...";
             TxtAnalogStandby.Visibility = Visibility.Visible;
-            await Task.Run(() =>
-            {
-                _engine.StartAnalogTv(hz, std, input, amux);
-                _engine.Analog.SwapUv = swapUv;
-                _engine.Analog.SetAudioVolume(vol, muted);
-            });
-            TxtAnalogStatus.Text = $"Active @ {mhz:F2} MHz ({std})";
+            await Task.Run(() => _engine.StartAnalogTv(hz, std, input, amux));
+            TxtAnalogStatus.Text = $"Active @ {mhz:F2} MHz ({AnalogChannelPlan.GetStandardLabel(std)})";
         }
         catch (Exception ex)
         {
+            TxtAnalogStandby.Text = $"Failed to start Analog TV: {ex.Message}";
+            TxtAnalogStandby.Visibility = Visibility.Visible;
             MessageBox.Show(ex.Message, "WinDvb Analog TV", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { _hwBusy = false; }
     }
 
-    private void OnAnalogStopClick(object sender, RoutedEventArgs e)
+    private async void OnAnalogStopClick(object sender, RoutedEventArgs e)
     {
-        _engine.StopAnalog();
-        TxtAnalogStandby.Text = "Analog TV stopped. Press Start to capture.";
-        TxtAnalogStandby.Visibility = Visibility.Visible;
-        TxtAnalogStatus.Text = "Stopped";
+        if (_hwBusy) return;
+        _hwBusy = true;
+        try
+        {
+            await Task.Run(() => _engine.StopAnalog());
+            TxtAnalogStandby.Text = "Analog TV stopped. Press Start to capture.";
+            TxtAnalogStandby.Visibility = Visibility.Visible;
+            TxtAnalogStatus.Text = "Stopped";
+            PbAnalogScan.Value = 0;
+        }
+        finally { _hwBusy = false; }
     }
 
-    private void OnAnalogScanClick(object sender, RoutedEventArgs e)
+    private async void OnAnalogScanClick(object sender, RoutedEventArgs e)
     {
+        if (_hwBusy) return;
+        _hwBusy = true;
         try
         {
             StopDirectShowCapture();
             StopPlayer();
-            _engine.StartAnalogScan(GetSelectedAnalogStd());
-            TxtAnalogStatus.Text = "Scanning VHF + UHF analog carriers...";
+            var std = GetSelectedAnalogStd();
+            ImgAnalogVideo.Visibility = Visibility.Visible;
+            TxtAnalogStandby.Text = $"Scanning {AnalogChannelPlan.GetStandardLabel(std)} channels...";
+            TxtAnalogStandby.Visibility = Visibility.Visible;
+            TxtAnalogStatus.Text = $"Scanning {AnalogChannelPlan.GetStandardLabel(std)} channels...";
+            await Task.Run(() => _engine.StartAnalogScan(std));
         }
         catch (Exception ex)
         {
+            TxtAnalogStandby.Text = $"Analog scan failed: {ex.Message}";
+            TxtAnalogStandby.Visibility = Visibility.Visible;
             MessageBox.Show(ex.Message, "WinDvb Analog TV", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+        finally { _hwBusy = false; }
     }
 
     private void OnAnalogStepDown(object sender, RoutedEventArgs e)
@@ -355,15 +458,20 @@ public partial class MainWindow
 
     private void OnAnalogSnapshotClick(object sender, RoutedEventArgs e)
     {
-        if (_analogDirectShowMode && _dshowPlayer != null)
+        if (_analogDirectShowMode)
         {
+            if (_dshowPlayer == null)
+            {
+                MessageBox.Show("DirectShow capture is not active.", "WinDvb Snapshot", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
             try
             {
                 string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "WinDvb");
                 Directory.CreateDirectory(dir);
                 string file = Path.Combine(dir, $"WinDvb_Capture_{DateTime.Now:yyyyMMdd_HHmmss}.png");
-                _dshowPlayer.TakeSnapshot(0, file, 0, 0);
-                TxtAnalogStatus.Text = $"Saved local snapshot: {Path.GetFileName(file)}";
+                bool ok = _dshowPlayer.TakeSnapshot(0, file, 0, 0);
+                TxtAnalogStatus.Text = ok ? $"Saved local snapshot: {Path.GetFileName(file)}" : "Snapshot failed (no active video frame).";
             }
             catch (Exception ex)
             {
@@ -435,8 +543,28 @@ public partial class MainWindow
 
     private void OnAnalogChannelSelected(object sender, SelectionChangedEventArgs e)
     {
+        if (_hwBusy) return;
         if (LstAnalogChannels.SelectedItem is SavedAnalogChannel ch)
+        {
+            if (Enum.TryParse<AnalogVideoStandard>(ch.Standard, out var chStd))
+            {
+                _analogPresetSyncing = true;
+                try
+                {
+                    for (int i = 0; i < CmbAnalogStd.Items.Count; i++)
+                    {
+                        if (CmbAnalogStd.Items[i] is ComboBoxItem ci && string.Equals(ci.Tag as string, chStd.ToString(), StringComparison.OrdinalIgnoreCase))
+                        {
+                            CmbAnalogStd.SelectedIndex = i;
+                            break;
+                        }
+                    }
+                }
+                finally { _analogPresetSyncing = false; }
+                PopulateAnalogChannelPresets(ch.FrequencyHz);
+            }
             StartAnalogFrequency(ch.FrequencyMhz);
+        }
     }
 
     private void ReloadSavedAnalogList(bool force = false)
