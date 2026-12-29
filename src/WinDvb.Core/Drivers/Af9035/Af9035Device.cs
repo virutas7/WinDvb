@@ -300,6 +300,8 @@ public sealed class Af9035Device : IDvbDevice
 
         lock (_cmdLock)
         {
+            var usb = _usb;
+            if (usb == null) throw new InvalidOperationException("USB handle closed.");
             byte[] sbuf = new byte[MaxXferSize];
             sbuf[0] = (byte)(ReqHdrLen + oWlen + ChecksumLen - 1);
             sbuf[1] = (byte)mbox;
@@ -316,7 +318,7 @@ public sealed class Af9035Device : IDvbDevice
 
             byte[] outPkt = new byte[wlen];
             Array.Copy(sbuf, outPkt, wlen);
-            int n = _usb.WriteBulk(EpCtrlOut, outPkt, outPkt.Length, out int wErr);
+            int n = usb.WriteBulk(EpCtrlOut, outPkt, outPkt.Length, out int wErr);
             if (n != outPkt.Length)
                 throw new IOException($"AF9035 bulk write failed (cmd=0x{cmd:X2}, err={wErr}).");
 
@@ -324,16 +326,23 @@ public sealed class Af9035Device : IDvbDevice
 
             int read = 0;
             byte[] tmp = new byte[rlen];
-            while (read < rlen)
+            int actualLen = rlen;
+            while (read < actualLen)
             {
-                int r = _usb.ReadBulk(EpCtrlIn, tmp, rlen - read, out int rErr);
+                int r = usb.ReadBulk(EpCtrlIn, tmp, actualLen - read, out int rErr);
                 if (r <= 0) throw new IOException($"AF9035 bulk read failed (cmd=0x{cmd:X2}, err={rErr}).");
                 Array.Copy(tmp, 0, sbuf, read, r);
                 read += r;
+                // AF9035 firmware returns a short 5-byte frame (sbuf[0] == 4, sbuf[2] != 0) on error
+                if (read >= 3 && sbuf[2] != 0)
+                {
+                    int frameLen = sbuf[0] + 1;
+                    if (frameLen >= 5 && frameLen < actualLen) actualLen = frameLen;
+                }
             }
 
-            ushort exp = ComputeChecksum(sbuf, rlen - 2);
-            ushort got = (ushort)((sbuf[rlen - 2] << 8) | sbuf[rlen - 1]);
+            ushort exp = ComputeChecksum(sbuf, actualLen - 2);
+            ushort got = (ushort)((sbuf[actualLen - 2] << 8) | sbuf[actualLen - 1]);
             if (exp != got)
                 throw new IOException($"AF9035 checksum mismatch on cmd=0x{cmd:X2} (got 0x{got:X4}, expected 0x{exp:X4}).");
             if (sbuf[2] != 0)
@@ -382,10 +391,11 @@ public sealed class Af9035Device : IDvbDevice
 
     public void Tune(long frequencyHz, int bandwidthHz, DeliverySystem system)
     {
-        if (!_opened || _demod == null || _usb == null)
+        var usb = _usb;
+        if (!_opened || _demod == null || usb == null)
             throw new InvalidOperationException("AF9035 device not opened.");
         _demod.SetParams(frequencyHz, bandwidthHz, system, _tuner);
-        _usb.ResetBulkPipe(EpTsIn);
+        usb.ResetBulkPipe(EpTsIn);
     }
 
     public void SetBlogV4Options(int vgaCode, bool notchEnabled) { }
@@ -399,8 +409,9 @@ public sealed class Af9035Device : IDvbDevice
 
     public int ReadTsBulk(byte[] buffer, int length, out int win32Error)
     {
-        if (_usb == null) { win32Error = 6; return -1; }
-        return _usb.ReadBulk(EpTsIn, buffer, length, out win32Error);
+        var usb = _usb;
+        if (usb == null) { win32Error = 6; return -1; }
+        return usb.ReadBulk(EpTsIn, buffer, length, out win32Error);
     }
 
     public void ResetTsPipe() => _usb?.ResetBulkPipe(EpTsIn);
@@ -408,13 +419,16 @@ public sealed class Af9035Device : IDvbDevice
 
     public void Dispose()
     {
-        if (_opened)
+        lock (_cmdLock)
         {
-            try { _tuner?.Sleep(); } catch { }
-            try { _demod?.Sleep(); } catch { }
-            _opened = false;
+            if (_opened)
+            {
+                try { _tuner?.Sleep(); } catch { }
+                try { _demod?.Sleep(); } catch { }
+                _opened = false;
+            }
+            _usb?.Dispose();
+            _usb = null;
         }
-        _usb?.Dispose();
-        _usb = null;
     }
 }

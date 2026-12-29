@@ -152,6 +152,7 @@ public sealed class R82xxTuner
             }
             mixDiv <<= 1;
         }
+        if (mixDiv > 64) { mixDiv = 64; divNum = 5; }
 
         byte[] data = ReadRegs(0x00, 5);
         int vcoFineTune = (data[4] & 0x30) >> 4;
@@ -160,6 +161,7 @@ public sealed class R82xxTuner
             if (vcoFineTune > 2) divNum--;
             else if (vcoFineTune < 2) divNum++;
             divNum = Math.Clamp(divNum, 0, 5);
+            mixDiv = 2 << divNum;
         }
         WriteRegMask(0x10, divNum << 5, 0xe0);
 
@@ -275,7 +277,7 @@ public sealed class R82xxTuner
         WriteRegMask(0x1c, 0x00, 0x04);
         WriteRegMask(0x06, 0x00, 0x40);
         WriteRegMask(0x1a, 0x30, 0x30);
-        Thread.Sleep(250);
+        Thread.Sleep(60);
         WriteRegMask(0x1d, 0x18, 0x38);
         WriteRegMask(0x1c, mixerTop, 0x04);
         WriteRegMask(0x1e, 14, 0x1f);
@@ -452,7 +454,8 @@ public sealed class R82xxTuner
     public bool TuneSdr(long freqHz, int bwHz, bool manualGain, int gainTenthsDb)
     {
         _lastFreqHz = freqHz;
-        if (_isBlogV4) _rtl.SetGpioOutputBit(5, true); // VHF/UHF path (no HF upconverter)
+        bool hfUpconvert = _isBlogV4 && freqHz < 28_800_000L;
+        if (_isBlogV4) _rtl.SetGpioOutputBit(5, !hfUpconvert); // GPIO5=false enables built-in 28.8 MHz HF upconverter
         _rtl.SetI2cGate(true);
         try
         {
@@ -474,16 +477,19 @@ public sealed class R82xxTuner
                 _sdrStdReady = true;
             }
 
-            // Select RF input on Blog V4 triplexer: Cable1 (<250 MHz VHF/FM/DAB) vs Air (>=250 MHz UHF)
-            int airCable1In = (_isBlogV4 && freqHz < 250_000_000L) ? 0x60 : 0x00;
+            // Select RF input on Blog V4 triplexer: Cable2/HF (reg 0x06 bit3), Cable1/VHF (<250 MHz, reg 0x05=0x60), Air/UHF (0x00)
+            int airCable1In = (_isBlogV4 && !hfUpconvert && freqHz < 250_000_000L) ? 0x60 : 0x00;
             WriteRegMask(0x05, airCable1In, 0x60);
+            if (_isBlogV4)
+                WriteRegMask(0x06, hfUpconvert ? 0x08 : 0x00, 0x08);
 
             if (bwHz > 0)
                 SetBandwidthSdr(bwHz);
             else
                 IfFrequencyHz = 3_570_000L;
 
-            long loFreq = freqHz + IfFrequencyHz;
+            long effectiveRfHz = hfUpconvert ? (freqHz + 28_800_000L) : freqHz;
+            long loFreq = effectiveRfHz + IfFrequencyHz;
             SetMux(loFreq);
             bool locked = SetPll(loFreq);
 

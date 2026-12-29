@@ -23,7 +23,7 @@ namespace WinDvb.Installer;
 public partial class SetupWindow : Window
 {
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
-    private const string SetupVersion = "4.3.4";
+    private const string SetupVersion = "4.4.0";
 
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -35,17 +35,23 @@ public partial class SetupWindow : Window
     private int _page;
     private bool _busy;
     private bool _finished;
+    private string? _pendingSelfDeletePath;
 
     public SetupWindow(bool uninstallMode)
     {
         _uninstallMode = uninstallMode;
         _es = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("es", StringComparison.OrdinalIgnoreCase);
-        _installDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            "WinDvb");
+        _installDir = ResolveInstalledDir();
+        if (string.IsNullOrWhiteSpace(_installDir))
+        {
+            _installDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                "WinDvb");
+        }
 
         InitializeComponent();
         SourceInitialized += (_, _) => EnableDarkTitleBar();
+        Closing += (_, _) => SpawnPendingSelfDelete();
         TxtInstallDir.Text = _installDir;
 
         _usbPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -210,7 +216,7 @@ public partial class SetupWindow : Window
         BtnBack.Visibility = (!_uninstallMode && _page is >= 1 and <= 3) ? Visibility.Visible : Visibility.Collapsed;
         BtnCancel.Visibility = (_page == 5 || (_uninstallMode && _finished)) ? Visibility.Collapsed : Visibility.Visible;
 
-        if (_page == 3) { PollUsbTuners(); _usbPollTimer.Start(); }
+        if (_page == 3) { BtnAction.IsEnabled = true; PollUsbTuners(); _usbPollTimer.Start(); }
         else _usbPollTimer.Stop();
 
         ApplyLocalization();
@@ -338,11 +344,16 @@ public partial class SetupWindow : Window
         catch { }
     }
 
-    private void OnClose(object sender, RoutedEventArgs e) { _usbPollTimer.Stop(); Close(); }
+    private void OnClose(object sender, RoutedEventArgs e)
+    {
+        _usbPollTimer.Stop();
+        SpawnPendingSelfDelete();
+        Close();
+    }
 
     private void OnBack(object sender, RoutedEventArgs e)
     {
-        if (!_busy && _page is >= 1 and <= 3) ShowPage(_page - 1);
+        if (!_busy && _page is >= 1 and <= 4) ShowPage(_page - 1);
     }
 
     private async void OnAction(object sender, RoutedEventArgs e)
@@ -359,6 +370,7 @@ public partial class SetupWindow : Window
                     catch { try { Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = _installDir, UseShellExecute = true }); } catch { } }
                 }
             }
+            SpawnPendingSelfDelete();
             Close();
             return;
         }
@@ -414,6 +426,10 @@ public partial class SetupWindow : Window
             {
                 full = Path.Combine(full + Path.DirectorySeparatorChar, "WinDvb");
             }
+            else if (!Path.GetFileName(full).Equals("WinDvb", StringComparison.OrdinalIgnoreCase) && Directory.Exists(full) && Directory.EnumerateFileSystemEntries(full).Any())
+            {
+                full = Path.Combine(full, "WinDvb");
+            }
             _installDir = full;
             TxtInstallDir.Text = _installDir;
             ShowPage(3);
@@ -438,6 +454,7 @@ public partial class SetupWindow : Window
             {
                 _busy = false;
                 StatusText.Text = "Error: " + ex.Message;
+                BtnBack.Visibility = Visibility.Visible;
                 BtnBack.IsEnabled = true;
                 BtnCancel.IsEnabled = true;
                 MessageBox.Show(ex.Message, "WinDvb Setup", MessageBoxButton.OK, MessageBoxImage.Error);
@@ -498,18 +515,47 @@ public partial class SetupWindow : Window
                 using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("WinDvb.Installer.payload.zip")
                     ?? throw new InvalidOperationException("Embedded payload.zip not found.");
                 using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
-                for (int attempt = 1; ; attempt++)
+                // Stream per-entry extraction with real progress + record installed_files.txt manifest
+                var manifest = new List<string>();
+                string fullInstallRoot = Path.GetFullPath(_installDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                int totalEntries = Math.Max(1, zip.Entries.Count);
+                int doneEntries = 0;
+                int lastPct = 35;
+                foreach (var entry in zip.Entries)
                 {
-                    try
+                    doneEntries++;
+                    string rel = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
+                    string destPath = Path.GetFullPath(Path.Combine(fullInstallRoot, rel));
+                    if (!destPath.StartsWith(fullInstallRoot, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\') || string.IsNullOrEmpty(entry.Name))
                     {
-                        zip.ExtractToDirectory(_installDir, overwriteFiles: true);
-                        break;
+                        Directory.CreateDirectory(destPath);
+                        continue;
                     }
-                    catch (IOException) when (attempt < 5)
+                    string? dd = Path.GetDirectoryName(destPath);
+                    if (!string.IsNullOrEmpty(dd)) Directory.CreateDirectory(dd);
+                    for (int attempt = 1; ; attempt++)
                     {
-                        Thread.Sleep(500);
+                        try
+                        {
+                            entry.ExtractToFile(destPath, overwrite: true);
+                            break;
+                        }
+                        catch (IOException) when (attempt < 5)
+                        {
+                            Thread.Sleep(500);
+                        }
+                    }
+                    manifest.Add(rel);
+                    int pct = 35 + (int)(doneEntries * 46.0 / totalEntries);
+                    if (pct != lastPct)
+                    {
+                        lastPct = pct;
+                        Dispatcher.Invoke(() => ProgressBar.Value = pct);
                     }
                 }
+                File.WriteAllLines(Path.Combine(_installDir, "installed_files.txt"), manifest, System.Text.Encoding.UTF8);
 
                 Dispatcher.Invoke(() =>
                 {
@@ -635,42 +681,75 @@ public partial class SetupWindow : Window
             Dispatcher.Invoke(() => { ProgressBar.Value = 80; StatusText.Text = _es ? "Eliminando archivos..." : "Removing application files..."; });
             if (Directory.Exists(_installDir))
             {
-                foreach (var file in Directory.GetFiles(_installDir, "*", SearchOption.AllDirectories))
+                string manifestPath = Path.Combine(_installDir, "installed_files.txt");
+                if (File.Exists(manifestPath))
                 {
-                    if (!string.IsNullOrEmpty(selfPath) && file.Equals(selfPath, StringComparison.OrdinalIgnoreCase))
+                    foreach (string rel in File.ReadAllLines(manifestPath))
                     {
-                        needSelfDelete = true;
-                        continue;
+                        if (string.IsNullOrWhiteSpace(rel)) continue;
+                        string fp = Path.GetFullPath(Path.Combine(_installDir, rel.Trim()));
+                        if (!fp.StartsWith(Path.GetFullPath(_installDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if (!string.IsNullOrEmpty(selfPath) && fp.Equals(selfPath, StringComparison.OrdinalIgnoreCase))
+                        {
+                            needSelfDelete = true;
+                            continue;
+                        }
+                        try { if (File.Exists(fp)) File.Delete(fp); } catch { }
                     }
-                    try { File.Delete(file); } catch { }
+                    try { File.Delete(manifestPath); } catch { }
+                    string uninst = Path.Combine(_installDir, "Uninstall-WinDvb.exe");
+                    if (!string.IsNullOrEmpty(selfPath) && uninst.Equals(selfPath, StringComparison.OrdinalIgnoreCase))
+                        needSelfDelete = true;
+                    else
+                        try { if (File.Exists(uninst)) File.Delete(uninst); } catch { }
+                }
+                else
+                {
+                    foreach (var file in Directory.GetFiles(_installDir, "*", SearchOption.AllDirectories))
+                    {
+                        if (!string.IsNullOrEmpty(selfPath) && file.Equals(selfPath, StringComparison.OrdinalIgnoreCase))
+                        {
+                            needSelfDelete = true;
+                            continue;
+                        }
+                        try { File.Delete(file); } catch { }
+                    }
                 }
                 foreach (var sub in Directory.GetDirectories(_installDir, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length))
                 {
-                    try { Directory.Delete(sub, false); } catch { }
+                    try { if (!Directory.EnumerateFileSystemEntries(sub).Any()) Directory.Delete(sub, false); } catch { }
                 }
                 if (!needSelfDelete)
                 {
-                    try { Directory.Delete(_installDir, false); } catch { }
+                    try { if (!Directory.EnumerateFileSystemEntries(_installDir).Any()) Directory.Delete(_installDir, false); } catch { }
                 }
             }
 
             if (needSelfDelete && !string.IsNullOrEmpty(selfPath))
-            {
-                try
-                {
-                    Process.Start(new ProcessStartInfo("cmd.exe",
-                        $"/c ping -n 2 127.0.0.1 >nul & del /f /q \"{selfPath}\" & rmdir \"{_installDir}\"")
-                    {
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        WindowStyle = ProcessWindowStyle.Hidden
-                    });
-                }
-                catch { }
-            }
+                _pendingSelfDeletePath = selfPath;
 
             Dispatcher.Invoke(() => { ProgressBar.Value = 100; StatusText.Text = _es ? "WinDvb ha sido desinstalado." : "WinDvb has been uninstalled."; });
         });
+    }
+
+    private void SpawnPendingSelfDelete()
+    {
+        string? selfPath = _pendingSelfDeletePath;
+        _pendingSelfDeletePath = null;
+        if (string.IsNullOrEmpty(selfPath)) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo("cmd.exe",
+                $"/c for /L %i in (1,1,15) do (del /f /q \"{selfPath}\" >nul 2>&1 & if not exist \"{selfPath}\" (rmdir \"{_installDir}\" >nul 2>&1 & exit /b 0) & ping -n 2 127.0.0.1 >nul)")
+            {
+                WorkingDirectory = Path.GetTempPath(),
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden
+            });
+        }
+        catch { }
     }
 
     private static void CreateShortcut(string shortcutPath, string targetPath, string workingDir, string description, string args = "")

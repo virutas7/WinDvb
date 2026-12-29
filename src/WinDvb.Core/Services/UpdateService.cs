@@ -237,6 +237,13 @@ public sealed partial class UpdateService : IDisposable
         }
     }
 
+    private static bool IsAllowedDownloadHost(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        string h = uri.Host.ToLowerInvariant();
+        return h is "github.com" or "api.github.com" or "objects.githubusercontent.com" or "release-assets.githubusercontent.com";
+    }
+
     public async Task<(bool Launched, bool UserCancelledUac, string? Error)> DownloadAndApplyInPlaceAsync(
         UpdateInfo info,
         IProgress<UpdateProgress>? progress = null,
@@ -252,7 +259,7 @@ public sealed partial class UpdateService : IDisposable
             return (false, false, "No update package URL found in release.");
         }
 
-        if (!info.ZipUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        if (!info.ZipUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || !IsAllowedDownloadHost(info.ZipUrl))
             return (false, false, "Invalid update package URL.");
 
         string cleanVer = Normalize(info.LatestVersion);
@@ -382,46 +389,95 @@ public sealed partial class UpdateService : IDisposable
               }
               Start-Sleep -Milliseconds 300
 
-              # 2. Extract ZIP entries directly over targetDir with ZIP-Slip guard & retry on locked files
+              # 2. Transactional staged extraction + atomic swap with .bak rollback on locked files
               Add-Type -AssemblyName System.IO.Compression.FileSystem
               $logPath = Join-Path $env:TEMP 'windvb_update.log'
               $fullRoot = [System.IO.Path]::GetFullPath($targetDir).TrimEnd('\') + '\'
+              $stageDir = Join-Path $targetDir '.update_stage'
+              if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir -ErrorAction SilentlyContinue }
+              New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+              $stageRoot = [System.IO.Path]::GetFullPath($stageDir).TrimEnd('\') + '\'
               $failedFiles = New-Object System.Collections.Generic.List[string]
+              $stagedFiles = New-Object System.Collections.Generic.List[string]
               $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
               try {
                 foreach ($entry in $archive.Entries) {
                   $rel = $entry.FullName.Replace('/', '\')
-                  $destPath = [System.IO.Path]::GetFullPath((Join-Path $fullRoot $rel))
-                  if (-not $destPath.StartsWith($fullRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+                  $stagePath = [System.IO.Path]::GetFullPath((Join-Path $stageRoot $rel))
+                  if (-not $stagePath.StartsWith($stageRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
                     $failedFiles.Add("BLOCKED:$rel")
                     continue
                   }
                   if ($entry.FullName.EndsWith('/') -or $entry.FullName.EndsWith('\') -or [string]::IsNullOrEmpty($entry.Name)) {
-                    if (-not (Test-Path $destPath)) { New-Item -ItemType Directory -Force -Path $destPath | Out-Null }
+                    if (-not (Test-Path $stagePath)) { New-Item -ItemType Directory -Force -Path $stagePath | Out-Null }
                     continue
                   }
-                  $destDir = Split-Path -Parent $destPath
-                  if ($destDir -and -not (Test-Path $destDir)) {
-                    New-Item -ItemType Directory -Force -Path $destDir | Out-Null
-                  }
-                  $extracted = $false
-                  for ($attempt = 0; $attempt -lt 20; $attempt++) {
-                    try {
-                      [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destPath, $true)
-                      $extracted = $true
-                      break
-                    } catch {
-                      Start-Sleep -Milliseconds 300
-                    }
-                  }
-                  if (-not $extracted) {
-                    $failedFiles.Add($rel)
-                    Add-Content -Path $logPath -Value "$(Get-Date -Format o) FAILED: $destPath" -ErrorAction SilentlyContinue
-                  }
+                  $sd = Split-Path -Parent $stagePath
+                  if ($sd -and -not (Test-Path $sd)) { New-Item -ItemType Directory -Force -Path $sd | Out-Null }
+                  [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $stagePath, $true)
+                  $stagedFiles.Add($rel)
                 }
               } finally {
                 $archive.Dispose()
               }
+
+              $backups = New-Object System.Collections.Generic.List[object]
+              if ($failedFiles.Count -eq 0) {
+                foreach ($rel in $stagedFiles) {
+                  $srcFile = Join-Path $stageRoot $rel
+                  $destPath = [System.IO.Path]::GetFullPath((Join-Path $fullRoot $rel))
+                  if (-not $destPath.StartsWith($fullRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $failedFiles.Add("BLOCKED:$rel"); break
+                  }
+                  $dd = Split-Path -Parent $destPath
+                  if ($dd -and -not (Test-Path $dd)) { New-Item -ItemType Directory -Force -Path $dd | Out-Null }
+                  $bakPath = "$destPath.update_bak"
+                  $hadOld = Test-Path $destPath
+                  $swapped = $false
+                  for ($attempt = 0; $attempt -lt 20; $attempt++) {
+                    try {
+                      if ($hadOld) {
+                        if (Test-Path $bakPath) { Remove-Item -Force $bakPath -ErrorAction Stop }
+                        Move-Item -Force -Path $destPath -Destination $bakPath -ErrorAction Stop
+                      }
+                      Move-Item -Force -Path $srcFile -Destination $destPath -ErrorAction Stop
+                      $backups.Add([pscustomobject]@{ Dest = $destPath; Bak = $bakPath; HadOld = $hadOld })
+                      $swapped = $true
+                      break
+                    } catch {
+                      if ($hadOld -and -not (Test-Path $destPath) -and (Test-Path $bakPath)) {
+                        try { Move-Item -Force -Path $bakPath -Destination $destPath -ErrorAction Stop } catch {}
+                      }
+                      Start-Sleep -Milliseconds 300
+                    }
+                  }
+                  if (-not $swapped) {
+                    $failedFiles.Add($rel)
+                    Add-Content -Path $logPath -Value "$(Get-Date -Format o) FAILED: $destPath" -ErrorAction SilentlyContinue
+                    break
+                  }
+                }
+              }
+
+              if ($failedFiles.Count -gt 0) {
+                # Roll back every already-swapped file so the installation is never half-updated
+                for ($i = $backups.Count - 1; $i -ge 0; $i--) {
+                  $b = $backups[$i]
+                  try {
+                    if ($b.HadOld -and (Test-Path $b.Bak)) {
+                      if (Test-Path $b.Dest) { Remove-Item -Force $b.Dest -ErrorAction Stop }
+                      Move-Item -Force -Path $b.Bak -Destination $b.Dest -ErrorAction Stop
+                    } elseif (-not $b.HadOld -and (Test-Path $b.Dest)) {
+                      Remove-Item -Force $b.Dest -ErrorAction Stop
+                    }
+                  } catch {}
+                }
+              } else {
+                foreach ($b in $backups) {
+                  if (Test-Path $b.Bak) { Remove-Item -Force $b.Bak -ErrorAction SilentlyContinue }
+                }
+              }
+              if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir -ErrorAction SilentlyContinue }
 
               # 3. Update Uninstall registry & clean up ZIP ONLY if every file extracted cleanly
               if ($failedFiles.Count -eq 0) {
@@ -453,7 +509,7 @@ public sealed partial class UpdateService : IDisposable
 
     public async Task<string?> DownloadAndRunInstallerAsync(string installerUrl, IProgress<int>? progress = null, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(installerUrl) || !installerUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(installerUrl) || !installerUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || !IsAllowedDownloadHost(installerUrl))
             return null;
 
         try

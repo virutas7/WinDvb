@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using LibVLCSharp.Shared;
@@ -19,7 +20,6 @@ public partial class MainWindow
     private bool _analogEventsWired;
     private bool _analogDirectShowMode;
     private WriteableBitmap? _analogBmp;
-    private byte[]? _pendingAnalogFrame;
     private int _pendingAnalogW, _pendingAnalogH;
     private readonly object _analogFrameLock = new();
     private int _analogRenderPending;
@@ -222,32 +222,50 @@ public partial class MainWindow
 
     private async Task UpdateAnalogDriverBannerAsync()
     {
-        var tuners = await Task.Run(() => DvbDeviceRegistry.DiscoverAllPhysicalTuners());
-        var badTm = tuners.FirstOrDefault(t => t.NeedsLibUsbK);
-        if (badTm != null)
+        try
         {
-            BannerAnalogLibUsbK.Visibility = Visibility.Visible;
-            TxtAnalogBanner.Text = $"{badTm.Name} ({badTm.VidPid}) — '{badTm.CurrentDriverService}'" +
-                (badTm.ProblemCode != 0 ? $" (Code {badTm.ProblemCode})" : "") +
-                " → libusbK";
+            var tuners = await Task.Run(() => DvbDeviceRegistry.DiscoverAllPhysicalTuners());
+            if (_isClosing) return;
+            var badTm = tuners.FirstOrDefault(t => t.NeedsLibUsbK);
+            if (badTm != null)
+            {
+                BannerAnalogLibUsbK.Visibility = Visibility.Visible;
+                TxtAnalogBanner.Text = $"{badTm.Name} ({badTm.VidPid}) — '{badTm.CurrentDriverService}'" +
+                    (badTm.ProblemCode != 0 ? $" (Code {badTm.ProblemCode})" : "") +
+                    " → libusbK";
+            }
+            else
+            {
+                BannerAnalogLibUsbK.Visibility = Visibility.Collapsed;
+            }
         }
-        else
-        {
-            BannerAnalogLibUsbK.Visibility = Visibility.Collapsed;
-        }
+        catch { }
     }
 
     private void UpdateAnalogDriverBanner() => _ = UpdateAnalogDriverBannerAsync();
 
+    private void OnAnalogFreqKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            OnAnalogStartClick(sender, e);
+            e.Handled = true;
+        }
+    }
+
+    private byte[]? _analogFrontBuf;
+    private byte[]? _analogBackBuf;
+
     private void OnAnalogFrameFromEngine(byte[] bgra, int w, int h)
     {
-        if (_analogDirectShowMode) return;
+        if (_analogDirectShowMode || _isClosing) return;
+        int len = w * h * 4;
+        if (len <= 0 || bgra.Length < len) return;
         lock (_analogFrameLock)
         {
-            int len = w * h * 4;
-            if (_pendingAnalogFrame == null || _pendingAnalogFrame.Length != len)
-                _pendingAnalogFrame = new byte[len];
-            Buffer.BlockCopy(bgra, 0, _pendingAnalogFrame, 0, len);
+            if (_analogBackBuf == null || _analogBackBuf.Length != len)
+                _analogBackBuf = new byte[len];
+            Buffer.BlockCopy(bgra, 0, _analogBackBuf, 0, len);
             _pendingAnalogW = w;
             _pendingAnalogH = h;
         }
@@ -258,15 +276,19 @@ public partial class MainWindow
             {
                 try
                 {
+                    if (_isClosing) return;
                     byte[]? frame;
                     int fw, fh;
                     lock (_analogFrameLock)
                     {
-                        frame = _pendingAnalogFrame;
+                        if (_analogBackBuf == null) return;
+                        // Ping-pong swap so capture thread never tears the buffer while WritePixels reads it!
+                        (_analogFrontBuf, _analogBackBuf) = (_analogBackBuf, _analogFrontBuf);
+                        frame = _analogFrontBuf;
                         fw = _pendingAnalogW;
                         fh = _pendingAnalogH;
                     }
-                    if (frame == null || fw <= 0 || fh <= 0) return;
+                    if (frame == null || fw <= 0 || fh <= 0 || frame.Length < fw * fh * 4) return;
 
                     if (_analogBmp == null || _analogBmp.PixelWidth != fw || _analogBmp.PixelHeight != fh)
                     {

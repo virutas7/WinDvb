@@ -164,6 +164,7 @@ public static class DvbDeviceRegistry
         foreach (var path in WinUsbDevice.EnumerateAllWinUsbPaths())
         {
             string upper = path.ToUpperInvariant();
+            if (upper.Contains("&MI_01")) continue; // Skip IR HID interface
             KnownUsbId? preMatch = null;
             foreach (var k in KnownDevices)
             {

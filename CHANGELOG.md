@@ -4,6 +4,42 @@ All notable changes to **WinDvb** are documented in this file.
 
 ---
 
+## [4.4.0] — 2026-12-29 — Full 10-Module Audit Hardening, 256-pt FFT FM Scan & Click-to-Tune, `Ctrl+K` Command Bar, SPTS DVR & Blog V4 HF Upconverter
+
+### Thank You to the Community
+Thank you to everyone running WinDvb on real USB tuners and SDR dongles around the world! This major release is the result of a multi-round, 10-module full codebase audit covering every driver, DSP pipeline, MPEG-TS path, installer step, updater transaction, and WPF lifetime handler — plus five new power-user features designed for faster, cleaner, rock-solid daily use.
+
+### Major New Features
+- **Real 256-pt Radix-2 FFT FM Spectrum, Hopped Band Scanner & Click-to-Tune (`RadioEngine.cs`, `MainWindow.Radio.cs`):** Replaced the placeholder spectrum view with a real 256-point radix-2 FFT baseband spectrum rendered via a GPU `ScaleTransform` bar pool, interactive **Click-to-Tune** (`MouseDown` / drag / `MouseWheel`), and a fast **`2.048 MS/s` FFT-hopped FM band scanner** aligned strictly to the 100 kHz grid (`±800 kHz` usable span, zero blind spots) with strict local peak detection and 8-character RDS PS dwell.
+- **Airspace-Safe `Ctrl+K` Command Bar & Toast Notifications (`MainWindow.xaml`, `MainWindow.xaml.cs`):** Added a fast keyboard-driven `Ctrl+K` quick-jump bar for switching tabs, tuning channels, or running common actions without touching the mouse, paired with non-blocking `ToastPill` status feedback.
+- **Single-Program (SPTS) Lossless `.TS` DVR Recording (`WinDvbEngine.cs`, `MpegTsEngine.cs`):** Added `StartRecording(int activeServiceId = 0)` supporting DVB-T/T2/C TV **and** DVB radio with clean `VideoPid > 0` / `AudioPid > 0` filtering (no raw `PID 0x0000` leak), `AudioEsDescriptors` preserved for AC-3/E-AC-3 (`0x6A`/`0x7A`), safe `IOException` stop, and automatic stop when retuning or starting a region scan.
+- **Native RTL-SDR Blog V4 `<28.8 MHz` HF Upconverter Routing (`R82xxTuner.cs`):** Automatically switches `GPIO5=false`, `reg 0x06 bit3 (0x08)` (`CABLE2_IN`), and applies the `+28.8 MHz` LO offset when tuning below `28.8 MHz` on Blog V4 hardware (while keeping `GPIO0` Bias-T strictly `0V OFF`).
+- **Transactional Self-Updater with `.update_stage` & `.bak` Rollback (`UpdateService.cs`):** Stages verified updates in `.update_stage`, backs up replaced files to `.bak`, enforces strict `-ErrorAction Stop` on all PowerShell `Move-Item`/`Remove-Item` steps, rolls back automatically on failure, and enforces a GitHub host allowlist on both in-place and installer downloads.
+
+### Multi-Round 10-Module Audit Hardening (0 Critical/High Bugs Remaining)
+- **Drivers & WinUSB Safety (`Rtl2832Device.cs`, `R82xxTuner.cs`, `WinUsbDevice.cs`, `DvbDeviceRegistry.cs`, `Af9035Device.cs`, `CxUsbDevice.cs`, `HauppaugeTm6010Device.cs`, `Tm6010Controller.cs`, `Tm6010IsochDemuxer.cs`, `Si2168Demod.cs`, `Si2157Tuner.cs`, `Xc3028Tuner.cs`):**
+  - Glitch-free `GPO=0` asserted **first** in `EnsureBiasTeeOff`/`SetGpioOutputBit`, `volatile _opened`, `_ioLock` in `Dispose()`, local `usb` snapshot, and immediate rethrow of `ObjectDisposedException` & permanent Win32 errors (`2, 5, 6, 22, 1167`). Probes `0x3A` first on Blog V4.
+  - Eliminated AB-BA deadlock in `CxUsbDevice.Dispose()` (calls `Sleep()`/`PowerControl(false)` before locking `_cmdLock`).
+  - Added `_ctrlLock` and normalized path deduplication (`#{guid}` stripped) + single-shot `Interlocked.Exchange` dispose in `WinUsbDevice`; skipped `&MI_01` IR interfaces in `DvbDeviceRegistry`.
+  - Serialized `_cmdLock`/`_ioLock`/`_busLock` across AF9035/CXUSB/TM6010/Si2168/Si2157/Xc3028; ping-pong output buffers in `Tm6010IsochDemuxer`; fast exit on 5-byte AF9035 error frames; `Si2157` `0x40` ERR check; `Xc3028` 1-byte firmware write fix; `Si2168` `NoStreamIdFilter` & `6.9 MS/s` default DVB-C symbol rate.
+  - Clamped & recomputed `mixDiv` on non-R828D tuners; trimmed `SysFreqSel` sleep from `250 → 60 ms`.
+- **MPEG-TS, Engine, Radio, DAB+, ISDB-T & Analog (`MpegTsEngine.cs`, `WinDvbEngine.cs`, `RadioEngine.cs`, `DabOfdmEngine.cs`, `DabFicDecoder.cs`, `RdsDecoder.cs`, `IsdbtOfdmEngine.cs`, `AnalogEngine.cs`):**
+  - Expanded MPEG-TS `_carry` to `376` bytes with 2-byte sync validation, `long[8192]` PID counters, `program_number == sid`, SDT `table_id` check, and metadata diff before `_servicesVersion++`.
+  - Added `_tuneGen`/`_activeTunes` tracking, fast `100 ms` telemetry polling while unlocked (`850 ms` once locked), and `4000 ms` `StopScan()` join timeout.
+  - Preserved `_volume`/`_muted` via `EnsureAudioOut()` across RTL and TM6010 FM, normalized TM6010 VU `0..100`, drained IQ channels & reset audio under `_dspLock` on retune.
+  - Fixed DAB frame-boundary shift deadlock, added `OE` filtering for FIG 0 (`0x40`) & FIG 1 (`0x08`), ETSI TS 101 756 EBU Latin decoding, and hoisted Viterbi/FIC buffers.
+  - Hardened `RdsDecoder` (rejects 1-bit FEC on Block C/C') and `IsdbtOfdmEngine` (rejects `"Unused"`/`"Reserved"`, resets TMCC lock state on unlock, requires `_consecutiveValidTmcc >= 2`).
+  - Wrapped all `AnalogEngine` entry points in `_lifecycleLock`, added static 65 KB `IqMagLut`, interruptible `50 ms` TM6010 sleeps, VSync tolerance + `ClearRowsFrom`, `_nrPrimed`, 4:1 decimating LPF in `RtlTvAudioDemodulator`, and strict `st.HSyncLock` in TM6010 scan.
+- **Security, Installer, Updater & Telemetry (`UsbDriverInstaller.cs`, `UpdateService.cs`, `TelemetryService.cs`, `AppSettings.cs`, `SetupWindow.xaml.cs`):**
+  - Removed duplicate `SignCatalogFile` call, deleted CNG private keys in `finally` & self-test, stopped deleting prior WinDvb certs, and removed false-success `259` exit code handling.
+  - Caught `UnauthorizedAccessException` and used append-only `Enqueue()` in `TelemetryService` (`400 ms` dispose flush); cleaned up `.tmp` in `AppSettings` `finally`.
+  - Fixed `SetupWindow` `ResolveInstalledDir()`, `\WinDvb` suffix on non-empty custom dirs, Back navigation from Page 4 (`BtnAction.IsEnabled = true`), per-entry progress + `installed_files.txt` manifest, and temp CWD for `SpawnPendingSelfDelete()`.
+- **WPF UI Fluidity & Native LibVLC Lifetime Safety (`MainWindow.xaml.cs`, `MainWindow.Analog.cs`, `MainWindow.Radio.cs`, `UpdateDialogWindow.xaml.cs`, `DriverInstallWindow.xaml.cs`):**
+  - Enforced full Dekker acquire/release handshake (`Interlocked.Exchange` + `Volatile.Read`) and bounded waits for `_activeProofReads == 0` across `ReleaseActivePlaybackResources()`, `ReleaseActivePlaybackResourcesAsync()`, `SchedulePlaybackProofTelemetry()`, and `OnClosing()`, eliminating native LibVLC `Play()`/`Stop()` and proof-read use-after-free races.
+  - Added ping-pong `_analogFrontBuf`/`_analogBackBuf` frame buffers in `MainWindow.Analog.cs`, scoped Live TV/Analog hotkeys strictly to their active tabs, isolated `StartLanServer` in `OnLoaded`, stopped debounce/toast timers on close, enabled download cancellation in `UpdateDialogWindow`, and guarded `DriverInstallWindow.OnLoaded`.
+
+---
+
 ## [4.3.4] — 2026-12-29 — Telemetry-Driven Stability Fixes (USB Glitch Recovery, Radio Gain Guard & DAB+ UTF-8 Labels)
 
 ### Stability & Bug Fixes (from live `v4.3.3` telemetry — 4,206 events across 13 countries)

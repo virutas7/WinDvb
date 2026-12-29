@@ -228,11 +228,8 @@ public static class UsbDriverInstaller
                 progress?.Report(new(60, "sign", "Generating ephemeral certificate & signing catalog..."));
                 ephemCert = CreateEphemeralCodeSigningCert();
                 InstallPublicCertToLocalMachine(ephemCert);
+                // Keep private key alive until finally deletes the CNG container on disk
                 SignCatalogFile(catPath, ephemCert);
-
-                // Destroy private key reference immediately after signing
-                ephemCert.Dispose();
-                ephemCert = null;
 
                 ct.ThrowIfCancellationRequested();
                 progress?.Report(new(78, "bind", $"Installing {targetName} driver on {hwId}..."));
@@ -347,7 +344,14 @@ public static class UsbDriverInstaller
 
             // 4) Ephemeral RSA-2048 signing (NO store modification!)
             using var cert = CreateEphemeralCodeSigningCert();
-            SignCatalogFile(catPath, cert);
+            try
+            {
+                SignCatalogFile(catPath, cert);
+            }
+            finally
+            {
+                try { (cert.GetRSAPrivateKey() as RSACng)?.Key.Delete(); } catch { }
+            }
             long catAfter = new FileInfo(catPath).Length;
             if (catAfter <= catBefore)
                 return (false, $"Signature did not grow catalog (before={catBefore}, after={catAfter})");
@@ -411,7 +415,7 @@ public static class UsbDriverInstaller
             ClassGUID   = {88BAE032-5A81-49f0-BC3D-A4FF138216D6}
             Provider    = "WinDvb"
             CatalogFile = windvb_driver.cat
-            DriverVer   = {{DateTime.UtcNow:MM/dd/yyyy}}, 4.3.4.0
+            DriverVer   = {{DateTime.UtcNow:MM/dd/yyyy}}, 4.4.0.0
 
             [Manufacturer]
             %VendorName% = WinDvb_WinUsb,NTamd64
@@ -704,12 +708,7 @@ public static class UsbDriverInstaller
         {
             using var store = new X509Store(storeName, StoreLocation.LocalMachine);
             store.Open(OpenFlags.ReadWrite);
-            // Replace any previous WinDvb self-signed cert to keep stores clean
-            foreach (var old in store.Certificates.Find(X509FindType.FindBySubjectName, "WinDvb Local USB Driver", false))
-            {
-                if (!old.Thumbprint.Equals(pubOnly.Thumbprint, StringComparison.OrdinalIgnoreCase))
-                    store.Remove(old);
-            }
+            // Do NOT delete previously installed WinDvb certs — older installed tuners' .cat chains still depend on them!
             if (!store.Certificates.Contains(pubOnly))
                 store.Add(pubOnly);
             store.Close();
@@ -819,7 +818,8 @@ public static class UsbDriverInstaller
                 return (false, "pnputil.exe timed out after 30 s.");
             }
             string output = (stdout + "\n" + errTask.GetAwaiter().GetResult()).Trim();
-            return (p.ExitCode == 0 || p.ExitCode == 259, output);
+            // Treat 0 as success; 259 (ERROR_NO_MORE_ITEMS) only means staged, not bound
+            return (p.ExitCode == 0, output);
         }
         catch (Exception ex)
         {

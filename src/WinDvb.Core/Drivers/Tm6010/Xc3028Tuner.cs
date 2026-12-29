@@ -214,6 +214,11 @@ public sealed class Xc3028Tuner
 
             buf[0] = data[p++];
             int rem = size - 1;
+            if (rem == 0)
+            {
+                if (_tm.I2cWrite(Tm6010Controller.TUNER_ADDR_8BIT, buf, 0, 1) < 0)
+                    return false;
+            }
             while (rem > 0)
             {
                 int chunk = Math.Min(rem, MaxI2cLen - 1);

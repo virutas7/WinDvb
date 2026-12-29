@@ -18,11 +18,14 @@ namespace WinDvb.Core.Radio;
 public sealed class RadioEngine : IDisposable
 {
     private readonly object _lock = new();
+    private readonly object _dspLock = new();
     private readonly FmDemodulator _fm = new();
     private readonly DabOfdmEngine _dab = new();
     private readonly IsdbtOfdmEngine _isdbt = new();
     private readonly RadioStoreData _store;
     private WinMmAudioOut? _audio;
+    private float _volume = 0.85f;
+    private bool _muted;
 
     private Rtl2832Device? _rtl;
     private HauppaugeTm6010Device? _tmDev;
@@ -190,11 +193,20 @@ public sealed class RadioEngine : IDisposable
 
     public void SetAudioVolume(float vol01, bool muted)
     {
+        _volume = Math.Clamp(vol01, 0f, 1f);
+        _muted = muted;
         if (_audio != null)
         {
-            _audio.Volume = vol01;
-            _audio.Muted = muted;
+            _audio.Volume = _volume;
+            _audio.Muted = _muted;
         }
+    }
+
+    private void EnsureAudioOut(int sampleRate)
+    {
+        _audio ??= new WinMmAudioOut(sampleRate, 2, 32768);
+        _audio.Volume = _volume;
+        _audio.Muted = _muted;
     }
 
     public void SetFmOptions(bool forceMono, int deEmphasisUs)
@@ -244,7 +256,7 @@ public sealed class RadioEngine : IDisposable
                 _rtl.EnterSdrMode(FmDemodulator.IqSampleRate);
             _rtl.TuneSdr(_freqHz, 350_000, true, R82xxTuner.GainStepsTenthsDb[_gainStepIdx]);
             _rtl.FlushSdrBuffer();
-            _audio ??= new WinMmAudioOut(FmDemodulator.AudioSampleRate, 2, 32768);
+            EnsureAudioOut(FmDemodulator.AudioSampleRate);
             _mode = RadioBandMode.Fm;
             _reportedCurrentTuneTelemetry = false;
             _radioTuneUtc = DateTime.UtcNow;
@@ -284,7 +296,7 @@ public sealed class RadioEngine : IDisposable
             _tmAdcEnv = st0.AdcEnv;
             _tmSnrDb = Math.Round(st0.Snr * 4.0, 1);
 
-            _audio ??= new WinMmAudioOut(48_000, 2, 32768);
+            EnsureAudioOut(48_000);
             _tmDemux = new Tm6010IsochDemuxer(tm.VideoWidth, tm.VideoHeight);
             _tmDemux.AudioReady += OnTm6010FmAudioReady;
 
@@ -460,12 +472,21 @@ public sealed class RadioEngine : IDisposable
                 return;
             }
             if (_rtl == null) return;
-            _fm.Reset();
+            lock (_dspLock) { _fm.Reset(); }
+            DrainIqChannel();
+            _audio?.Reset();
             _rtl.TuneSdr(_freqHz, 350_000, true, R82xxTuner.GainStepsTenthsDb[_gainStepIdx]);
             _rtl.FlushSdrBuffer();
             _reportedCurrentTuneTelemetry = false;
             _radioTuneUtc = DateTime.UtcNow;
         }
+    }
+
+    private void DrainIqChannel()
+    {
+        var ch = _iqChannel;
+        if (ch == null) return;
+        while (ch.Reader.TryRead(out _)) { }
     }
 
     public void StartDab(Rtl2832Device rtl, string channelName)
@@ -498,7 +519,8 @@ public sealed class RadioEngine : IDisposable
             if (_rtl == null || _mode != RadioBandMode.Dab) return;
             _dabChannel = channelName;
             _freqHz = DabConstants.GetFrequencyHz(channelName);
-            _dab.Reset(_dabChannel, _freqHz);
+            lock (_dspLock) { _dab.Reset(_dabChannel, _freqHz); }
+            DrainIqChannel();
             _rtl.TuneSdr(_freqHz, 1_700_000, true, R82xxTuner.GainStepsTenthsDb[_gainStepIdx]);
             _rtl.FlushSdrBuffer();
             _reportedCurrentTuneTelemetry = false;
@@ -727,7 +749,11 @@ public sealed class RadioEngine : IDisposable
 
                         if (m == RadioBandMode.Fm)
                         {
-                            int outSamples = _fm.ProcessIqBytes(chunk, audioOut);
+                            int outSamples;
+                            lock (_dspLock)
+                            {
+                                outSamples = _fm.ProcessIqBytes(chunk, audioOut);
+                            }
                             if (outSamples > 0)
                                 _audio?.WriteStereoFloats(audioOut.AsSpan(0, outSamples));
 
@@ -781,7 +807,7 @@ public sealed class RadioEngine : IDisposable
                         }
                         else if (m == RadioBandMode.Dab)
                         {
-                            _dab.ProcessIqBytes(chunk);
+                            lock (_dspLock) { _dab.ProcessIqBytes(chunk); }
                             if (_autoGain && agcTimer.ElapsedMilliseconds >= 1500)
                             {
                                 agcTimer.Restart();
@@ -862,17 +888,81 @@ public sealed class RadioEngine : IDisposable
         }
     }
 
+    private readonly float[] _fftRe = new float[256];
+    private readonly float[] _fftIm = new float[256];
+    private static readonly float[] Hann256 = BuildHann256();
+    private static readonly int[] BitRev256 = BuildBitRev256();
+    private static float[] BuildHann256()
+    {
+        var w = new float[256];
+        for (int i = 0; i < 256; i++) w[i] = 0.5f - 0.5f * MathF.Cos(2f * MathF.PI * i / 255f);
+        return w;
+    }
+    private static int[] BuildBitRev256()
+    {
+        var r = new int[256];
+        for (int i = 0; i < 256; i++)
+        {
+            int x = i, y = 0;
+            for (int b = 0; b < 8; b++) { y = (y << 1) | (x & 1); x >>= 1; }
+            r[i] = y;
+        }
+        return r;
+    }
+    private static void ComputeRadix2Fft(float[] re, float[] im)
+    {
+        int n = re.Length;
+        for (int i = 0; i < n; i++)
+        {
+            int j = BitRev256[i];
+            if (j > i) { (re[i], re[j]) = (re[j], re[i]); (im[i], im[j]) = (im[j], im[i]); }
+        }
+        for (int size = 2; size <= n; size <<= 1)
+        {
+            int half = size >> 1;
+            float ang = -2f * MathF.PI / size;
+            float wStepRe = MathF.Cos(ang), wStepIm = MathF.Sin(ang);
+            for (int start = 0; start < n; start += size)
+            {
+                float wRe = 1f, wIm = 0f;
+                for (int k = 0; k < half; k++)
+                {
+                    int i0 = start + k, i1 = i0 + half;
+                    float tRe = wRe * re[i1] - wIm * im[i1];
+                    float tIm = wRe * im[i1] + wIm * re[i1];
+                    re[i1] = re[i0] - tRe; im[i1] = im[i0] - tIm;
+                    re[i0] += tRe; im[i0] += tIm;
+                    float nextRe = wRe * wStepRe - wIm * wStepIm;
+                    wIm = wRe * wStepIm + wIm * wStepRe;
+                    wRe = nextRe;
+                }
+            }
+        }
+    }
+
     private void UpdateFmSpectrumPreview(ReadOnlySpan<byte> iq)
     {
-        // Fast 64-bin visual energy bar around tuned FM station
-        int pairs = iq.Length / 2;
-        if (pairs < 64) return;
+        // Real 256-point radix-2 FFT -> 64-bin fftshifted RF power spectrum around tuned FM station
+        if (iq.Length < 512) return;
+        for (int i = 0; i < 256; i++)
+        {
+            float w = Hann256[i];
+            _fftRe[i] = ((iq[i * 2] - 127.5f) / 128f) * w;
+            _fftIm[i] = ((iq[i * 2 + 1] - 127.5f) / 128f) * w;
+        }
+        ComputeRadix2Fft(_fftRe, _fftIm);
         for (int b = 0; b < 64; b++)
         {
-            float fi = (iq[b * 2] - 127.5f) / 128f;
-            float fq = (iq[b * 2 + 1] - 127.5f) / 128f;
-            float mag = MathF.Sqrt(fi * fi + fq * fq) * 100f;
-            _fmSpectrum[b] = _fmSpectrum[b] * 0.75f + Math.Clamp(mag, 4f, 100f) * 0.25f;
+            int binStart = ((b + 32) & 63) * 4;
+            float p = 0f;
+            for (int k = 0; k < 4; k++)
+            {
+                int idx = binStart + k;
+                p += _fftRe[idx] * _fftRe[idx] + _fftIm[idx] * _fftIm[idx];
+            }
+            float db = 10f * MathF.Log10(MathF.Max(1e-7f, p * 0.25f));
+            float bar = Math.Clamp((db + 55f) * 2.0f, 3f, 100f);
+            _fmSpectrum[b] = _fmSpectrum[b] * 0.72f + bar * 0.28f;
         }
     }
 
@@ -902,60 +992,113 @@ public sealed class RadioEngine : IDisposable
             var foundStations = new List<SavedFmStation>();
             try
             {
+                const int scanSampleRate = 2_048_000;
+                const long hopStepHz = 1_600_000L; // Exact 1.6 MHz step on 100 kHz FM grid (±800 kHz = zero blind spots!)
                 lock (_lock)
                 {
                     _rtl = rtl;
-                    if (!_rtl.IsInSdrMode || _rtl.SdrSampleRateHz != FmDemodulator.IqSampleRate)
-                        _rtl.EnterSdrMode(FmDemodulator.IqSampleRate);
+                    if (!_rtl.IsInSdrMode || _rtl.SdrSampleRateHz != scanSampleRate)
+                        _rtl.EnterSdrMode(scanSampleRate);
                     _mode = RadioBandMode.Fm;
                 }
 
                 byte[] iqBuf = new byte[32 * 1024];
                 float[] dummyAud = new float[4096];
-                int totalSteps = (int)Math.Round((endMhz - startMhz) * 10.0) + 1;
-                var candidates = new List<(long FreqHz, double SnrDb, double Dbfs, bool Pilot)>();
+                float[] fRe = new float[256], fIm = new float[256];
+                float[] pwrAvg = new float[256];
+                var peakMap = new Dictionary<long, double>();
 
-                // Pass 1: Fast carrier + SNR + stereo pilot detection (~45 ms per 100 kHz step -> ~9 s full band)
+                // Pass 1: Wideband 2.048 MS/s FFT hopped scan (~13 hops across 87.5-108 MHz -> ~1.6 s!)
+                long startHz = (long)Math.Round(startMhz * 10.0) * 100_000L;
+                long endHz = (long)Math.Round(endMhz * 10.0) * 100_000L;
+                var hops = new List<long>();
+                for (long c = startHz + 800_000L; c <= endHz + 700_000L; c += hopStepHz)
+                    hops.Add(c);
+                int totalSteps = hops.Count;
                 int scannedSteps = 0;
-                for (int i = 0; i < totalSteps && !ct.IsCancellationRequested; i++)
+
+                for (int h = 0; h < hops.Count && !ct.IsCancellationRequested; h++)
                 {
-                    long fHz = (long)Math.Round((startMhz + i * 0.1) * 1_000_000.0);
+                    long centerHz = hops[h];
                     scannedSteps++;
-                    _scanPct = (int)((i * 55.0) / Math.Max(1, totalSteps));
-                    _scanText = $"Scanning {fHz / 1_000_000.0:F1} MHz ({candidates.Count} peaks)...";
+                    _scanPct = (int)((h * 55.0) / Math.Max(1, totalSteps));
+                    _scanText = $"FFT sweeping {centerHz / 1_000_000.0:F1} MHz ({peakMap.Count} peaks)...";
 
                     lock (_lock)
                     {
-                        _rtl!.TuneSdr(fHz, 350_000, true, R82xxTuner.GainStepsTenthsDb[18]); // ~33.8 dB balanced scan gain
+                        _rtl!.TuneSdr(centerHz, 1_900_000, true, R82xxTuner.GainStepsTenthsDb[14]); // ~25.4 dB anti-clip scan gain
                         _rtl.FlushSdrBuffer();
                     }
-                    _fm.Reset();
-                    // Discard first chunk (PLL settle), analyze 2 chunks (~34 ms)
+                    // Discard PLL settle chunk, average 16 FFT frames
                     _rtl.ReadIqBulk(iqBuf, iqBuf.Length, out _);
-                    for (int c = 0; c < 2; c++)
+                    Array.Clear(pwrAvg);
+                    int frames = 0;
+                    for (int c = 0; c < 2 && !ct.IsCancellationRequested; c++)
                     {
                         int n = _rtl.ReadIqBulk(iqBuf, iqBuf.Length, out _);
-                        if (n > 0) _fm.ProcessIqBytes(iqBuf.AsSpan(0, n), dummyAud);
+                        for (int off = 0; off + 512 <= n && frames < 16; off += 1024, frames++)
+                        {
+                            for (int i = 0; i < 256; i++)
+                            {
+                                float w = Hann256[i];
+                                fRe[i] = ((iqBuf[off + i * 2] - 127.5f) / 128f) * w;
+                                fIm[i] = ((iqBuf[off + i * 2 + 1] - 127.5f) / 128f) * w;
+                            }
+                            ComputeRadix2Fft(fRe, fIm);
+                            for (int k = 0; k < 256; k++)
+                                pwrAvg[k] += fRe[k] * fRe[k] + fIm[k] * fIm[k];
+                        }
                     }
+                    if (frames == 0) continue;
+                    var dbBins = new float[256];
+                    var sortedDb = new float[256];
+                    for (int k = 0; k < 256; k++)
+                    {
+                        int sIdx = (k + 128) & 255; // fftshift
+                        float db = 10f * MathF.Log10(MathF.Max(1e-8f, pwrAvg[sIdx] / frames));
+                        dbBins[k] = db;
+                        sortedDb[k] = db;
+                    }
+                    Array.Sort(sortedDb);
+                    float noiseFloor = sortedDb[64]; // 25th percentile local noise floor
 
-                    if (_fm.SnrDb >= 7.5 || (_fm.StereoPilotLocked && _fm.SnrDb >= 5.5))
-                        candidates.Add((fHz, _fm.SnrDb, _fm.SignalDbfs, _fm.StereoPilotLocked));
+                    const double binHz = scanSampleRate / 256.0; // 8 kHz per bin
+                    for (long fHz = centerHz - 800_000L; fHz <= centerHz + 800_000L; fHz += 100_000L)
+                    {
+                        if (fHz < startHz || fHz > endHz) continue;
+                        int bin = (int)Math.Round(((fHz - centerHz) / binHz) + 128.0);
+                        if (bin < 6 || bin > 249) continue;
+                        // Average ±56 kHz carrier energy (7 bins each side)
+                        float peak = -999f;
+                        for (int k = bin - 6; k <= bin + 6; k++)
+                            if (dbBins[k] > peak) peak = dbBins[k];
+                        float snr = peak - noiseFloor;
+                        if (snr >= 8.5f)
+                        {
+                            // Keep strongest SNR per exact 100 kHz grid channel
+                            if (!peakMap.TryGetValue(fHz, out double prev) || snr > prev)
+                                peakMap[fHz] = snr;
+                        }
+                    }
                 }
 
-                // Group adjacent 100 kHz detections into true station peaks
+                // Filter only strict local peaks (allows valid 200 kHz-spaced EU stations!)
+                var sortedFreqs = peakMap.Keys.OrderBy(f => f).ToList();
                 var peaks = new List<(long FreqHz, double SnrDb, bool Pilot)>();
-                int idx = 0;
-                while (idx < candidates.Count)
+                foreach (long fHz in sortedFreqs)
                 {
-                    var best = candidates[idx];
-                    int j = idx + 1;
-                    while (j < candidates.Count && candidates[j].FreqHz - candidates[j - 1].FreqHz <= 200_000)
-                    {
-                        if (candidates[j].SnrDb > best.SnrDb) best = candidates[j];
-                        j++;
-                    }
-                    peaks.Add((best.FreqHz, best.SnrDb, best.Pilot));
-                    idx = j;
+                    double snr = peakMap[fHz];
+                    bool leftHigher = peakMap.TryGetValue(fHz - 100_000L, out double lSnr) && lSnr > snr;
+                    bool rightHigher = peakMap.TryGetValue(fHz + 100_000L, out double rSnr) && rSnr >= snr;
+                    if (!leftHigher && !rightHigher)
+                        peaks.Add((fHz, snr, false));
+                }
+
+                // Switch back to 960 kHz for Pass 2 RDS dwell
+                lock (_lock)
+                {
+                    if (_rtl != null)
+                        _rtl.EnterSdrMode(FmDemodulator.IqSampleRate);
                 }
 
                 // Pass 2: Dwell ~2.0 s on each peak to capture RDS PI + PS + PTY
@@ -973,12 +1116,12 @@ public sealed class RadioEngine : IDisposable
                     _fm.Reset();
 
                     var sw = Stopwatch.StartNew();
-                    while (sw.ElapsedMilliseconds < 2200 && !ct.IsCancellationRequested)
+                    while (sw.ElapsedMilliseconds < 2800 && !ct.IsCancellationRequested)
                     {
                         int n = _rtl.ReadIqBulk(iqBuf, iqBuf.Length, out _);
                         if (n > 0) _fm.ProcessIqBytes(iqBuf.AsSpan(0, n), dummyAud);
                         var rdsNow = _fm.Rds.GetSnapshot();
-                        if (rdsNow.Synced && rdsNow.PsName.Length >= 3 && rdsNow.GoodGroups >= 6)
+                        if (rdsNow.Synced && rdsNow.PsName.Trim().Length >= 8 && rdsNow.GoodGroups >= 8)
                             break;
                     }
 
@@ -1154,8 +1297,8 @@ public sealed class RadioEngine : IDisposable
             ClipPct = _mode == RadioBandMode.Dab ? _dab.ClipPct : (_mode == RadioBandMode.Isdbt ? _isdbt.ClipPct : (_tmFmRunning ? 0 : _fm.ClipPct)),
             StereoPilotLocked = !_tmFmRunning && _fm.StereoPilotLocked,
             PilotLevel = _tmFmRunning ? 0 : _fm.PilotLevel,
-            AudioLevelL = _tmFmRunning ? Math.Clamp((_tmAudioRmsDbfs + 60.0) / 55.0, 0, 1) : _fm.AudioLevelL,
-            AudioLevelR = _tmFmRunning ? Math.Clamp((_tmAudioRmsDbfs + 60.0) / 55.0, 0, 1) : _fm.AudioLevelR,
+            AudioLevelL = _tmFmRunning ? Math.Clamp((_tmAudioRmsDbfs + 60.0) / 55.0, 0, 1) * 100.0 : _fm.AudioLevelL,
+            AudioLevelR = _tmFmRunning ? Math.Clamp((_tmAudioRmsDbfs + 60.0) / 55.0, 0, 1) * 100.0 : _fm.AudioLevelR,
             AudioRmsDbfs = _tmFmRunning ? _tmAudioRmsDbfs : _fm.AudioRmsDbfs,
             Rds = _tmFmRunning
                 ? new RdsSnapshot

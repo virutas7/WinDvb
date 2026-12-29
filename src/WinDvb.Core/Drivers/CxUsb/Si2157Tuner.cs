@@ -63,6 +63,8 @@ public sealed class Si2157Tuner
             Thread.Sleep(2);
         }
 
+        if ((rout[0] & 0x40) != 0)
+            throw new IOException($"Si2157 tuner command error (status=0x{rout[0]:X2}).");
         if ((rout[0] & 0x80) == 0)
             throw new TimeoutException("Si2157 tuner command timed out waiting for CTS.");
 

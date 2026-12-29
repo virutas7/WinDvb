@@ -129,6 +129,14 @@ public sealed class DabFicDecoder
         }
     }
 
+    // Reusable Viterbi & FIC scratch buffers (zero per-block GC churn)
+    private readonly float[] _depunct = new float[3096];
+    private readonly float[] _prevMetric = new float[64];
+    private readonly float[] _currMetric = new float[64];
+    private readonly byte[,] _traceback = new byte[774, 64];
+    private readonly byte[] _decodedBits = new byte[768];
+    private readonly byte[] _fibBytes = new byte[96];
+
     /// <summary>
     /// Process one FIC block of 2304 punctured soft bits (from 3/4 of a Mode I FIC symbol triad).
     /// Positive soft value = bit '1', negative = bit '0'.
@@ -138,7 +146,7 @@ public sealed class DabFicDecoder
         if (puncturedSoft2304.Length < 2304) return;
 
         // 1. Depuncture 2304 -> 3096 soft bits (774 * 4)
-        float[] depunct = new float[3096];
+        float[] depunct = _depunct;
         int inPos = 0, outPos = 0;
 
         // 21 blocks * 128 bits using PI_16 (4 x 32)
@@ -167,7 +175,8 @@ public sealed class DabFicDecoder
         byte[] decodedBits = ViterbiDecode768(depunct);
 
         // 3. Energy dispersal descrambling
-        byte[] fibBytes = new byte[96]; // 3 FIBs x 32 bytes
+        byte[] fibBytes = _fibBytes;
+        Array.Clear(fibBytes);
         for (int i = 0; i < 768; i++)
         {
             int b = decodedBits[i] ^ Prbs768[i];
@@ -190,12 +199,12 @@ public sealed class DabFicDecoder
         }
     }
 
-    private static byte[] ViterbiDecode768(float[] soft3096)
+    private byte[] ViterbiDecode768(float[] soft3096)
     {
         const int steps = 774; // 768 info + 6 tail
-        float[] prevMetric = new float[64];
-        float[] currMetric = new float[64];
-        byte[,] traceback = new byte[steps, 64];
+        float[] prevMetric = _prevMetric;
+        float[] currMetric = _currMetric;
+        byte[,] traceback = _traceback;
 
         Array.Fill(prevMetric, -1e9f);
         prevMetric[0] = 0f;
@@ -236,7 +245,7 @@ public sealed class DabFicDecoder
         }
 
         // Traceback from state 0
-        byte[] bits = new byte[768];
+        byte[] bits = _decodedBits;
         int st = 0;
         for (int t = steps - 1; t >= 0; t--)
         {
@@ -290,6 +299,8 @@ public sealed class DabFicDecoder
     private void ParseFig0(ReadOnlySpan<byte> body)
     {
         if (body.Length < 2) return;
+        // Skip Other-Ensemble (OE=1) FIGs so neighboring multiplexes don't pollute this ensemble
+        if ((body[0] & 0x40) != 0) return;
         int ext = body[0] & 0x1F;
         int p = 1;
 
@@ -387,6 +398,22 @@ public sealed class DabFicDecoder
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
+    private static readonly char[] EbuLatinHigh =
+    [
+        // 0x80..0x9F (ETSI TS 101 756 Annex C Table C.1 — EBU Latin)
+        'á','à','é','è','í','ì','ó','ò','ú','ù','Ñ','Ç','Ş','ß','¡','Ĳ',
+        'â','ä','ê','ë','î','ï','ô','ö','û','ü','ñ','ç','ş','ğ','ı','ĳ',
+        // 0xA0..0xBF
+        'ª','α','©','‰','Ğ','ě','ň','ő','π','€','£','$','←','↑','→','↓',
+        'º','¹','²','³','±','İ','ń','ű','μ','¿','÷','°','¼','½','¾','§',
+        // 0xC0..0xDF
+        'Á','À','É','È','Í','Ì','Ó','Ò','Ú','Ù','Ř','Č','Š','Ž','Đ','Ŀ',
+        'Â','Ä','Ê','Ë','Î','Ï','Ô','Ö','Û','Ü','ř','č','š','ž','đ','ŀ',
+        // 0xE0..0xFF
+        'Ã','Å','Æ','Œ','ŷ','Ý','Õ','Ø','Þ','Ŋ','Ŕ','Ć','Ś','Ź','Ŧ','ð',
+        'ã','å','æ','œ','ŵ','ý','õ','ø','þ','ŋ','ŕ','ć','ś','ź','ŧ',' '
+    ];
+
     public static string DecodeDabLabel(ReadOnlySpan<byte> raw, int charset)
     {
         if (charset == 0x0F)
@@ -404,12 +431,22 @@ public sealed class DabFicDecoder
             try { return StrictUtf8.GetString(raw).Trim(); }
             catch (DecoderFallbackException) { }
         }
-        return Encoding.Latin1.GetString(raw).Trim();
+
+        // ETSI TS 101 756 EBU Latin (charset 0x00)
+        var sb = new StringBuilder(raw.Length);
+        for (int i = 0; i < raw.Length; i++)
+        {
+            byte b = raw[i];
+            sb.Append(b < 0x80 ? (char)b : EbuLatinHigh[b - 0x80]);
+        }
+        return sb.ToString().Trim();
     }
 
     private void ParseFig1(ReadOnlySpan<byte> body)
     {
         if (body.Length < 19) return;
+        // Skip Other-Ensemble (OE=1) labels so neighboring multiplexes don't overwrite this ensemble
+        if ((body[0] & 0x08) != 0) return;
         int charset = (body[0] >> 4) & 0x0F;
         int ext = body[0] & 0x07;
         // FIG 1/0: Ensemble label (2-byte EId + 16-byte label + 2-byte char flag)

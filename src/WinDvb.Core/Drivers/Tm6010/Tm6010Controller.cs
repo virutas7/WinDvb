@@ -100,112 +100,142 @@ public sealed class Tm6010Controller
         _log = log ?? (_ => { });
     }
 
-    public int SetReg(byte req, ushort val, ushort idx) =>
-        Usb.ControlTransfer(USB_DIR_OUT | USB_TYPE_VENDOR | USB_RECIP_DEVICE, req, val, idx, null, 0);
+    private readonly object _busLock = new();
+    public object BusLock => _busLock;
+
+    public int SetReg(byte req, ushort val, ushort idx)
+    {
+        lock (_busLock)
+            return Usb.ControlTransfer(USB_DIR_OUT | USB_TYPE_VENDOR | USB_RECIP_DEVICE, req, val, idx, null, 0);
+    }
 
     public int GetReg(byte req, ushort val, ushort idx)
     {
-        byte[] buf = new byte[1];
-        int rc = Usb.ControlTransfer(USB_DIR_IN | USB_TYPE_VENDOR | USB_RECIP_DEVICE, req, val, idx, buf, 1);
-        return rc < 0 ? rc : buf[0];
+        lock (_busLock)
+        {
+            byte[] buf = new byte[1];
+            int rc = Usb.ControlTransfer(USB_DIR_IN | USB_TYPE_VENDOR | USB_RECIP_DEVICE, req, val, idx, buf, 1);
+            return rc < 0 ? rc : buf[0];
+        }
     }
 
     public int SetRegMask(byte req, ushort val, byte newVal, byte mask)
     {
-        int cur = GetReg(req, val, 0);
-        if (cur < 0) return cur;
-        byte merged = (byte)((cur & ~mask) | (newVal & mask));
-        return merged == (byte)cur ? 0 : SetReg(req, val, merged);
+        lock (_busLock)
+        {
+            int cur = GetReg(req, val, 0);
+            if (cur < 0) return cur;
+            byte merged = (byte)((cur & ~mask) | (newVal & mask));
+            return merged == (byte)cur ? 0 : SetReg(req, val, merged);
+        }
     }
 
     public uint GetReg32(byte req, ushort val, ushort idx)
     {
-        byte[] buf = new byte[4];
-        int rc = Usb.ControlTransfer(USB_DIR_IN | USB_TYPE_VENDOR | USB_RECIP_DEVICE, req, val, idx, buf, 4);
-        return rc < 0 ? 0u : (uint)(buf[3] | (buf[2] << 8) | (buf[1] << 16) | (buf[0] << 24));
+        lock (_busLock)
+        {
+            byte[] buf = new byte[4];
+            int rc = Usb.ControlTransfer(USB_DIR_IN | USB_TYPE_VENDOR | USB_RECIP_DEVICE, req, val, idx, buf, 4);
+            return rc < 0 ? 0u : (uint)(buf[3] | (buf[2] << 8) | (buf[1] << 16) | (buf[0] << 24));
+        }
     }
 
     public int I2cReset(int delayMs)
     {
-        int rc = SetReg(REQ_03_SET_GET_MCU_PIN, GPIO_CLK, 0);
-        if (rc < 0) return rc;
-        Thread.Sleep(delayMs);
-        rc = SetReg(REQ_03_SET_GET_MCU_PIN, GPIO_CLK, 1);
-        Thread.Sleep(delayMs);
-        return rc;
+        lock (_busLock)
+        {
+            int rc = SetReg(REQ_03_SET_GET_MCU_PIN, GPIO_CLK, 0);
+            if (rc < 0) return rc;
+            Thread.Sleep(delayMs);
+            rc = SetReg(REQ_03_SET_GET_MCU_PIN, GPIO_CLK, 1);
+            Thread.Sleep(delayMs);
+            return rc;
+        }
     }
 
     public void I2cFlush()
     {
-        SetReg(REQ_50_SET_START, 0, 0);
-        SetReg(REQ_51_SET_STOP, 0, 0);
+        lock (_busLock)
+        {
+            SetReg(REQ_50_SET_START, 0, 0);
+            SetReg(REQ_51_SET_STOP, 0, 0);
+        }
     }
 
     public int I2cWrite(byte addr8, byte[] data, int offset, int length)
     {
         if (length < 1) return -1;
-        byte reg = data[offset];
-        int payLen = length - 1;
-        byte[] pay = new byte[payLen];
-        if (payLen > 0) Array.Copy(data, offset + 1, pay, 0, payLen);
+        lock (_busLock)
+        {
+            byte reg = data[offset];
+            int payLen = length - 1;
+            byte[] pay = new byte[payLen];
+            if (payLen > 0) Array.Copy(data, offset + 1, pay, 0, payLen);
 
-        int rc = Usb.ControlTransfer(
-            USB_DIR_OUT | USB_TYPE_VENDOR | USB_RECIP_DEVICE,
-            REQ_16_SET_GET_I2C_WR1_RDN,
-            (ushort)(addr8 | (reg << 8)),
-            0, pay, payLen);
+            int rc = Usb.ControlTransfer(
+                USB_DIR_OUT | USB_TYPE_VENDOR | USB_RECIP_DEVICE,
+                REQ_16_SET_GET_I2C_WR1_RDN,
+                (ushort)(addr8 | (reg << 8)),
+                0, pay, payLen);
 
-        int sleepMs = Math.Max(1, ((payLen * 250) + 1200) / 1000);
-        Thread.Sleep(sleepMs);
-        return rc;
+            int sleepMs = Math.Max(1, ((payLen * 250) + 1200) / 1000);
+            Thread.Sleep(sleepMs);
+            return rc;
+        }
     }
 
     public int I2cWriteReg8(byte addr8, byte reg, byte val) => I2cWrite(addr8, [reg, val], 0, 2);
 
     public int I2cReadReg8(byte addr8, byte reg)
     {
-        // Linux tm6000-i2c.c workaround for ZL10353 even-register read quirk
-        if (addr8 == DEMOD_ADDR_8BIT && (reg % 2 == 0))
+        lock (_busLock)
         {
-            byte[] b = new byte[2];
-            byte r = (byte)(reg - 1);
-            int rc = Usb.ControlTransfer(
-                USB_DIR_IN | USB_TYPE_VENDOR | USB_RECIP_DEVICE,
-                REQ_16_SET_GET_I2C_WR1_RDN,
-                (ushort)(addr8 | (r << 8)), 0, b, 2);
-            return rc < 0 ? rc : b[1];
-        }
-        else
-        {
-            byte[] b = new byte[1];
-            int rc = Usb.ControlTransfer(
-                USB_DIR_IN | USB_TYPE_VENDOR | USB_RECIP_DEVICE,
-                REQ_16_SET_GET_I2C_WR1_RDN,
-                (ushort)(addr8 | (reg << 8)), 0, b, 1);
-            return rc < 0 ? rc : b[0];
+            // Linux tm6000-i2c.c workaround for ZL10353 even-register read quirk
+            if (addr8 == DEMOD_ADDR_8BIT && (reg % 2 == 0))
+            {
+                byte[] b = new byte[2];
+                byte r = (byte)(reg - 1);
+                int rc = Usb.ControlTransfer(
+                    USB_DIR_IN | USB_TYPE_VENDOR | USB_RECIP_DEVICE,
+                    REQ_16_SET_GET_I2C_WR1_RDN,
+                    (ushort)(addr8 | (r << 8)), 0, b, 2);
+                return rc < 0 ? rc : b[1];
+            }
+            else
+            {
+                byte[] b = new byte[1];
+                int rc = Usb.ControlTransfer(
+                    USB_DIR_IN | USB_TYPE_VENDOR | USB_RECIP_DEVICE,
+                    REQ_16_SET_GET_I2C_WR1_RDN,
+                    (ushort)(addr8 | (reg << 8)), 0, b, 1);
+                return rc < 0 ? rc : b[0];
+            }
         }
     }
 
     public int I2cReadReg16(byte addr8, ushort reg, out ushort value)
     {
         value = 0;
-        byte[] ureg = [(byte)(reg & 0xFF)];
-        int rc = Usb.ControlTransfer(
-            USB_DIR_OUT | USB_TYPE_VENDOR | USB_RECIP_DEVICE,
-            REQ_16_SET_GET_I2C_WR1_RDN,
-            (ushort)(addr8 | (reg & 0xFF00)), 0, ureg, 1);
-        if (rc < 0) return rc;
-        Thread.Sleep(2);
+        lock (_busLock)
+        {
+            byte[] ureg = [(byte)(reg & 0xFF)];
+            int rc = Usb.ControlTransfer(
+                USB_DIR_OUT | USB_TYPE_VENDOR | USB_RECIP_DEVICE,
+                REQ_16_SET_GET_I2C_WR1_RDN,
+                (ushort)(addr8 | (reg & 0xFF00)), 0, ureg, 1);
+            if (rc < 0) return rc;
+            Thread.Sleep(2);
 
-        byte[] ibuf = new byte[2];
-        rc = Usb.ControlTransfer(
-            USB_DIR_IN | USB_TYPE_VENDOR | USB_RECIP_DEVICE,
-            REQ_35_AFTEK_TUNER_READ, reg, 0, ibuf, 2);
-        if (rc < 0) return rc;
+            byte[] ibuf = new byte[2];
+            rc = Usb.ControlTransfer(
+                USB_DIR_IN | USB_TYPE_VENDOR | USB_RECIP_DEVICE,
+                REQ_35_AFTEK_TUNER_READ, reg, 0, ibuf, 2);
+            if (rc < 0) return rc;
 
-        if (addr8 == TUNER_ADDR_8BIT) I2cFlush();
-        value = (ushort)((ibuf[0] << 8) | ibuf[1]);
-        return 0;
+            if (addr8 == TUNER_ADDR_8BIT) I2cFlush();
+            value = (ushort)((ibuf[0] << 8) | ibuf[1]);
+            return 0;
+        }
     }
 
     public void TunerResetCallback(int cmd, int arg)

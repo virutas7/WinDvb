@@ -128,7 +128,9 @@ public sealed class WinUsbDevice : IDisposable
         {
             foreach (var path in EnumeratePathsForGuid(guid))
             {
-                if (seen.Add(path))
+                int hashIdx = path.LastIndexOf("#{", StringComparison.Ordinal);
+                string key = hashIdx > 0 ? path[..hashIdx] : path;
+                if (seen.Add(key))
                     result.Add(path);
             }
         }
@@ -281,27 +283,36 @@ public sealed class WinUsbDevice : IDisposable
 
     public void ConfigureBulkPipe(byte pipeId, uint timeoutMs)
     {
-        IntPtr h = _winUsbHandle;
-        if (_disposed || h == IntPtr.Zero) return;
-        uint t = timeoutMs;
-        WinUsb_SetPipePolicy(h, pipeId, PIPE_TRANSFER_TIMEOUT, 4, ref t);
-        WinUsb_ResetPipe(h, pipeId);
-        WinUsb_FlushPipe(h, pipeId);
+        lock (_ctrlLock)
+        {
+            IntPtr h = _winUsbHandle;
+            if (_disposed || h == IntPtr.Zero) return;
+            uint t = timeoutMs;
+            WinUsb_SetPipePolicy(h, pipeId, PIPE_TRANSFER_TIMEOUT, 4, ref t);
+            WinUsb_ResetPipe(h, pipeId);
+            WinUsb_FlushPipe(h, pipeId);
+        }
     }
 
     public void ResetBulkPipe(byte pipeId)
     {
-        IntPtr h = _winUsbHandle;
-        if (_disposed || h == IntPtr.Zero) return;
-        WinUsb_ResetPipe(h, pipeId);
-        WinUsb_FlushPipe(h, pipeId);
+        lock (_ctrlLock)
+        {
+            IntPtr h = _winUsbHandle;
+            if (_disposed || h == IntPtr.Zero) return;
+            WinUsb_ResetPipe(h, pipeId);
+            WinUsb_FlushPipe(h, pipeId);
+        }
     }
 
     public void AbortPipe(byte pipeId)
     {
-        IntPtr h = _winUsbHandle;
-        if (_disposed || h == IntPtr.Zero) return;
-        try { WinUsb_AbortPipe(h, pipeId); } catch { }
+        lock (_ctrlLock)
+        {
+            IntPtr h = _winUsbHandle;
+            if (_disposed || h == IntPtr.Zero) return;
+            try { WinUsb_AbortPipe(h, pipeId); } catch { }
+        }
     }
 
     private int _activePipeIo;
@@ -344,13 +355,18 @@ public sealed class WinUsbDevice : IDisposable
         finally { Interlocked.Decrement(ref _activePipeIo); }
     }
 
+    private int _disposeStarted;
+
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposeStarted, 1) != 0) return;
         _disposed = true;
-        IntPtr hAbort = _winUsbHandle;
-        if (hAbort != IntPtr.Zero)
+        lock (_ctrlLock)
         {
-            try { WinUsb_AbortPipe(hAbort, _lastBulkInPipe); } catch { }
+            if (_winUsbHandle != IntPtr.Zero)
+            {
+                try { WinUsb_AbortPipe(_winUsbHandle, _lastBulkInPipe); } catch { }
+            }
         }
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (Volatile.Read(ref _activePipeIo) > 0 && sw.ElapsedMilliseconds < 1200)

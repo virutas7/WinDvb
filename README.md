@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0ea5e9?style=for-the-badge&labelColor=0f172a)](https://virutas7.github.io/WinDvb/)
 [![License](https://img.shields.io/badge/License-GPL--3.0-f59e0b?style=for-the-badge&labelColor=0f172a)](LICENSE)
 
-[**Download Setup v4.3.4 (x64)**](https://github.com/virutas7/WinDvb/releases/download/v4.3.4/WinDvb-Setup-4.3.4.exe) &nbsp;·&nbsp; [**Portable ZIP (x64)**](https://github.com/virutas7/WinDvb/releases/download/v4.3.4/WinDvb-4.3.4-win-x64.zip) &nbsp;·&nbsp; [**Official Website**](https://virutas7.github.io/WinDvb/) &nbsp;·&nbsp; [**Changelog**](CHANGELOG.md) &nbsp;·&nbsp; [**AGENTS.md**](AGENTS.md) &nbsp;·&nbsp; [**Android PR #84**](https://github.com/signalwareltd/AndroidDvbDriver/pull/84)
+[**Download Setup v4.4.0 (x64)**](https://github.com/virutas7/WinDvb/releases/download/v4.4.0/WinDvb-Setup-4.4.0.exe) &nbsp;·&nbsp; [**Portable ZIP (x64)**](https://github.com/virutas7/WinDvb/releases/download/v4.4.0/WinDvb-4.4.0-win-x64.zip) &nbsp;·&nbsp; [**Official Website**](https://virutas7.github.io/WinDvb/) &nbsp;·&nbsp; [**Changelog**](CHANGELOG.md) &nbsp;·&nbsp; [**AGENTS.md**](AGENTS.md) &nbsp;·&nbsp; [**Android PR #84**](https://github.com/signalwareltd/AndroidDvbDriver/pull/84)
 
 </div>
 
@@ -63,14 +63,14 @@ flowchart LR
 
 ---
 
-## Key Features (`v4.3.4`)
+## Key Features (`v4.4.0`)
 
 | Module | Highlights |
 | :--- | :--- |
 | **1-Click Built-in USB Driver Installer** | **Zero Zadig, zero manual tutorials, zero extra 5 MB downloads.** Pure C# installer embedded in Setup Step 3 and the in-app **USB Driver** button. Bundles only the signed `libusbK v3.1.0.0` x64 payload (`148 KB`) and uses Windows inbox `winusb.inf`, builds & self-signs a SHA-256 `.cat` catalog (`wintrust.dll` + `mssign32.dll`), binds silently via `newdev.dll`, and verifies `CM_PROB_NONE` with a live progress bar. |
-| **Live Digital TV (DVB-T / T2 / C)** | Native drivers for **RTL2832U / Blog V4**, **MyGica T230/T230C/T230C2/PT362 (`Si2168 + Si2157/Si2141`)**, **AF9035 / IT9135**, and **Hauppauge HVR-900H (`TM6010 + ZL10353`)**. Zero-HTTP RAM MPEG-TS pipe into **LibVLC 3.0.24**, MPEG-2 CRC-32 validation, dynamic >64 KB buffers, DXVA2/D3D11VA hardware decoding ON by default, and lossless `.TS` DVR recording. |
+| **Live Digital TV (DVB-T / T2 / C)** | Native drivers for **RTL2832U / Blog V4** (including native **`<28.8 MHz` HF upconverter** routing), **MyGica T230/T230C/T230C2/PT362 (`Si2168 + Si2157/Si2141`)**, **AF9035 / IT9135**, and **Hauppauge HVR-900H (`TM6010 + ZL10353`)**. Zero-HTTP RAM MPEG-TS pipe into **LibVLC 3.0.24**, MPEG-2 CRC-32 validation, dynamic >64 KB buffers, DXVA2/D3D11VA hardware decoding ON by default, and **single-program (SPTS) lossless `.TS` DVR recording**. |
 | **Analog TV & Universal Capture Studio** | **Live-verified on real Hauppauge HVR-900H** (`TM6010 0xF4`, `XC3028L v3.6`, `ZL10353 0x14`, `720×498` @ `26.6–26.7 FPS`, live SIF1 audio!). Covers **21 `tm6000-cards.c` boards**, plus **Universal DirectShow / UVC Capture (`dshow://`)** for EasyCAP, MacroSilicon MS2100E/MS2109, USBTV007, STK1160, USB-Live2, EM28xx, CX231xx, Elgato & VHS-to-USB grabbers (**zero driver swap**), and **RTL2832U HSync-locked envelope beta**. |
-| **FM Radio (RDS + HVR-900H HW FM)** | Exact `960 kHz` IQ baseband (`28.8 MHz / 30` → 0 Hz drift), decoupled 2-thread zero-stutter USB/DSP pipeline, 19 kHz stereo pilot PLL, 50/75 µs de-emphasis, linear-phase 57 kHz Manchester **IEC 62106 RDS** with 1-bit CRC-10 FEC (**PI, PS, RadioText, PTY, TP/TA, CT, AF**), Smart RF AGC, band scanner, **AND** native **Hauppauge HVR-900H Hardware FM (`XC3028L + SIF1`)**. |
+| **FM Radio (RDS + HVR-900H HW FM)** | Exact `960 kHz` IQ baseband (`28.8 MHz / 30` → 0 Hz drift), decoupled 2-thread zero-stutter USB/DSP pipeline, real **256-pt radix-2 FFT live spectrum + Click-to-Tune**, **`2.048 MS/s` FFT-hopped band scanner**, 19 kHz stereo pilot PLL, 50/75 µs de-emphasis, linear-phase 57 kHz Manchester **IEC 62106 RDS** with 1-bit CRC-10 FEC, Smart RF AGC, **AND** native **Hauppauge HVR-900H Hardware FM (`XC3028L + SIF1`)**. |
 | **DAB / DAB+ (Band III)** | Modeled on `AlbrechtL/welle.io`: complete 38-channel Band III table (`5A–13F`, `174.928–239.200 MHz`), `2.048 MS/s` Mode I OFDM (`2048`-FFT, NULL-symbol sync & SNR, cyclic-prefix frequency offset), 64-state Rate-1/4 Viterbi FIC decoder, CRC-16-CCITT, FIG `0/1`/`0/2`/`1/0`/`1/1` ensemble/service parser, and 1-click self-test. |
 | **ISDB-T 1-Seg (LATAM / Japan)** | Experimental **Mode 3 ISDB-T 1-Seg** (`428.57 kHz` central segment) for Argentina TDA, Brazil SBTVD, Chile, Peru, Uruguay & Japan: complete UHF **Ch 14–69** plan (`+1/7 MHz` offset), `2.031746 MS/s` `2048`-FFT, CP Guard Interval auto-detect (`1/32..1/4`), DBPSK **TMCC** decoder, UHF scanner, and 1-click self-test. |
 | **Signal & RF Lab** | Live 60 s SNR oscilloscope, PLL/Signal/Carrier/Viterbi/Sync LEDs, λ/4 dipole calculator, UHF Spectrum Sweep (Ch 21–60), live MPEG-TS PID Inspector, 10-band LibVLC Audio Equalizer, and live picture/lip-sync controls. |
@@ -96,7 +96,7 @@ flowchart LR
 
 ## Quick Start
 
-1. **Install WinDvb:** Download and run [**`WinDvb-Setup-4.3.4.exe`**](https://github.com/virutas7/WinDvb/releases/download/v4.3.4/WinDvb-Setup-4.3.4.exe) (or extract the portable [**`WinDvb-4.3.4-win-x64.zip`**](https://github.com/virutas7/WinDvb/releases/download/v4.3.4/WinDvb-4.3.4-win-x64.zip)).
+1. **Install WinDvb:** Download and run [**`WinDvb-Setup-4.4.0.exe`**](https://github.com/virutas7/WinDvb/releases/download/v4.4.0/WinDvb-Setup-4.4.0.exe) (or extract the portable [**`WinDvb-4.4.0-win-x64.zip`**](https://github.com/virutas7/WinDvb/releases/download/v4.4.0/WinDvb-4.4.0-win-x64.zip)).
 2. **1-Click Auto Driver Setup (No Zadig):** In Setup Step 3 (or inside the app via **USB Driver**), click **Auto-Install Driver**. WinDvb automatically installs **WinUSB** (RTL2832/MyGica/AF9035) or embedded **`libusbK v3.1.0.0`** (Hauppauge HVR-900H / TM6010) with a live progress bar.
 3. **DirectShow / UVC capture sticks:** Plug in EasyCAP, USB-Live2, EM28xx, or CX231xx devices and open **Analog → DirectShow / UVC** — no driver swap required.
 4. **Connect & Explore:** Click **Connect**, scan your region for **DVB-T TV**, open **Radio** for FM RDS / DAB+ / ISDB-T 1-Seg, or use **Analog** for color PAL/SECAM/NTSC capture.
@@ -116,7 +116,7 @@ dotnet build WinDvb.sln -c Release
 .\src\WinDvb.App\bin\Release\net8.0-windows\WinDvb.exe --test-hvr900h
 ```
 
-*Note for source-only builds:* `VideoLAN.LibVLC.Windows 3.0.24` omits `libdshow_plugin.dll`. Both official v4.3.4 release packages already bundle the matching official VLC `3.0.24` x64 `libdshow_plugin.dll`; if building locally and using DirectShow capture, copy it from a matching VLC `3.0.24` installation into `libvlc\win-x64\plugins\access\`.
+*Note for source-only builds:* `VideoLAN.LibVLC.Windows 3.0.24` omits `libdshow_plugin.dll`. Both official v4.4.0 release packages already bundle the matching official VLC `3.0.24` x64 `libdshow_plugin.dll`; if building locally and using DirectShow capture, copy it from a matching VLC `3.0.24` installation into `libvlc\win-x64\plugins\access\`.
 
 <details>
 <summary><b>Under the Hood: Why the RTL-SDR Blog V4 Works Here</b></summary>

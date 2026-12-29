@@ -20,7 +20,8 @@ public partial class UpdateDialogWindow : Window
 
     private readonly UpdateService _updater;
     private readonly UpdateInfo _info;
-    private readonly CancellationTokenSource _cts = new();
+    private CancellationTokenSource? _cts;
+    private object? _laterOrigContent;
     private bool _installing;
 
     public bool UpdateLaunched { get; private set; }
@@ -68,7 +69,12 @@ public partial class UpdateDialogWindow : Window
 
     private void OnLaterClick(object sender, RoutedEventArgs e)
     {
-        if (_installing) return;
+        if (_installing)
+        {
+            try { _cts?.Cancel(); } catch { }
+            BtnLater.IsEnabled = false;
+            return;
+        }
         DismissedThisVersion = true;
         Close();
     }
@@ -78,8 +84,13 @@ public partial class UpdateDialogWindow : Window
         if (_installing) return;
         var loc = Strings.Instance;
         _installing = true;
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token;
+        _laterOrigContent ??= BtnLater.Content;
         BtnUpdateNow.IsEnabled = false;
-        BtnLater.IsEnabled = false;
+        BtnLater.Content = "Cancel";
+        BtnLater.IsEnabled = true;
         ProgressPanel.Visibility = Visibility.Visible;
         TxtProgressStatus.Foreground = new SolidColorBrush(Color.FromRgb(0x6E, 0xE7, 0xB7));
         TxtProgressStatus.Text = string.Format(loc.UpdateDownloading, _info.LatestVersion);
@@ -115,7 +126,7 @@ public partial class UpdateDialogWindow : Window
 
         try
         {
-            var (launched, cancelledUac, error) = await _updater.DownloadAndApplyInPlaceAsync(_info, progress, _cts.Token);
+            var (launched, cancelledUac, error) = await _updater.DownloadAndApplyInPlaceAsync(_info, progress, ct);
 
             if (launched)
             {
@@ -138,7 +149,10 @@ public partial class UpdateDialogWindow : Window
             if (!UpdateLaunched)
             {
                 _installing = false;
+                _cts?.Dispose();
+                _cts = null;
                 BtnUpdateNow.IsEnabled = true;
+                BtnLater.Content = _laterOrigContent ?? "Later";
                 BtnLater.IsEnabled = true;
             }
         }
@@ -153,7 +167,8 @@ public partial class UpdateDialogWindow : Window
         }
         if (!UpdateLaunched)
             DismissedThisVersion = true;
-        _cts.Cancel();
-        _cts.Dispose();
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = null;
     }
 }

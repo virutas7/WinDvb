@@ -26,7 +26,10 @@ dotnet publish src\WinDvb.App\WinDvb.App.csproj -c Release -r win-x64 `
   --self-contained true -p:PublishSingleFile=false `
   -p:DebugType=none -p:DebugSymbols=false -o dist\app-win-x64 --nologo
 
-# Prune unused LibVLC architectures & locales before zipping
+# Prune unused LibVLC architectures, locales & plugins against previous release ZIP,
+# and preserve the matching VLC 3.0.24 x64 libdshow_plugin.dll (omitted by NuGet package!)
+# Back up dist\app-win-x64\libvlc\win-x64\plugins\access\libdshow_plugin.dll BEFORE publish,
+# restore it AFTER publish, then prune dist\app-win-x64\libvlc to match the prior release ZIP (~81 MB ZIP).
 Remove-Item -Recurse -Force dist\app-win-x64\libvlc\win-x86, dist\app-win-x64\libvlc\win-arm64, dist\app-win-x64\libvlc\win-x64\locale -ErrorAction SilentlyContinue
 Get-ChildItem dist\app-win-x64 -Recurse -Filter "*.pdb" | Remove-Item -Force
 
@@ -96,7 +99,7 @@ WinDvb/
 │   │   ├── UpdateDialogWindow.xaml  # Rich 1-click in-place auto-updater modal
 │   │   ├── OnboardingWindow.xaml    # Animated 4-step first-run setup guide
 │   │   └── Localization/Strings.cs  # Runtime 15-language localization (100% key parity + AR RTL)
-│   └── WinDvb.Installer/            # Elevated single-file WPF installer + WinUSB/Zadig assistant
+│   └── WinDvb.Installer/            # Elevated single-file WPF installer + built-in WinUSB/libusbK assistant
 ├── tools/telemetry-worker/          # Stateless Cloudflare Worker -> private GitHub repo
 └── docs/                            # GitHub Pages site (index.html, icon.png, screenshots/)
 ```
@@ -165,7 +168,7 @@ Before committing or opening a PR, run and verify:
 
 ## Release & Version Bump Checklist
 
-When bumping the version (e.g. `4.3.1` → `4.3.4`), update all of these files consistently:
+When bumping the version (e.g. `4.3.4` → `4.4.0`), update all of these files consistently:
 1. `src/WinDvb.Core/Server/WinDvbEngine.cs` (`CurrentVersion` and `WinDvbStatusSnapshot.AppVersion`)
 2. `src/WinDvb.Core/Services/TelemetryService.cs` (default `appVersion`)
 3. `src/WinDvb.Core/Services/UpdateService.cs` (`User-Agent`)

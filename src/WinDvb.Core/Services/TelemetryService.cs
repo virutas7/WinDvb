@@ -32,7 +32,7 @@ public sealed partial class TelemetryService : IDisposable
     [GeneratedRegex(@"[A-Za-z]:\\Users\\[^\\/\r\n""]+", RegexOptions.IgnoreCase)]
     private static partial Regex WinUserPathRegex();
 
-    public TelemetryService(AppSettings settings, string appVersion = "4.3.4")
+    public TelemetryService(AppSettings settings, string appVersion = "4.4.0")
     {
         _settings = settings;
         _appVersion = appVersion;
@@ -180,6 +180,11 @@ public sealed partial class TelemetryService : IDisposable
             }
             catch (IOException)
             {
+                continue;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Non-admin user cannot move ProgramData\install_meta.json; skip cleanly without crashing startup
                 continue;
             }
             try
@@ -443,19 +448,13 @@ public sealed partial class TelemetryService : IDisposable
                 };
                 line = JsonSerializer.Serialize(envelope);
 
-                var lines = File.Exists(_queuePath)
-                    ? File.ReadAllLines(_queuePath).Where(l => !string.IsNullOrWhiteSpace(l)).ToList()
-                    : new List<string>();
-                lines.Add(line);
-
-                while (lines.Count > MaxQueueLines)
-                    lines.RemoveAt(0);
-
+                File.AppendAllText(_queuePath, line + Environment.NewLine, Encoding.UTF8);
                 var fi = new FileInfo(_queuePath);
-                if (fi.Exists && fi.Length > MaxQueueBytes && lines.Count > 50)
-                    lines.RemoveRange(0, lines.Count - 200);
-
-                File.WriteAllLines(_queuePath, lines, Encoding.UTF8);
+                if (fi.Exists && fi.Length > MaxQueueBytes)
+                {
+                    var trimmed = File.ReadAllLines(_queuePath).Where(l => !string.IsNullOrWhiteSpace(l)).TakeLast(200).ToList();
+                    File.WriteAllLines(_queuePath, trimmed, Encoding.UTF8);
+                }
             }
         }
         catch { }
@@ -536,7 +535,7 @@ public sealed partial class TelemetryService : IDisposable
         _flushTimer.Dispose();
         try { _disposeCts.Cancel(); } catch { }
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        while (Volatile.Read(ref _flushing) != 0 && sw.ElapsedMilliseconds < 1500)
+        while (Volatile.Read(ref _flushing) != 0 && sw.ElapsedMilliseconds < 400)
             Thread.Sleep(15);
         _disposeCts.Dispose();
         _http.Dispose();

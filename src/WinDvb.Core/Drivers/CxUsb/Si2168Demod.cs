@@ -24,8 +24,8 @@ public sealed class Si2168Demod
 
     private const int TimeoutMs = 70;
     private const uint NoStreamIdFilter = 0xFFFFFFFF;
-    private const uint DvbT2StreamId = 0;
-    private const int DvbCSymbolRate = 0;
+    private const uint DvbT2StreamId = NoStreamIdFilter;
+    private const int DvbCSymbolRate = 6_900_000;
 
     private readonly CxUsbDevice _cx;
     private readonly byte _addr;

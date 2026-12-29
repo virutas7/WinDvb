@@ -78,6 +78,7 @@ public sealed class AnalogEngine : IDisposable
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WinDvb", "analog_channels.json");
 
     private readonly object _lock = new();
+    private readonly object _lifecycleLock = new();
     private readonly List<SavedAnalogChannel> _savedChannels;
 
     private HauppaugeTm6010Device? _tmDev;
@@ -195,8 +196,10 @@ public sealed class AnalogEngine : IDisposable
 
     public void StartTm6010(HauppaugeTm6010Device dev, long freqHz, AnalogVideoStandard std, AnalogInputSource input, AudioMuxSource amux)
     {
-        Stop();
-        var tm = dev.Controller ?? throw new InvalidOperationException("TM6010 controller not initialized.");
+        lock (_lifecycleLock)
+        {
+            Stop();
+            var tm = dev.Controller ?? throw new InvalidOperationException("TM6010 controller not initialized.");
         var tuner = dev.Tuner ?? throw new InvalidOperationException("XC3028L tuner not initialized.");
         var usb = dev.Usb ?? throw new InvalidOperationException("libusbK handle not open.");
         if (usb.IsocInEndpoint == null)
@@ -285,7 +288,7 @@ public sealed class AnalogEngine : IDisposable
 
             while (_running)
             {
-                Thread.Sleep(450);
+                for (int s = 0; s < 9 && _running; s++) Thread.Sleep(50);
                 if (!_running) break;
                 try
                 {
@@ -309,6 +312,7 @@ public sealed class AnalogEngine : IDisposable
             frameWorker.Join(400);
         }) { IsBackground = true, Name = "WinDvb-AnalogCtrl" };
         _workerThread.Start();
+        }
     }
 
     private void OnTm6010AudioReady(byte[] pcm16, int len)
@@ -340,7 +344,15 @@ public sealed class AnalogEngine : IDisposable
     /// </summary>
     public void StartRtlExperimental(Rtl2832Device rtl, long freqHz, AnalogVideoStandard std)
     {
-        Stop();
+        lock (_lifecycleLock)
+        {
+            Stop();
+            StartRtlExperimentalCore(rtl, freqHz, std);
+        }
+    }
+
+    private void StartRtlExperimentalCore(Rtl2832Device rtl, long freqHz, AnalogVideoStandard std)
+    {
         _rtlDev = rtl;
         _freqHz = freqHz;
         _std = std;
@@ -428,7 +440,15 @@ public sealed class AnalogEngine : IDisposable
     /// </summary>
     public void StartRtlAudioOnly(Rtl2832Device rtl, long visionFreqHz, AnalogVideoStandard std)
     {
-        Stop();
+        lock (_lifecycleLock)
+        {
+            Stop();
+            StartRtlAudioOnlyCore(rtl, visionFreqHz, std);
+        }
+    }
+
+    private void StartRtlAudioOnlyCore(Rtl2832Device rtl, long visionFreqHz, AnalogVideoStandard std)
+    {
         long offsetHz = AnalogChannelPlan.GetSoundOffsetHz(std, visionFreqHz);
         long soundFreqHz = visionFreqHz + offsetHz;
         bool isAm = AnalogChannelPlan.IsAmSound(std);
@@ -508,20 +528,22 @@ public sealed class AnalogEngine : IDisposable
 
     public void StartAnalogScan(HauppaugeTm6010Device dev, AnalogVideoStandard std)
     {
-        Stop();
-        var presets = AnalogChannelPlan.GetChannels(std);
-        var cts = new CancellationTokenSource();
-        var ct = cts.Token;
-        lock (_lock)
+        lock (_lifecycleLock)
         {
-            _tmDev = dev;
-            _std = std;
-            _scanCts = cts;
-            _scanning = true;
-            _scanPct = 0;
-            _scanFound = 0;
-            _scanText = $"Scanning {AnalogChannelPlan.GetStandardLabel(std)} ({presets.Count} channels)...";
-            _scanTask = Task.Run(() =>
+            Stop();
+            var presets = AnalogChannelPlan.GetChannels(std);
+            var cts = new CancellationTokenSource();
+            var ct = cts.Token;
+            lock (_lock)
+            {
+                _tmDev = dev;
+                _std = std;
+                _scanCts = cts;
+                _scanning = true;
+                _scanPct = 0;
+                _scanFound = 0;
+                _scanText = $"Scanning {AnalogChannelPlan.GetStandardLabel(std)} ({presets.Count} channels)...";
+                _scanTask = Task.Run(() =>
             {
                 var sw = Stopwatch.StartNew();
                 int scanned = 0;
@@ -542,7 +564,7 @@ public sealed class AnalogEngine : IDisposable
                         var st = tm.ReadAnalogStatus();
                         var ts = tuner.ReadStatus();
 
-                        if (st.HSyncLock || ts.Lock == 1)
+                        if (st.HSyncLock)
                         {
                             int score = (st.HSyncLock ? 50 : 0) + (st.VSyncLock ? 30 : 0) + (st.ColorLock ? 20 : 0);
                             UpsertChannel(new SavedAnalogChannel
@@ -573,6 +595,7 @@ public sealed class AnalogEngine : IDisposable
                     cts.Dispose();
                 }
             });
+            }
         }
     }
 
@@ -583,7 +606,15 @@ public sealed class AnalogEngine : IDisposable
     /// </summary>
     public void StartAnalogScan(Rtl2832Device rtl, AnalogVideoStandard std, int maxChannels = 0)
     {
-        Stop();
+        lock (_lifecycleLock)
+        {
+            Stop();
+            StartAnalogScanRtlCore(rtl, std, maxChannels);
+        }
+    }
+
+    private void StartAnalogScanRtlCore(Rtl2832Device rtl, AnalogVideoStandard std, int maxChannels)
+    {
         var allPresets = AnalogChannelPlan.GetChannels(std);
         var presets = maxChannels > 0 ? allPresets.Take(maxChannels).ToList() : allPresets;
         double hFreqHz = AnalogChannelPlan.GetLineFrequencyHz(std);
@@ -714,28 +745,31 @@ public sealed class AnalogEngine : IDisposable
 
     public void Stop()
     {
-        lock (_lock)
+        lock (_lifecycleLock)
         {
-            var cts = Interlocked.Exchange(ref _scanCts, null);
-            var scanTask = _scanTask;
-            _scanTask = null;
-            try { cts?.Cancel(); } catch { }
-            _scanning = false;
-            _running = false;
-            if (_tmDev?.Usb?.IsocInEndpoint != null)
-                try { _tmDev.Usb.AbortPipe(_tmDev.Usb.IsocInEndpoint.PipeId); } catch { }
-            try { _rtlDev?.AbortTsPipe(); } catch { }
-            if (scanTask != null && scanTask.Id != Task.CurrentId)
+            lock (_lock)
             {
-                try { scanTask.Wait(2000); } catch { }
+                var cts = Interlocked.Exchange(ref _scanCts, null);
+                var scanTask = _scanTask;
+                _scanTask = null;
+                try { cts?.Cancel(); } catch { }
+                _scanning = false;
+                _running = false;
+                if (_tmDev?.Usb?.IsocInEndpoint != null)
+                    try { _tmDev.Usb.AbortPipe(_tmDev.Usb.IsocInEndpoint.PipeId); } catch { }
+                try { _rtlDev?.AbortTsPipe(); } catch { }
+                if (scanTask != null && scanTask.Id != Task.CurrentId)
+                {
+                    try { scanTask.Wait(2000); } catch { }
+                }
+                _workerThread?.Join(1500);
+                _workerThread = null;
+                _audio?.Reset();
+                _mode = AnalogCaptureMode.Off;
+                _tmDev = null;
+                _rtlDev = null;
+                _demux = null;
             }
-            _workerThread?.Join(1500);
-            _workerThread = null;
-            _audio?.Reset();
-            _mode = AnalogCaptureMode.Off;
-            _tmDev = null;
-            _rtlDev = null;
-            _demux = null;
         }
     }
 
@@ -807,9 +841,12 @@ public sealed class AnalogEngine : IDisposable
 
     public void Dispose()
     {
-        Stop();
-        _audio?.Dispose();
-        _audio = null;
+        lock (_lifecycleLock)
+        {
+            Stop();
+            _audio?.Dispose();
+            _audio = null;
+        }
     }
 
     /// <summary>
@@ -911,9 +948,7 @@ public sealed class AnalogEngine : IDisposable
                 byte bq = iq[i * 2 + 1];
                 if (bi <= 1 || bi >= 254 || bq <= 1 || bq >= 254) clipCount++;
 
-                double fi = (bi - 127.5) / 128.0;
-                double fq = (bq - 127.5) / 128.0;
-                double mag = Math.Sqrt(fi * fi + fq * fq);
+                double mag = IqMagLut[(bi << 8) | bq];
                 sumMag += mag;
                 if (mag < chunkMin) chunkMin = mag;
                 if (mag > chunkMax) chunkMax = mag;
@@ -980,16 +1015,18 @@ public sealed class AnalogEngine : IDisposable
                     _inSyncPulse = false;
                 }
 
-                // Broad VSync detection: count once per broad sync pulse only after envelope is seeded
-                if (_envSeeded && _syncRun == (int)(_exactLineSamples * 0.40))
+                // Broad VSync detection: tolerate minor noise hits inside the broad pulse
+                if (_envSeeded && _syncRun >= (int)(_exactLineSamples * 0.36) && _syncRun <= (int)(_exactLineSamples * 0.42))
                 {
-                    _vsyncLines++;
-                    _linesSinceVsync = 0;
+                    if (_syncRun == (int)(_exactLineSamples * 0.36))
+                    {
+                        _vsyncLines++;
+                        _linesSinceVsync = 0;
+                    }
                 }
 
-                // Fractional free-running fallback so noise & unlocked channels fill 100% cleanly without drift
-                int nominalMax = Math.Min(_maxLineSamples, Math.Max(_minLineSamples, (int)Math.Round(_exactLineSamples + _linePhaseAccum)));
-                if (triggerLineEnd || _lineCount >= nominalMax)
+                // Free-running fallback triggers at _maxLineSamples (never mid-sync at nominalMax!)
+                if (triggerLineEnd || _lineCount >= _maxLineSamples)
                 {
                     if (triggerLineEnd)
                     {
@@ -997,7 +1034,7 @@ public sealed class AnalogEngine : IDisposable
                     }
                     else
                     {
-                        _linePhaseAccum += _exactLineSamples - nominalMax;
+                        _linePhaseAccum += _exactLineSamples - _maxLineSamples;
                         _syncedLines = Math.Max(_syncedLines - 1, 0);
                         _unlockedLines = Math.Min(_unlockedLines + 1, 100);
                     }
@@ -1010,6 +1047,8 @@ public sealed class AnalogEngine : IDisposable
 
                     if (_vsyncLines >= 3 && _row >= _height / 2)
                     {
+                        ClearRowsFrom(_row + 1);
+                        if (_noiseReduction) _nrPrimed = true;
                         _row = 0;
                         _vsyncLines = 0;
                         _linesSinceVsync = 0;
@@ -1048,6 +1087,34 @@ public sealed class AnalogEngine : IDisposable
             double targetMax = Math.Max(targetMin + 0.08, Math.Min(chunkMax, avg * 1.75));
             _envMin = _envMin * 0.85 + targetMin * 0.15;
             _envMax = _envMax * 0.85 + targetMax * 0.15;
+        }
+
+        private static readonly float[] IqMagLut = BuildIqMagLut();
+        private static float[] BuildIqMagLut()
+        {
+            var lut = new float[256 * 256];
+            for (int bi = 0; bi < 256; bi++)
+            {
+                float fi = (bi - 127.5f) / 128f;
+                int row = bi << 8;
+                for (int bq = 0; bq < 256; bq++)
+                {
+                    float fq = (bq - 127.5f) / 128f;
+                    lut[row | bq] = MathF.Sqrt(fi * fi + fq * fq);
+                }
+            }
+            return lut;
+        }
+
+        private void ClearRowsFrom(int startRow)
+        {
+            if (startRow < 0 || startRow >= _height) return;
+            int off = startRow * _width * 4;
+            int end = _height * _width * 4;
+            for (int p = off; p < end; p += 4)
+            {
+                _frame[p] = 0; _frame[p + 1] = 0; _frame[p + 2] = 0; _frame[p + 3] = 255;
+            }
         }
 
         private void ResampleLineIntoFrame(int row, int srcLen)
@@ -1156,10 +1223,13 @@ public sealed class AnalogEngine : IDisposable
     /// </summary>
     internal sealed class RtlTvAudioDemodulator
     {
-        private const int Decim = 20; // 960,000 / 20 = 48,000 Hz exact
+        private const int PreDecim = 4;  // 960 kHz -> 240 kHz with boxcar LPF (rejects adjacent chroma/vision/NICAM)
+        private const int PostDecim = 5; // 240 kHz -> 48 kHz exact
         private readonly bool _isAm;
         private readonly float _fmScale;
         private readonly float _deEmpAlpha;
+        private float _lpI, _lpQ;
+        private int _preCount;
         private float _prevI, _prevQ;
         private float _accAudio;
         private int _decimCount;
@@ -1176,7 +1246,7 @@ public sealed class AnalogEngine : IDisposable
         {
             _isAm = AnalogChannelPlan.IsAmSound(std);
             double devHz = AnalogChannelPlan.GetSoundDeviationHz(std);
-            _fmScale = (float)(sampleRate / (2.0 * Math.PI * devHz));
+            _fmScale = (float)((sampleRate / (double)PreDecim) / (2.0 * Math.PI * devHz));
             double tau = AnalogChannelPlan.GetSoundDeEmphasisUs(std) * 1e-6;
             _deEmpAlpha = (float)(1.0 / (1.0 + 48_000.0 * tau));
         }
@@ -1187,6 +1257,7 @@ public sealed class AnalogEngine : IDisposable
             if (pairs == 0) return 0;
 
             double sumMag = 0;
+            int magCount = 0;
             int clipCount = 0;
             double sumAudioSq = 0;
             int outSamples = 0;
@@ -1201,18 +1272,28 @@ public sealed class AnalogEngine : IDisposable
 
                 float fi = (bi - 127.5f) / 128f;
                 float fq = (bq - 127.5f) / 128f;
+                _lpI += fi;
+                _lpQ += fq;
+                if (++_preCount < PreDecim) continue;
+                fi = _lpI * (1f / PreDecim);
+                fq = _lpQ * (1f / PreDecim);
+                _lpI = 0;
+                _lpQ = 0;
+                _preCount = 0;
+
                 float mag = MathF.Sqrt(fi * fi + fq * fq);
                 sumMag += mag;
+                magCount++;
 
                 float raw;
                 if (_isAm)
                 {
-                    _amMean += 0.0002f * (mag - _amMean);
+                    _amMean += 0.0008f * (mag - _amMean);
                     raw = (mag - _amMean) / Math.Max(0.05f, _amMean);
                 }
                 else
                 {
-                    // Polar discriminator: Im(curr * conj(prev)) / Re(curr * conj(prev))
+                    // Polar discriminator at 240 kHz (4x fewer Atan2 + adjacent-channel filtered!)
                     float re = fi * _prevI + fq * _prevQ;
                     float im = fq * _prevI - fi * _prevQ;
                     raw = MathF.Atan2(im, re) * _fmScale;
@@ -1221,9 +1302,9 @@ public sealed class AnalogEngine : IDisposable
                 }
 
                 _accAudio += raw;
-                if (++_decimCount >= Decim)
+                if (++_decimCount >= PostDecim)
                 {
-                    float s = _accAudio / Decim;
+                    float s = _accAudio / PostDecim;
                     _accAudio = 0;
                     _decimCount = 0;
 
@@ -1256,7 +1337,7 @@ public sealed class AnalogEngine : IDisposable
                 }
             }
 
-            AvgMagnitude = sumMag / pairs;
+            AvgMagnitude = magCount > 0 ? sumMag / magCount : 0;
             ClipRatio = (double)clipCount / pairs;
             if (outSamples > 0)
             {

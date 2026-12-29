@@ -106,6 +106,8 @@ public sealed class CxUsbDevice : IDvbDevice
 
         lock (_cmdLock)
         {
+            var usb = _usb;
+            if (usb == null) throw new InvalidOperationException("USB handle closed.");
             byte[] outBuf = new byte[1 + wlen];
             outBuf[0] = cmd;
             if (wlen > 0) Array.Copy(wbuf, 0, outBuf, 1, wlen);
@@ -114,7 +116,7 @@ public sealed class CxUsbDevice : IDvbDevice
             while (written < outBuf.Length)
             {
                 byte[] chunk = written == 0 ? outBuf : outBuf[written..];
-                int n = _usb.WriteBulk(EpCtrlOut, chunk, chunk.Length, out int wErr);
+                int n = usb.WriteBulk(EpCtrlOut, chunk, chunk.Length, out int wErr);
                 if (n <= 0) throw new IOException($"CXUSB bulk write failed (cmd=0x{cmd:X2}, err={wErr}).");
                 written += n;
             }
@@ -125,7 +127,7 @@ public sealed class CxUsbDevice : IDvbDevice
                 byte[] tmp = new byte[rlen];
                 while (read < rlen)
                 {
-                    int n = _usb.ReadBulk(EpCtrlIn, tmp, rlen - read, out int rErr);
+                    int n = usb.ReadBulk(EpCtrlIn, tmp, rlen - read, out int rErr);
                     if (n <= 0) throw new IOException($"CXUSB bulk read failed (cmd=0x{cmd:X2}, err={rErr}).");
                     Array.Copy(tmp, 0, rbuf, read, n);
                     read += n;
@@ -153,12 +155,13 @@ public sealed class CxUsbDevice : IDvbDevice
 
     public void Tune(long frequencyHz, int bandwidthHz, DeliverySystem system)
     {
-        if (!_opened || _demod == null || _usb == null)
+        var usb = _usb;
+        if (!_opened || _demod == null || usb == null)
             throw new InvalidOperationException("CXUSB device not opened.");
 
         _demod.SetParams(frequencyHz, bandwidthHz, system);
         StreamingCtrl(true);
-        _usb.ResetBulkPipe(EpTsIn);
+        usb.ResetBulkPipe(EpTsIn);
     }
 
     public void SetBlogV4Options(int vgaCode, bool notchEnabled) { }
@@ -172,8 +175,9 @@ public sealed class CxUsbDevice : IDvbDevice
 
     public int ReadTsBulk(byte[] buffer, int length, out int win32Error)
     {
-        if (_usb == null) { win32Error = 6; return -1; }
-        return _usb.ReadBulk(EpTsIn, buffer, length, out win32Error);
+        var usb = _usb;
+        if (usb == null) { win32Error = 6; return -1; }
+        return usb.ReadBulk(EpTsIn, buffer, length, out win32Error);
     }
 
     public void ResetTsPipe() => _usb?.ResetBulkPipe(EpTsIn);
@@ -181,15 +185,19 @@ public sealed class CxUsbDevice : IDvbDevice
 
     public void Dispose()
     {
+        // Call Sleep/PowerControl BEFORE locking _cmdLock to prevent AB-BA deadlock with Si2168Demod._ioLock!
         if (_opened)
         {
+            _opened = false;
             try { StreamingCtrl(false); } catch { }
             try { _tuner?.Sleep(); } catch { }
             try { _demod?.Sleep(); } catch { }
             try { PowerControl(false); } catch { }
-            _opened = false;
         }
-        _usb?.Dispose();
-        _usb = null;
+        lock (_cmdLock)
+        {
+            _usb?.Dispose();
+            _usb = null;
+        }
     }
 }

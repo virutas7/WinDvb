@@ -77,15 +77,22 @@ public partial class DriverInstallWindow : Window
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        bool elev = UsbDriverInstaller.IsElevated();
-        TxtAdminBadge.Text = elev
-            ? "🛡️ Running elevated (Administrator) — ready to install directly"
-            : "🔒 One Windows UAC prompt will appear when installing";
+        try
+        {
+            bool elev = UsbDriverInstaller.IsElevated();
+            TxtAdminBadge.Text = elev
+                ? "🛡️ Running elevated (Administrator) — ready to install directly"
+                : "🔒 One Windows UAC prompt will appear when installing";
 
-        await RefreshDevicesAsync();
+            await RefreshDevicesAsync();
 
-        if (_autoStartOnLoad && elev && LstTuners.SelectedItem is TunerInstallRowVm row && !row.Tuner.IsDirectShowAnalog)
-            await RunInstallElevatedAsync(row.Tuner);
+            if (_autoStartOnLoad && elev && LstTuners.SelectedItem is TunerInstallRowVm row && !row.Tuner.IsDirectShowAnalog)
+                await RunInstallElevatedAsync(row.Tuner);
+        }
+        catch (Exception ex)
+        {
+            TxtStep.Text = $"Error: {ex.Message}";
+        }
     }
 
     private async Task RefreshDevicesAsync()
@@ -167,7 +174,7 @@ public partial class DriverInstallWindow : Window
                 if (proc != null)
                 {
                     await Task.Run(() => proc.WaitForExit());
-                    InstalledAny = true;
+                    if (proc.ExitCode == 0) InstalledAny = true;
                 }
                 RefreshDevices();
                 TxtStep.Text = "Refresh complete. Check status badge above.";

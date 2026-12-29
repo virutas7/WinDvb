@@ -58,8 +58,14 @@ public partial class MainWindow : Window
     private static readonly SolidColorBrush BrushLedOffBg = Freeze(Color.FromRgb(0x12, 0x17, 0x26));
     private static SolidColorBrush Freeze(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
 
+    private int _activeProofReads;
     private readonly DispatcherTimer _settingsSaveTimer;
+    private DispatcherTimer? _toastTimer;
     private bool _settingsDirty;
+    private ChannelRowVm? _pendingZapVm;
+    private ChannelRowVm? _currentChannelVm;
+    private ChannelRowVm? _previousChannelVm;
+    private bool _guideCollapsed;
 
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -176,8 +182,17 @@ public partial class MainWindow : Window
 
             if (_settings.LanServerEnabled)
             {
-                _engine.StartLanServer(_settings.LanServerPort);
-                TxtStreamUrl.Text = _engine.GetCurrentStreamUrl();
+                try
+                {
+                    _engine.StartLanServer(_settings.LanServerPort);
+                    TxtStreamUrl.Text = _engine.GetCurrentStreamUrl();
+                }
+                catch (Exception lanEx)
+                {
+                    _telemetry?.RecordError("lan_server_start", lanEx);
+                    _settings.LanServerEnabled = false;
+                    ShowToast($"LAN HTTP port {_settings.LanServerPort} busy");
+                }
             }
 
             InitSettingsControls();
@@ -466,7 +481,11 @@ public partial class MainWindow : Window
 
     private void RefreshDevices() => _ = RefreshDevicesAsync();
 
-    private async void OnRefreshDevices(object sender, RoutedEventArgs e) => await RefreshDevicesAsync();
+    private async void OnRefreshDevices(object sender, RoutedEventArgs e)
+    {
+        try { await RefreshDevicesAsync(); }
+        catch (Exception ex) { ShowToast(ex.Message); }
+    }
 
     private async void OnToggleConnect(object sender, RoutedEventArgs e)
     {
@@ -681,17 +700,28 @@ public partial class MainWindow : Window
         try { oldProof?.Cancel(); oldProof?.Dispose(); } catch { }
         _engine.DetachNativePlayerPipe();
         var mp = _mediaPlayer;
-        var med = _activeMedia;
+        var med = Interlocked.Exchange(ref _activeMedia, null);
         var inp = _activeInput;
-        _activeMedia = null;
         _activeInput = null;
         _activePipe = null;
-        if (mp != null)
+        // Wait synchronously (bounded) before returning so Play() NEVER races a fire-and-forget Stop()!
+        if (mp != null || med != null || inp != null)
         {
-            try { mp.Stop(); } catch { }
+            var swWait = Stopwatch.StartNew();
+            while (Volatile.Read(ref _activeProofReads) > 0 && swWait.ElapsedMilliseconds < 250)
+                Thread.Sleep(5);
+            try
+            {
+                var stopTask = Task.Run(() =>
+                {
+                    try { mp?.Stop(); } catch { }
+                    try { med?.Dispose(); } catch { }
+                    try { inp?.Dispose(); } catch { }
+                });
+                stopTask.Wait(1200);
+            }
+            catch { }
         }
-        try { med?.Dispose(); } catch { }
-        try { inp?.Dispose(); } catch { }
     }
 
     private async Task ReleaseActivePlaybackResourcesAsync()
@@ -701,13 +731,15 @@ public partial class MainWindow : Window
         try { oldProof?.Cancel(); oldProof?.Dispose(); } catch { }
         _engine.DetachNativePlayerPipe();
         var mp = _mediaPlayer;
-        var med = _activeMedia;
+        var med = Interlocked.Exchange(ref _activeMedia, null);
         var inp = _activeInput;
-        _activeMedia = null;
         _activeInput = null;
         _activePipe = null;
         if (mp != null || med != null || inp != null)
         {
+            var swWait = Stopwatch.StartNew();
+            while (Volatile.Read(ref _activeProofReads) > 0 && swWait.ElapsedMilliseconds < 250)
+                await Task.Delay(5);
             await Task.Run(() =>
             {
                 if (mp != null) { try { mp.Stop(); } catch { } }
@@ -819,38 +851,46 @@ public partial class MainWindow : Window
                 await Task.Delay(8000, ct);
                 if (ct.IsCancellationRequested || _isClosing || !_isPlaying)
                     return;
-                if (!ReferenceEquals(mp, _mediaPlayer) || !ReferenceEquals(media, _activeMedia))
-                    return;
-
-                var stats = media.Statistics;
-                uint w = 0, h = 0;
-                if (!mp.Size(0, ref w, ref h) || w == 0 || h == 0)
+                Interlocked.Increment(ref _activeProofReads);
+                try
                 {
-                    var tracks = media.Tracks;
-                    if (tracks != null)
+                    if (ct.IsCancellationRequested || _isClosing || !ReferenceEquals(mp, Volatile.Read(ref _mediaPlayer)) || !ReferenceEquals(media, Volatile.Read(ref _activeMedia)))
+                        return;
+
+                    var stats = media.Statistics;
+                    uint w = 0, h = 0;
+                    if (!mp.Size(0, ref w, ref h) || w == 0 || h == 0)
                     {
-                        int vTrackId = mp.VideoTrack;
-                        MediaTrack? chosen = null;
-                        foreach (var tr in tracks)
+                        var tracks = media.Tracks;
+                        if (tracks != null)
                         {
-                            if (tr.TrackType != TrackType.Video) continue;
-                            if (tr.Data.Video.Width == 0 || tr.Data.Video.Height == 0) continue;
-                            if (tr.Id == vTrackId) { chosen = tr; break; }
-                            chosen ??= tr;
-                        }
-                        if (chosen.HasValue)
-                        {
-                            w = chosen.Value.Data.Video.Width;
-                            h = chosen.Value.Data.Video.Height;
+                            int vTrackId = mp.VideoTrack;
+                            MediaTrack? chosen = null;
+                            foreach (var tr in tracks)
+                            {
+                                if (tr.TrackType != TrackType.Video) continue;
+                                if (tr.Data.Video.Width == 0 || tr.Data.Video.Height == 0) continue;
+                                if (tr.Id == vTrackId) { chosen = tr; break; }
+                                chosen ??= tr;
+                            }
+                            if (chosen.HasValue)
+                            {
+                                w = chosen.Value.Data.Video.Width;
+                                h = chosen.Value.Data.Video.Height;
+                            }
                         }
                     }
+                    var snap = _engine.GetStatusSnapshot();
+                    _telemetry.RecordPlaybackProof(
+                        snap.FreqHz, _selectedSid > 0 ? _selectedSid : snap.ActiveSid,
+                        mp.IsPlaying, (int)w, (int)h,
+                        stats.DecodedVideo, stats.DisplayedPictures, stats.LostPictures,
+                        stats.DecodedAudio, stats.DemuxBitrate, snap.DriverFamily);
                 }
-                var snap = _engine.GetStatusSnapshot();
-                _telemetry.RecordPlaybackProof(
-                    snap.FreqHz, _selectedSid > 0 ? _selectedSid : snap.ActiveSid,
-                    mp.IsPlaying, (int)w, (int)h,
-                    stats.DecodedVideo, stats.DisplayedPictures, stats.LostPictures,
-                    stats.DecodedAudio, stats.DemuxBitrate, snap.DriverFamily);
+                finally
+                {
+                    Interlocked.Decrement(ref _activeProofReads);
+                }
             }
             catch { }
         }, ct);
@@ -883,7 +923,8 @@ public partial class MainWindow : Window
         {
             if (!_isRecording)
             {
-                _lastRecordingFile = _engine.StartRecording();
+                _lastRecordingFile = _engine.StartRecording(_selectedSid);
+                ShowToast(_selectedSid > 0 ? "Recording active channel (SPTS)" : "Recording full mux");
             }
             else
             {
@@ -941,10 +982,108 @@ public partial class MainWindow : Window
         catch { }
     }
 
+    private void ShowToast(string message, int durationMs = 2800)
+    {
+        if (_isClosing) return;
+        TxtToast.Text = message;
+        ToastPill.Visibility = Visibility.Visible;
+        _toastTimer ??= new DispatcherTimer();
+        _toastTimer.Stop();
+        _toastTimer.Interval = TimeSpan.FromMilliseconds(durationMs);
+        _toastTimer.Tick -= OnToastTick;
+        _toastTimer.Tick += OnToastTick;
+        _toastTimer.Start();
+    }
+
+    private void OnToastTick(object? sender, EventArgs e)
+    {
+        _toastTimer?.Stop();
+        ToastPill.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnToggleCmdBar(object sender, RoutedEventArgs e)
+    {
+        if (CmdBarBox.Visibility == Visibility.Visible)
+        {
+            CmdBarBox.Visibility = Visibility.Collapsed;
+            return;
+        }
+        CmdBarBox.Visibility = Visibility.Visible;
+        TxtCmdBar.Clear();
+        TxtCmdBar.Focus();
+    }
+
+    private void OnCmdBarLostFocus(object sender, RoutedEventArgs e)
+    {
+        CmdBarBox.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnCmdBarKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            CmdBarBox.Visibility = Visibility.Collapsed;
+            e.Handled = true;
+            return;
+        }
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        string raw = (TxtCmdBar.Text ?? "").Trim();
+        CmdBarBox.Visibility = Visibility.Collapsed;
+        if (string.IsNullOrEmpty(raw)) return;
+
+        string lower = raw.ToLowerInvariant();
+        if (lower is "rec" or "record") { OnToggleRecord(sender, e); return; }
+        if (lower is "snap" or "shot") { OnTakeSnapshot(sender, e); return; }
+        if (lower is "scan") { NavScanBtn.IsChecked = true; return; }
+        if (lower is "live" or "tv") { NavLiveBtn.IsChecked = true; return; }
+        if (lower is "radio" or "fm" or "dab") { NavRadioBtn.IsChecked = true; return; }
+        if (lower is "analog") { NavAnalogBtn.IsChecked = true; return; }
+        if (lower is "dvr") { NavDvrBtn.IsChecked = true; return; }
+        if (lower is "signal" or "rf") { NavSignalBtn.IsChecked = true; return; }
+        if (lower is "lab") { NavLabBtn.IsChecked = true; return; }
+        if (lower is "settings" or "cfg") { NavSettingsBtn.IsChecked = true; return; }
+        if (lower is "hw" or "driver") { OnOpenZadig(sender, e); return; }
+
+        if (double.TryParse(raw.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double freqMhz))
+        {
+            if (freqMhz is >= 64.0 and <= 108.0)
+            {
+                NavRadioBtn.IsChecked = true;
+                RbRadioFm.IsChecked = true;
+                TuneFmFrequency(Math.Round(freqMhz, 1));
+                ShowToast($"FM → {freqMhz:F1} MHz");
+                return;
+            }
+            if (freqMhz is >= 170.0 and <= 900.0)
+            {
+                NavLiveBtn.IsChecked = true;
+                TxtFreqMhz.Text = freqMhz.ToString("0.#", CultureInfo.InvariantCulture);
+                OnManualTune(sender, e);
+                ShowToast($"DVB-T → {freqMhz:0.#} MHz");
+                return;
+            }
+        }
+
+        var match = _allChannels.FirstOrDefault(c => c.Name.Contains(raw, StringComparison.OrdinalIgnoreCase));
+        if (match != null)
+        {
+            NavLiveBtn.IsChecked = true;
+            _ = TuneAndPlayChannelAsync(new ChannelRowVm { Channel = match });
+            ShowToast($"→ {match.Name}");
+        }
+        else
+        {
+            ShowToast($"No match: {raw}");
+        }
+    }
+
     private void OnToggleFullscreen(object sender, RoutedEventArgs e)
     {
         if (!_isFullscreen)
         {
+            if (ViewLive.Visibility != Visibility.Visible && ViewAnalog.Visibility != Visibility.Visible)
+                return;
             _prevWinState = WindowState;
             _prevWinStyle = WindowStyle;
             TopBar.Visibility = Visibility.Collapsed;
@@ -963,16 +1102,30 @@ public partial class MainWindow : Window
             WindowState = _prevWinState;
             TopBar.Visibility = Visibility.Visible;
             NavRail.Visibility = Visibility.Visible;
-            GuideDrawer.Visibility = Visibility.Visible;
+            GuideDrawer.Visibility = _guideCollapsed ? Visibility.Collapsed : Visibility.Visible;
             TopBarRow.Height = new GridLength(58);
             NavRailCol.Width = new GridLength(78);
-            GuideCol.Width = new GridLength(320);
+            GuideCol.Width = new GridLength(_guideCollapsed ? 0 : 320);
             _isFullscreen = false;
         }
     }
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.K)
+        {
+            OnToggleCmdBar(sender, e);
+            e.Handled = true;
+            return;
+        }
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F)
+        {
+            NavLiveBtn.IsChecked = true;
+            TxtChSearch.Focus();
+            TxtChSearch.SelectAll();
+            e.Handled = true;
+            return;
+        }
         if (Keyboard.FocusedElement is TextBox) return;
 
         if (Keyboard.Modifiers == ModifierKeys.Control)
@@ -995,6 +1148,32 @@ public partial class MainWindow : Window
             case Key.F:
             case Key.F11: OnToggleFullscreen(sender, e); e.Handled = true; break;
             case Key.Escape: if (_isFullscreen) { OnToggleFullscreen(sender, e); e.Handled = true; } break;
+            case Key.G:
+                if (ViewLive.Visibility == Visibility.Visible && !_isFullscreen)
+                {
+                    _guideCollapsed = !_guideCollapsed;
+                    GuideDrawer.Visibility = _guideCollapsed ? Visibility.Collapsed : Visibility.Visible;
+                    GuideCol.Width = new GridLength(_guideCollapsed ? 0 : 320);
+                    e.Handled = true;
+                }
+                break;
+            case Key.Back:
+                if (ViewLive.Visibility == Visibility.Visible && _previousChannelVm != null)
+                {
+                    _ = TuneAndPlayChannelAsync(_previousChannelVm);
+                    e.Handled = true;
+                }
+                break;
+            case Key.OemPlus:
+            case Key.Add:
+                SldVolume.Value = Math.Min(100, SldVolume.Value + 5);
+                e.Handled = true;
+                break;
+            case Key.OemMinus:
+            case Key.Subtract:
+                SldVolume.Value = Math.Max(0, SldVolume.Value - 5);
+                e.Handled = true;
+                break;
             case Key.Space:
                 if (ViewLive.Visibility == Visibility.Visible &&
                     Keyboard.FocusedElement is not ButtonBase and not ComboBox and not Slider)
@@ -1043,17 +1222,13 @@ public partial class MainWindow : Window
         ViewLab.Visibility = tag == "lab" ? Visibility.Visible : Visibility.Collapsed;
         ViewSettings.Visibility = tag == "settings" ? Visibility.Visible : Visibility.Collapsed;
 
+        if (_isFullscreen && tag != "live" && tag != "analog")
+            OnToggleFullscreen(sender, e);
         if (tag == "live" || tag == "radio" || tag == "scan") StopDirectShowCapture();
         if (tag == "radio") InitRadioTabUi();
         if (tag == "analog") InitAnalogTabUi();
         if (tag == "dvr") ReloadRecordings();
         if (tag == "settings") TxtPendingEvents.Text = (_telemetry?.GetPendingCount() ?? 0).ToString();
-
-        // Crisp 85 ms fade (no heavy TranslateTransform layout thrash)
-        ViewsHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0.78, 1.0, TimeSpan.FromMilliseconds(85))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        });
     }
 
     private void OnQuickGoScan(object sender, RoutedEventArgs e) => NavScanBtn.IsChecked = true;
@@ -1113,7 +1288,19 @@ public partial class MainWindow : Window
 
     private async Task TuneAndPlayChannelAsync(ChannelRowVm vm)
     {
-        if (_hwBusy) return;
+        if (_hwBusy)
+        {
+            _pendingZapVm = vm; // latest-wins queue: never drop rapid PageUp/PageDown!
+            return;
+        }
+        _pendingZapVm = null;
+        if (_currentChannelVm != null &&
+            (_currentChannelVm.Channel.ServiceId != vm.Channel.ServiceId ||
+             _currentChannelVm.Channel.FrequencyHz != vm.Channel.FrequencyHz))
+        {
+            _previousChannelVm = _currentChannelVm;
+        }
+        _currentChannelVm = vm;
         var ch = vm.Channel;
         _selectedSid = ch.ServiceId;
         TxtFreqMhz.Text = (ch.FrequencyHz / 1_000_000L).ToString(CultureInfo.InvariantCulture);
@@ -1138,6 +1325,10 @@ public partial class MainWindow : Window
         finally
         {
             _hwBusy = false;
+            var next = _pendingZapVm;
+            _pendingZapVm = null;
+            if (next != null && !_isClosing)
+                await TuneAndPlayChannelAsync(next);
         }
     }
 
@@ -1167,8 +1358,11 @@ public partial class MainWindow : Window
     // Experimental RF Lab: UHF Spectrum Sweep
     private async void OnSweepSpectrum(object sender, RoutedEventArgs e)
     {
+        if (_hwBusy || _isClosing) return;
         _sweepCts?.Cancel();
+        _sweepCts?.Dispose();
         _sweepCts = new CancellationTokenSource();
+        _hwBusy = true;
         _spectrumPoints.Clear();
         SpectrumCanvas.Children.Clear();
         BtnSweep.IsEnabled = false;
@@ -1176,6 +1370,7 @@ public partial class MainWindow : Window
 
         var progress = new Progress<SpectrumPoint>(pt =>
         {
+            if (_isClosing) return;
             _spectrumPoints.Add(pt);
             TxtSweepStatus.Text = $"Ch {pt.Channel} ({pt.FreqMhz:0} MHz) · {(pt.HasLock ? $"LOCK {pt.SnrDb:F1} dB" : $"RF {pt.RfStrengthPct}%")}";
             DrawSpectrumBars();
@@ -1184,11 +1379,12 @@ public partial class MainWindow : Window
         try
         {
             await _engine.RunUhfSpectrumSweepAsync(21, 60, progress, _sweepCts.Token);
-            TxtSweepStatus.Text = $"Done · {_spectrumPoints.Count(p => p.HasLock)} locked mux(es)";
+            if (!_isClosing)
+                TxtSweepStatus.Text = $"Done · {_spectrumPoints.Count(p => p.HasLock)} locked mux(es)";
         }
-        catch (OperationCanceledException) { TxtSweepStatus.Text = "Sweep stopped"; }
-        catch (Exception ex) { TxtSweepStatus.Text = ex.Message; }
-        finally { BtnSweep.IsEnabled = true; }
+        catch (OperationCanceledException) { if (!_isClosing) TxtSweepStatus.Text = "Sweep stopped"; }
+        catch (Exception ex) { if (!_isClosing) TxtSweepStatus.Text = ex.Message; }
+        finally { _hwBusy = false; if (!_isClosing) BtnSweep.IsEnabled = true; }
     }
 
     private void OnStopSweep(object sender, RoutedEventArgs e) => _sweepCts?.Cancel();
@@ -1459,21 +1655,33 @@ public partial class MainWindow : Window
 
     private async Task CheckUpdatesSilentlyAsync()
     {
-        var info = await _updater.CheckForUpdateAsync(WinDvbEngine.CurrentVersion);
-        if (info == null || _isClosing) return;
-        Dispatcher.Invoke(() => { if (!_isClosing) ApplyUpdateInfo(info, silent: true); });
+        try
+        {
+            var info = await _updater.CheckForUpdateAsync(WinDvbEngine.CurrentVersion);
+            if (info == null || _isClosing) return;
+            _ = Dispatcher.BeginInvoke(() => { if (!_isClosing) ApplyUpdateInfo(info, silent: true); });
+        }
+        catch { }
     }
 
     private async void OnCheckUpdatesNow(object sender, RoutedEventArgs e)
     {
-        TxtUpdateStatus.Text = Strings.Instance.CheckingUpdates;
-        var info = await _updater.CheckForUpdateAsync(WinDvbEngine.CurrentVersion);
-        if (info == null)
+        try
         {
-            TxtUpdateStatus.Text = Strings.Instance.UpdateCheckFailed;
-            return;
+            TxtUpdateStatus.Text = Strings.Instance.CheckingUpdates;
+            var info = await _updater.CheckForUpdateAsync(WinDvbEngine.CurrentVersion);
+            if (_isClosing) return;
+            if (info == null)
+            {
+                TxtUpdateStatus.Text = Strings.Instance.UpdateCheckFailed;
+                return;
+            }
+            ApplyUpdateInfo(info, silent: false);
         }
-        ApplyUpdateInfo(info, silent: false);
+        catch (Exception ex)
+        {
+            if (!_isClosing) TxtUpdateStatus.Text = ex.Message;
+        }
     }
 
     private void ApplyUpdateInfo(UpdateInfo info, bool silent)
@@ -1657,6 +1865,7 @@ public partial class MainWindow : Window
         _isClosing = true;
         FlushSettingsSave();
         _fmTuneDebounce?.Stop();
+        _toastTimer?.Stop();
         var oldSweep = _sweepCts; _sweepCts = null;
         try { oldSweep?.Cancel(); oldSweep?.Dispose(); } catch { }
         var oldProof = _proofCts; _proofCts = null;
@@ -1665,13 +1874,11 @@ public partial class MainWindow : Window
         CleanupAnalogTab();
         _engine.DetachNativePlayerPipe();
 
-        var mp = _mediaPlayer;
-        var med = _activeMedia;
+        var mp = Interlocked.Exchange(ref _mediaPlayer, null);
+        var med = Interlocked.Exchange(ref _activeMedia, null);
         var inp = _activeInput;
         var eq = _activeEq;
         var lib = _libVlc;
-        _mediaPlayer = null;
-        _activeMedia = null;
         _activeInput = null;
         _activeEq = null;
         _libVlc = null;
@@ -1688,6 +1895,9 @@ public partial class MainWindow : Window
 
         if (mp != null || med != null || inp != null || eq != null || lib != null)
         {
+            var swWait = Stopwatch.StartNew();
+            while (Volatile.Read(ref _activeProofReads) > 0 && swWait.ElapsedMilliseconds < 250)
+                Thread.Sleep(5);
             try
             {
                 var cleanup = Task.Run(() =>

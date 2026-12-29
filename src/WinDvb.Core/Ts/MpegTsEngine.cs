@@ -35,6 +35,7 @@ public sealed class ProgramInfo
     public int VideoType { get; set; }
     public int AudioPid { get; set; }
     public int AudioType { get; set; }
+    public byte[]? AudioEsDescriptors { get; set; }
     public HashSet<int> MediaPids { get; } = [];
     public byte[]? LastRawPmt { get; set; }
     public bool HasVideo => VideoPid > 0;
@@ -51,11 +52,11 @@ public sealed class MpegTsEngine
     private readonly ConcurrentDictionary<int, int> _pmtToSid = new();
     private readonly ConcurrentDictionary<int, ProgramInfo> _programs = new();
     private readonly ConcurrentDictionary<int, string> _nowPlaying = new();
-    private readonly ConcurrentDictionary<int, long> _pidPacketCounts = new();
+    private readonly long[] _pidPacketCounts = new long[8192];
 
     private readonly object _tsLock = new();
     private bool _synced;
-    private readonly byte[] _carry = new byte[188];
+    private readonly byte[] _carry = new byte[376];
     private int _carryLen;
     private byte[] _workBuf = new byte[64 * 1024];
     private byte[] _alignedOut = new byte[64 * 1024];
@@ -99,7 +100,7 @@ public sealed class MpegTsEngine
             _pmtToSid.Clear();
             _programs.Clear();
             _nowPlaying.Clear();
-            _pidPacketCounts.Clear();
+            Array.Clear(_pidPacketCounts, 0, _pidPacketCounts.Length);
             _pmtAcc.Clear();
             _carryLen = 0;
             _synced = false;
@@ -154,11 +155,11 @@ public sealed class MpegTsEngine
     public List<PidStatItem> GetPidStats(double elapsedSec)
     {
         double sec = Math.Max(0.5, elapsedSec);
-        var list = new List<PidStatItem>(_pidPacketCounts.Count);
-        foreach (var kv in _pidPacketCounts)
+        var list = new List<PidStatItem>(32);
+        for (int pid = 0; pid < _pidPacketCounts.Length; pid++)
         {
-            int pid = kv.Key;
-            long pkts = kv.Value;
+            long pkts = Volatile.Read(ref _pidPacketCounts[pid]);
+            if (pkts <= 0) continue;
             list.Add(new PidStatItem
             {
                 Pid = pid,
@@ -235,9 +236,17 @@ public sealed class MpegTsEngine
                 _alignedOut = new byte[Math.Max(workLen, _alignedOut.Length * 2)];
             while (pos + 188 <= workLen)
             {
-                bool badSync = work[pos] != 0x47 || (!_synced && pos + 376 <= workLen && work[pos + 188] != 0x47);
+                bool badSync;
+                if (work[pos] != 0x47)
+                    badSync = true;
+                else if (!_synced)
+                    badSync = (pos + 376 > workLen) || work[pos + 188] != 0x47;
+                else
+                    badSync = false;
                 if (badSync)
                 {
+                    if (!_synced && pos + 376 > workLen)
+                        break; // wait for more bytes to verify two consecutive 0x47 sync bytes
                     _synced = false;
                     Interlocked.Increment(ref _syncErrors);
                     pos++;
@@ -252,7 +261,7 @@ public sealed class MpegTsEngine
             }
 
             int rem = workLen - pos;
-            if (rem > 0 && rem < 188)
+            if (rem > 0 && rem < _carry.Length)
             {
                 Array.Copy(work, pos, _carry, 0, rem);
                 _carryLen = rem;
@@ -276,7 +285,7 @@ public sealed class MpegTsEngine
             return;
         }
         bool pusi = (pkt[off + 1] & 0x40) != 0;
-        _pidPacketCounts.AddOrUpdate(pid, 1, (_, c) => c + 1);
+        Interlocked.Increment(ref _pidPacketCounts[pid & 0x1FFF]);
         int afc = (pkt[off + 3] >> 4) & 0x03;
 
         int payloadOff = off + 4;
@@ -450,6 +459,8 @@ public sealed class MpegTsEngine
     private static ProgramInfo? ParsePmtSection(int sid, int pmtPid, byte[] sec, int len)
     {
         if (len < 16 || sec[0] != 0x02 || !VerifyMpegCrc32(sec.AsSpan(0, len))) return null;
+        int progNum = (sec[3] << 8) | sec[4];
+        if (progNum != sid) return null;
         int pcrPid = ((sec[8] & 0x1F) << 8) | sec[9];
         int progInfoLen = ((sec[10] & 0x0F) << 8) | sec[11];
         int p = 12 + progInfoLen;
@@ -479,6 +490,7 @@ public sealed class MpegTsEngine
                 {
                     info.AudioPid = esPid;
                     info.AudioType = sType;
+                    info.AudioEsDescriptors = esInfoLen > 0 ? sec.AsSpan(p, esInfoLen).ToArray() : null;
                 }
                 info.MediaPids.Add(esPid);
             }
@@ -495,7 +507,14 @@ public sealed class MpegTsEngine
                 }
                 if (isAc3)
                 {
-                    if (info.AudioPid == 0) { info.AudioPid = esPid; info.AudioType = sType; }
+                    if (info.AudioPid == 0)
+                    {
+                        info.AudioPid = esPid;
+                        info.AudioType = sType;
+                        info.AudioEsDescriptors = esInfoLen > 0
+                            ? sec.AsSpan(p, esInfoLen).ToArray()
+                            : (sType == 0x06 ? [0x6A, 0x01, 0x00] : null);
+                    }
                     info.MediaPids.Add(esPid);
                 }
             }
@@ -548,7 +567,11 @@ public sealed class MpegTsEngine
         bool useVideo = info.VideoPid > 0;
         bool isAc3 = info.AudioType is 0x06 or 0x81 or 0x87;
         bool useAudio = info.AudioPid > 0 && (includeAc3 || !isAc3);
-        int streamsBytes = (useVideo ? 5 : 0) + (useAudio ? 5 : 0);
+        byte[]? aDesc = useAudio ? info.AudioEsDescriptors : null;
+        if (useAudio && info.AudioType == 0x06 && (aDesc == null || aDesc.Length == 0))
+            aDesc = [0x6A, 0x01, 0x00]; // Ensure mandatory AC-3 descriptor for private stream 0x06
+        int aDescLen = (aDesc != null && aDesc.Length <= 140) ? aDesc.Length : 0;
+        int streamsBytes = (useVideo ? 5 : 0) + (useAudio ? 5 + aDescLen : 0);
         int secLen = 9 + streamsBytes + 4;
 
         pkt[s + 0] = 0x02;
@@ -559,7 +582,7 @@ public sealed class MpegTsEngine
         pkt[s + 5] = 0xC1;
         pkt[s + 6] = 0x00;
         pkt[s + 7] = 0x00;
-        int pcr = info.PcrPid > 0 ? info.PcrPid : info.VideoPid;
+        int pcr = info.PcrPid > 0 ? info.PcrPid : (useVideo ? info.VideoPid : info.AudioPid);
         pkt[s + 8] = (byte)(0xE0 | ((pcr >> 8) & 0x1F));
         pkt[s + 9] = (byte)(pcr & 0xFF);
         pkt[s + 10] = 0xF0; pkt[s + 11] = 0x00; // program_info_length = 0
@@ -577,7 +600,13 @@ public sealed class MpegTsEngine
             pkt[p++] = (byte)info.AudioType;
             pkt[p++] = (byte)(0xE0 | ((info.AudioPid >> 8) & 0x1F));
             pkt[p++] = (byte)(info.AudioPid & 0xFF);
-            pkt[p++] = 0xF0; pkt[p++] = 0x00;
+            pkt[p++] = (byte)(0xF0 | ((aDescLen >> 8) & 0x0F));
+            pkt[p++] = (byte)(aDescLen & 0xFF);
+            if (aDescLen > 0 && aDesc != null)
+            {
+                Array.Copy(aDesc, 0, pkt, p, aDescLen);
+                p += aDescLen;
+            }
         }
 
         uint crc = MpegCrc32(pkt, s, p - s);
@@ -705,7 +734,7 @@ public sealed class MpegTsEngine
             while (s + 3 <= end && buf[s] != 0xFF)
             {
                 int secLen = (((buf[s + 1] & 0x0F) << 8) | buf[s + 2]) + 3;
-                if (secLen > _sdtBuf.Length || secLen < 15) break;
+                if (secLen > _sdtBuf.Length || secLen < 3) break;
                 int avail = end - s;
                 if (buf[s] != 0x42)
                 {
@@ -713,6 +742,7 @@ public sealed class MpegTsEngine
                     s += secLen;
                     continue;
                 }
+                if (secLen < 15) break;
                 int copy = Math.Min(avail, secLen);
                 Array.Copy(buf, s, _sdtBuf, 0, copy);
                 if (copy >= secLen)
@@ -774,18 +804,24 @@ public sealed class MpegTsEngine
                             string name = DecodeDvbString(sec, nameOff, nameLen);
                             if (!string.IsNullOrEmpty(name))
                             {
-                                _liveServices[sid] = new SavedChannel
+                                string grp = svcType == 0x02 ? "Radio" : "TV";
+                                if (!_liveServices.TryGetValue(sid, out var existing) ||
+                                    existing.Name != name || existing.Provider != prov ||
+                                    existing.Scrambled != freeCa || existing.Group != grp)
                                 {
-                                    ServiceId = sid,
-                                    Name = name,
-                                    Provider = prov,
-                                    Scrambled = freeCa,
-                                    FrequencyHz = _freqHz,
-                                    BandwidthHz = _bwHz,
-                                    DeliverySystem = _sys,
-                                    Group = svcType == 0x02 ? "Radio" : "TV"
-                                };
-                                Interlocked.Increment(ref _servicesVersion);
+                                    _liveServices[sid] = new SavedChannel
+                                    {
+                                        ServiceId = sid,
+                                        Name = name,
+                                        Provider = prov,
+                                        Scrambled = freeCa,
+                                        FrequencyHz = _freqHz,
+                                        BandwidthHz = _bwHz,
+                                        DeliverySystem = _sys,
+                                        Group = grp
+                                    };
+                                    Interlocked.Increment(ref _servicesVersion);
+                                }
                             }
                         }
                     }

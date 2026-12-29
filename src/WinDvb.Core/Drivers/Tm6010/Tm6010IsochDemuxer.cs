@@ -17,6 +17,9 @@ public sealed class Tm6010IsochDemuxer
     private int _width;
     private int _height;
     private byte[] _yuy2Frame = [];
+    private byte[] _outBufA = [];
+    private byte[] _outBufB = [];
+    private bool _outToggle;
     private int _cmd, _size, _pos, _pktsize, _field, _vfield;
     private int _maxYRowF0, _maxYRowF1, _stableActiveH, _growStreak;
     private readonly byte[] _hdrTmp = new byte[4];
@@ -43,6 +46,8 @@ public sealed class Tm6010IsochDemuxer
             _width = width;
             _height = height;
             _yuy2Frame = new byte[width * height * 2];
+            _outBufA = new byte[width * height * 2];
+            _outBufB = new byte[width * height * 2];
             for (int i = 0; i < _yuy2Frame.Length; i += 2) { _yuy2Frame[i] = 0x10; _yuy2Frame[i + 1] = 0x80; }
             _cmd = 0; _hdrTmpLen = 0; _hasOddAudioByte = false; _inSync = false;
             _maxYRowF0 = 0; _maxYRowF1 = 0;
@@ -169,7 +174,10 @@ public sealed class Tm6010IsochDemuxer
                         if (FrameReady != null)
                         {
                             int outBytes = outH * lineWidth;
-                            pendingFrame = new byte[outBytes];
+                            byte[] dst = _outToggle ? _outBufA : _outBufB;
+                            _outToggle = !_outToggle;
+                            if (dst.Length != outBytes) dst = new byte[outBytes];
+                            pendingFrame = dst;
                             pfW = _width; pfH = outH;
                             Buffer.BlockCopy(_yuy2Frame, 0, pendingFrame, 0, outBytes);
                         }

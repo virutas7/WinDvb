@@ -85,22 +85,22 @@ public sealed class DabOfdmEngine
         // Process once we have a full 96 ms DAB Mode I frame + margin
         if (_writeCount >= DabConstants.FrameSamples + DabConstants.SymbolSamples * 2)
         {
-            ProcessOneFrame();
-            int keep = _writeCount - DabConstants.FrameSamples;
-            if (keep > 0)
+            int shift = ProcessOneFrame();
+            int keep = _writeCount - shift;
+            if (keep > 0 && shift > 0)
             {
-                Array.Copy(_ringI, DabConstants.FrameSamples, _ringI, 0, keep);
-                Array.Copy(_ringQ, DabConstants.FrameSamples, _ringQ, 0, keep);
+                Array.Copy(_ringI, shift, _ringI, 0, keep);
+                Array.Copy(_ringQ, shift, _ringQ, 0, keep);
                 _writeCount = keep;
             }
-            else
+            else if (shift >= _writeCount)
             {
                 _writeCount = 0;
             }
         }
     }
 
-    private void ProcessOneFrame()
+    private int ProcessOneFrame()
     {
         // 1. Sliding window NULL symbol power-dip search (step 64 samples for speed)
         const int win = 2048;
@@ -137,7 +137,7 @@ public sealed class DabOfdmEngine
         ComputeFft(_ringI, _ringQ, specStart, 0.0);
         UpdateSpectrumBins();
 
-        if (!TimeSynced) return;
+        if (!TimeSynced) return DabConstants.FrameSamples;
 
         // 2. Refine start of Symbol 1 (PRS) by finding the rising energy edge out of the NULL symbol
         int sym1Start = minPos + DabConstants.NullSamples;
@@ -162,7 +162,9 @@ public sealed class DabOfdmEngine
                 }
             }
         }
-        if (sym1Start + DabConstants.SymbolSamples * 5 > _writeCount) return;
+        // Fix frame-boundary deadlock: if NULL sits near the tail, shift to align NULL near offset 1024
+        if (sym1Start + DabConstants.SymbolSamples * 5 > _writeCount)
+            return Math.Max(1024, minPos - 1024);
 
         // 3. Fine frequency offset via Cyclic Prefix correlation across PRS + FIC symbols
         double cpRe = 0, cpIm = 0;
@@ -217,6 +219,8 @@ public sealed class DabOfdmEngine
         // 6. Decode all 4 FIC blocks (4 x 2304 = 9216 soft bits -> 12 FIBs)
         for (int blk = 0; blk < 4; blk++)
             _fic.ProcessFicBlock(_ficSoft.AsSpan(blk * 2304, 2304));
+
+        return DabConstants.FrameSamples;
     }
 
     private void ComputeFft(float[] srcI, float[] srcQ, int offset, double freqCorrRadPerSample, int phaseStartSample = 0)

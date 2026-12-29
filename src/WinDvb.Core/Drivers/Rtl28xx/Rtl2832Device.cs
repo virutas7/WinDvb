@@ -41,7 +41,7 @@ public sealed class Rtl2832Device : IDvbDevice
     private R82xxTuner? _tuner;
     private string _tunerName = "Unknown";
     private bool _i2cGateOpen;
-    private bool _opened;
+    private volatile bool _opened;
     private bool _isBlogV4;
     private bool _inSdrMode;
     private int _sdrSampleRateHz;
@@ -193,6 +193,22 @@ public sealed class Rtl2832Device : IDvbDevice
 
     private bool TryProbeSupportedTuner()
     {
+        if (_isBlogV4)
+        {
+            if (ProbeI2cReg(0x3A, 0x00) == 0x69)
+            {
+                _tunerName = "R828D";
+                _tuner = new R82xxTuner(this, 0x3A, true, 28_800_000L, true);
+                return true;
+            }
+            if (ProbeI2cReg(0x1A, 0x00) == 0x69)
+            {
+                _tunerName = "R820T/R820T2";
+                _tuner = new R82xxTuner(this, 0x1A, false, 28_800_000L, false);
+                return true;
+            }
+            return false;
+        }
         if (ProbeI2cReg(0x1A, 0x00) == 0x69)
         {
             _tunerName = "R820T/R820T2";
@@ -202,8 +218,7 @@ public sealed class Rtl2832Device : IDvbDevice
         if (ProbeI2cReg(0x3A, 0x00) == 0x69)
         {
             _tunerName = "R828D";
-            long xtal = _isBlogV4 ? 28_800_000L : 16_000_000L;
-            _tuner = new R82xxTuner(this, 0x3A, true, xtal, _isBlogV4);
+            _tuner = new R82xxTuner(this, 0x3A, true, 16_000_000L, false);
             return true;
         }
         return false;
@@ -486,17 +501,20 @@ public sealed class Rtl2832Device : IDvbDevice
 
     internal void CtrlMsg(int value, int index, byte[] data, int length)
     {
-        if (_usb == null) throw new InvalidOperationException("USB handle closed.");
+        var usb = _usb;
+        if (usb == null) throw new InvalidOperationException("USB handle closed.");
         byte rt = (index & CMD_WR_FLAG) != 0 ? (byte)0x40 : (byte)0xC0;
         Exception? last = null;
         for (int a = 0; a < 4; a++)
         {
             try
             {
-                int xfer = _usb.ControlTransfer(rt, 0, (ushort)value, (ushort)index, data, length);
+                int xfer = usb.ControlTransfer(rt, 0, (ushort)value, (ushort)index, data, length);
                 if (xfer != length) throw new IOException($"Short USB control transfer ({xfer}/{length})");
                 return;
             }
+            catch (ObjectDisposedException) { throw; }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode is 2 or 5 or 6 or 22 or 1167) { throw; }
             catch (Exception ex) { last = ex; Thread.Sleep(10 << a); }
         }
         throw last!;
@@ -543,6 +561,8 @@ public sealed class Rtl2832Device : IDvbDevice
                 CtrlMsg((reg << 8) | (addr7 << 1), CMD_I2C_WR, copy, len);
                 return;
             }
+            catch (ObjectDisposedException) { throw; }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode is 2 or 5 or 6 or 22 or 1167) { throw; }
             catch (Exception ex) { last = ex; Thread.Sleep(5); }
         }
         throw last!;
@@ -564,6 +584,8 @@ public sealed class Rtl2832Device : IDvbDevice
                 CtrlMsg((reg << 8) | (addr7 << 1), CMD_I2C_RD, data, len);
                 return;
             }
+            catch (ObjectDisposedException) { throw; }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode is 2 or 5 or 6 or 22 or 1167) { throw; }
             catch (Exception ex) { last = ex; Thread.Sleep(5); }
         }
         throw last!;
@@ -571,11 +593,11 @@ public sealed class Rtl2832Device : IDvbDevice
 
     private void EnsureBiasTeeOff()
     {
-        // Actively drive GPIO0 LOW (0V) as output — matches rtlsdr_set_bias_tee(dev, 0) in librtlsdr.c.
-        // Leaving GPIO0 Hi-Z (GPOE=0, GPD=1) allows the RTL-SDR Blog V4 Bias-T (4.5V DC) switch to float/latch ON.
+        // Drive GPO[0]=0 FIRST, then configure direction=output and enable output driver,
+        // eliminating any microsecond high pulse on GPIO0 if it was previously latched HIGH.
+        WrRegMask(SYS_GPIO_OUT_VAL, 0x00, 0x01); // GPIO0 = 0V LOW (Bias-T strictly OFF)
         WrRegMask(SYS_GPIO_DIR, 0x00, 0x01);     // GPIO0 = output
         WrRegMask(SYS_GPIO_OUT_EN, 0x01, 0x01);  // GPIO0 output enabled
-        WrRegMask(SYS_GPIO_OUT_VAL, 0x00, 0x01); // GPIO0 = 0V LOW (Bias-T strictly OFF)
         int gpo = RdReg(SYS_GPIO_OUT_VAL);
         int gpoe = RdReg(SYS_GPIO_OUT_EN);
         int gpd = RdReg(SYS_GPIO_DIR);
@@ -601,9 +623,10 @@ public sealed class Rtl2832Device : IDvbDevice
     {
         if (gpio == 0 && high) throw new InvalidOperationException("Safety interlock: refusing to enable GPIO0 Bias-T.");
         int mask = 1 << gpio;
+        // Write output value BEFORE enabling direction/output driver to prevent glitches.
+        WrRegMask(SYS_GPIO_OUT_VAL, high ? mask : 0x00, mask);
         WrRegMask(SYS_GPIO_DIR, 0x00, mask);
         WrRegMask(SYS_GPIO_OUT_EN, mask, mask);
-        WrRegMask(SYS_GPIO_OUT_VAL, high ? mask : 0x00, mask);
     }
 
     private void PowerControl(bool on)
@@ -819,15 +842,18 @@ public sealed class Rtl2832Device : IDvbDevice
 
     public void Dispose()
     {
-        if (_opened)
+        lock (_ioLock)
         {
-            try { _tuner?.Standby(); } catch { }
-            try { EnsureBiasTeeOff(); } catch { }
-            try { PowerControl(false); } catch { }
-            try { EnsureBiasTeeOff(); } catch { }
-            _opened = false;
+            if (_opened)
+            {
+                try { _tuner?.Standby(); } catch { }
+                try { EnsureBiasTeeOff(); } catch { }
+                try { PowerControl(false); } catch { }
+                try { EnsureBiasTeeOff(); } catch { }
+                _opened = false;
+            }
+            _usb?.Dispose();
+            _usb = null;
         }
-        _usb?.Dispose();
-        _usb = null;
     }
 }

@@ -96,7 +96,7 @@ public sealed class WinDvbStatusSnapshot
 /// </summary>
 public sealed class WinDvbEngine : IDisposable
 {
-    public const string CurrentVersion = "4.3.4";
+    public const string CurrentVersion = "4.4.0";
 
     public RadioEngine Radio { get; } = new();
     public AnalogEngine Analog { get; } = new();
@@ -141,7 +141,9 @@ public sealed class WinDvbEngine : IDisposable
 
     private double _bitrateMbps;
     private volatile bool _scanning;
-    private volatile bool _tuning;
+    private int _activeTunes;
+    private int _tuneGen;
+    private volatile bool _forceFastTelPoll;
     private volatile int _scanPct;
     private volatile string _scanText = "";
     private volatile int _scanFound;
@@ -150,6 +152,10 @@ public sealed class WinDvbEngine : IDisposable
     private readonly object _recordLock = new();
     private FileStream? _recordFs;
     private string _recordFile = "";
+    private int _recordServiceId;
+    private byte _recordPatCc;
+    private byte _recordPmtCc;
+    private int _recordLastPatTick;
     private long _recordBytes;
     private DateTime _recordStart;
 
@@ -773,9 +779,11 @@ public sealed class WinDvbEngine : IDisposable
 
     public void Tune(long freqHz, int bwHz, DeliverySystem sys)
     {
+        StopRecording();
         StopAnalog();
         StopRadio();
-        _tuning = true;
+        Interlocked.Increment(ref _activeTunes);
+        Interlocked.Increment(ref _tuneGen);
         try
         {
             EnsureDeviceOpen();
@@ -791,6 +799,7 @@ public sealed class WinDvbEngine : IDisposable
                 _currentSys = sys;
                 _tuneTimestampUtc = DateTime.UtcNow;
                 _ts.Reset(freqHz, bwHz, sys.ToString());
+                _forceFastTelPoll = true;
             }
         }
         catch (NotSupportedException) when (_scanning)
@@ -807,7 +816,7 @@ public sealed class WinDvbEngine : IDisposable
         }
         finally
         {
-            _tuning = false;
+            Interlocked.Decrement(ref _activeTunes);
         }
     }
 
@@ -828,7 +837,7 @@ public sealed class WinDvbEngine : IDisposable
                 lock (_devLock) dev = _device;
                 if (dev == null) break;
 
-                if (_tuning || _radioActive || _analogActive)
+                if (Volatile.Read(ref _activeTunes) > 0 || _radioActive || _analogActive)
                 {
                     if (_analogActive && !Analog.IsActive && !Analog.IsScanning)
                         _analogActive = false;
@@ -839,15 +848,17 @@ public sealed class WinDvbEngine : IDisposable
                     }
                 }
 
-                // Poll telemetry every ~850 ms
-                if (swTel.ElapsedMilliseconds >= 850)
+                // Fast-poll telemetry every 100 ms while acquiring lock (fast zapping), 850 ms once locked
+                int telIntervalMs = _lastTel.HasLock ? 850 : 100;
+                if (_forceFastTelPoll || swTel.ElapsedMilliseconds >= telIntervalMs)
                 {
+                    _forceFastTelPoll = false;
                     swTel.Restart();
                     try
                     {
                         lock (_devLock)
                         {
-                            if (_device != null && !_tuning)
+                            if (_device != null && Volatile.Read(ref _activeTunes) == 0)
                                 _lastTel = _device.ReadTelemetry();
                         }
                     }
@@ -855,12 +866,13 @@ public sealed class WinDvbEngine : IDisposable
                 }
 
                 // Read TS bulk pipe only when locked and not currently tuning
-                if (_lastTel.HasLock && !_tuning)
+                if (_lastTel.HasLock && Volatile.Read(ref _activeTunes) == 0)
                 {
+                    int genBefore = Volatile.Read(ref _tuneGen);
                     try
                     {
                         int n = dev.ReadTsBulk(buf, buf.Length, out int err);
-                        if (_tuning || ct.IsCancellationRequested)
+                        if (Volatile.Read(ref _activeTunes) > 0 || Volatile.Read(ref _tuneGen) != genBefore || ct.IsCancellationRequested)
                             continue;
                         if (n > 0)
                         {
@@ -875,13 +887,7 @@ public sealed class WinDvbEngine : IDisposable
                                 }
                                 windowBytes += alignedLen;
 
-                                lock (_recordLock)
-                                {
-                                    if (_recordFs != null)
-                                    {
-                                        try { _recordFs.Write(aligned, 0, alignedLen); _recordBytes += alignedLen; } catch { }
-                                    }
-                                }
+                                WriteRecordingBuffer(aligned, alignedLen);
 
                                 _nativePipe?.Enqueue(aligned, alignedLen);
                                 EnqueueForClients(aligned, alignedLen);
@@ -899,7 +905,7 @@ public sealed class WinDvbEngine : IDisposable
                 }
                 else
                 {
-                    Thread.Sleep(60);
+                    Thread.Sleep(35);
                 }
 
                 if (swRate.ElapsedMilliseconds >= 1000)
@@ -931,7 +937,7 @@ public sealed class WinDvbEngine : IDisposable
             }
 
             var prog = _ts.GetProgram(client.RequestedSid);
-            if (prog == null || !prog.HasVideo) continue;
+            if (prog == null || (!prog.HasVideo && prog.AudioPid <= 0)) continue;
 
             if (client.ActiveSid != prog.ServiceId)
             {
@@ -949,7 +955,7 @@ public sealed class WinDvbEngine : IDisposable
             for (int off = 0; off + 188 <= alignedLen; off += 188)
             {
                 int pid = ((aligned[off + 1] & 0x1F) << 8) | aligned[off + 2];
-                if (pid == prog.VideoPid || (prog.PcrPid > 0 && pid == prog.PcrPid) || (keepAudio && pid == prog.AudioPid))
+                if ((prog.VideoPid > 0 && pid == prog.VideoPid) || (prog.PcrPid > 0 && pid == prog.PcrPid) || (keepAudio && pid == prog.AudioPid))
                 {
                     temp ??= new byte[alignedLen + (emitPsi ? 376 : 0)];
                     if (emitPsi && outLen == 0)
@@ -1105,6 +1111,9 @@ public sealed class WinDvbEngine : IDisposable
     public void StartRegionScan(string region, int startCh = 21, int endCh = 48, int bwMhz = 8, DeliverySystem sys = DeliverySystem.DVBT)
     {
         if (_scanning) return;
+        StopRecording();
+        StopAnalog();
+        StopRadio();
         EnsureDeviceOpen();
 
         var plan = BuildScanPlan(region, startCh, endCh, bwMhz, sys);
@@ -1248,7 +1257,7 @@ public sealed class WinDvbEngine : IDisposable
         try { cts?.Cancel(); } catch { }
         if (task != null)
         {
-            try { task.Wait(1500); } catch { }
+            try { task.Wait(4000); } catch { }
         }
         _scanning = false;
     }
@@ -1288,19 +1297,72 @@ public sealed class WinDvbEngine : IDisposable
         Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
     }
 
-    public string StartRecording()
+    public string StartRecording(int activeServiceId = 0)
     {
         lock (_recordLock)
         {
             if (_recordFs != null) return _recordFile;
             string dir = GetRecordingsDir();
             Directory.CreateDirectory(dir);
-            string name = $"WinDvb_{_currentFreqHz / 1_000_000L}MHz_{DateTime.Now:yyyyMMdd_HHmmss}.ts";
+            string tag = activeServiceId > 0 ? $"SID{activeServiceId}_" : "MUX_";
+            string name = $"WinDvb_{_currentFreqHz / 1_000_000L}MHz_{tag}{DateTime.Now:yyyyMMdd_HHmmss}.ts";
             _recordFile = Path.Combine(dir, name);
+            _recordServiceId = activeServiceId;
+            _recordPatCc = 0;
+            _recordPmtCc = 0;
+            _recordLastPatTick = 0;
             _recordBytes = 0;
             _recordStart = DateTime.Now;
             _recordFs = File.Create(_recordFile);
             return _recordFile;
+        }
+    }
+
+    private void WriteRecordingBuffer(byte[] aligned, int alignedLen)
+    {
+        lock (_recordLock)
+        {
+            var fs = _recordFs;
+            if (fs == null) return;
+            try
+            {
+                if (_recordServiceId > 0)
+                {
+                    var prog = _ts.GetProgram(_recordServiceId);
+                    if (prog != null && (prog.HasVideo || prog.AudioPid > 0))
+                    {
+                        int nowTick = Environment.TickCount;
+                        if (_recordLastPatTick == 0 || unchecked(nowTick - _recordLastPatTick) >= 250)
+                        {
+                            byte[] pat = _ts.BuildSingleProgramPat(prog.ServiceId, prog.PmtPid, _recordPatCc++);
+                            byte[] pmt = MpegTsEngine.BuildMinimalPmt(prog, true, _recordPmtCc++);
+                            fs.Write(pat, 0, 188);
+                            fs.Write(pmt, 0, 188);
+                            _recordBytes += 376;
+                            _recordLastPatTick = nowTick;
+                        }
+                        for (int off = 0; off + 188 <= alignedLen; off += 188)
+                        {
+                            int pid = ((aligned[off + 1] & 0x1F) << 8) | aligned[off + 2];
+                            if (prog.MediaPids.Contains(pid) || (prog.VideoPid > 0 && pid == prog.VideoPid) || (prog.AudioPid > 0 && pid == prog.AudioPid) || (prog.PcrPid > 0 && pid == prog.PcrPid))
+                            {
+                                fs.Write(aligned, off, 188);
+                                _recordBytes += 188;
+                            }
+                        }
+                        return;
+                    }
+                }
+                fs.Write(aligned, 0, alignedLen);
+                _recordBytes += alignedLen;
+            }
+            catch
+            {
+                // Disk full / I/O error: close cleanly so UI does not stay stuck Recording=true
+                _recordFs = null;
+                try { fs.Dispose(); } catch { }
+                _recordFile = "";
+            }
         }
     }
 

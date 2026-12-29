@@ -111,8 +111,15 @@ public sealed class AppSettings
                 Directory.CreateDirectory(SettingsDir);
                 string json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
                 string tmp = SettingsPath + $".{Guid.NewGuid():N}.tmp";
-                File.WriteAllText(tmp, json);
-                File.Move(tmp, SettingsPath, overwrite: true);
+                try
+                {
+                    File.WriteAllText(tmp, json);
+                    File.Move(tmp, SettingsPath, overwrite: true);
+                }
+                finally
+                {
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                }
             }
             catch { }
         }

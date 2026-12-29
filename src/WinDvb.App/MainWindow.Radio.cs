@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -64,7 +65,53 @@ public partial class MainWindow
         LstFmStations.Visibility = isFm ? Visibility.Visible : Visibility.Collapsed;
         LstDabServices.Visibility = isDab ? Visibility.Visible : Visibility.Collapsed;
         LstIsdbtChannels.Visibility = isIsdbt ? Visibility.Visible : Visibility.Collapsed;
+        if (!isFm) _fmTuneDebounce?.Stop();
         TxtRadioListHeader.Text = isFm ? Strings.Instance.SavedFmStations : (isDab ? Strings.Instance.SavedDabServices : Strings.Instance.SavedIsdbtChannels);
+    }
+
+    private void OnFmFreqKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            OnFmTuneClick(sender, e);
+            e.Handled = true;
+        }
+    }
+
+    private void OnRadioSpectrumMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_engine.Radio.Mode != RadioBandMode.Fm) return;
+        TuneFromSpectrumX(e.GetPosition(RadioSpectrumCanvas).X);
+    }
+
+    private void OnRadioSpectrumMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_engine.Radio.Mode != RadioBandMode.Fm) return;
+        double w = Math.Max(10, RadioSpectrumCanvas.ActualWidth);
+        double rel = Math.Clamp(e.GetPosition(RadioSpectrumCanvas).X / w, 0.0, 1.0);
+        double offsetMhz = (rel - 0.5) * 0.96; // ±480 kHz live FFT span
+        double targetMhz = Math.Clamp(Math.Round(SldFmFreq.Value + offsetMhz, 1), 87.5, 108.0);
+        RadioSpectrumCanvas.ToolTip = $"{targetMhz:F1} MHz · Click to tune · Scroll ±0.1 MHz";
+        if (e.LeftButton == MouseButtonState.Pressed)
+            TuneFromSpectrumX(e.GetPosition(RadioSpectrumCanvas).X);
+    }
+
+    private void OnRadioSpectrumMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (_engine.Radio.Mode != RadioBandMode.Fm) return;
+        double delta = e.Delta > 0 ? 0.1 : -0.1;
+        SldFmFreq.Value = Math.Clamp(Math.Round(SldFmFreq.Value + delta, 1), 87.5, 108.0);
+        e.Handled = true;
+    }
+
+    private void TuneFromSpectrumX(double x)
+    {
+        double w = Math.Max(10, RadioSpectrumCanvas.ActualWidth);
+        double rel = Math.Clamp(x / w, 0.0, 1.0);
+        double offsetMhz = (rel - 0.5) * 0.96;
+        double mhz = Math.Clamp(Math.Round(SldFmFreq.Value + offsetMhz, 1), 87.5, 108.0);
+        if (Math.Abs(mhz - SldFmFreq.Value) >= 0.09)
+            SldFmFreq.Value = mhz;
     }
 
     private void OnFmSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -293,6 +340,7 @@ public partial class MainWindow
 
     private void OnRadioStopClick(object sender, RoutedEventArgs e)
     {
+        _fmTuneDebounce?.Stop();
         _engine.StopRadio();
         TxtRadioScanStatus.Text = "Stopped";
     }
@@ -452,34 +500,45 @@ public partial class MainWindow
     {
         if (bins == null || bins.Length == 0) return;
 
-        // Pool Rectangle elements to eliminate per-tick WPF visual-tree allocation lag
+        double w = RadioSpectrumCanvas.ActualWidth > 10 ? RadioSpectrumCanvas.ActualWidth : 640;
+        double h = RadioSpectrumCanvas.ActualHeight > 10 ? RadioSpectrumCanvas.ActualHeight : 94;
+        double step = w / bins.Length;
+        double barW = Math.Max(2.0, step - 2.0);
+        double maxBarH = Math.Max(10.0, h - 6.0);
+
+        // GPU-accelerated ScaleTransform pool (zero Height/Canvas.Top layout thrash per tick!)
         if (_radioSpecBars == null || _radioSpecBars.Length != bins.Length)
         {
             RadioSpectrumCanvas.Children.Clear();
             _radioSpecBars = new Rectangle[bins.Length];
             for (int i = 0; i < bins.Length; i++)
             {
-                var r = new Rectangle { RadiusX = 2, RadiusY = 2, Fill = BrushCyan };
+                var r = new Rectangle
+                {
+                    RadiusX = 2,
+                    RadiusY = 2,
+                    Fill = BrushCyan,
+                    Height = maxBarH,
+                    Width = barW,
+                    RenderTransformOrigin = new Point(0.5, 1.0),
+                    RenderTransform = new ScaleTransform(1.0, 0.05)
+                };
+                Canvas.SetLeft(r, i * step);
+                Canvas.SetTop(r, h - maxBarH);
                 _radioSpecBars[i] = r;
                 RadioSpectrumCanvas.Children.Add(r);
             }
         }
 
-        double w = RadioSpectrumCanvas.ActualWidth > 10 ? RadioSpectrumCanvas.ActualWidth : 640;
-        double h = RadioSpectrumCanvas.ActualHeight > 10 ? RadioSpectrumCanvas.ActualHeight : 94;
-        double step = w / bins.Length;
-        double barW = Math.Max(2.0, step - 2.0);
-
         for (int i = 0; i < bins.Length; i++)
         {
             double pct = Math.Clamp(bins[i], 3.0, 100.0) / 100.0;
-            double bh = Math.Max(3.0, pct * (h - 6.0));
             var rect = _radioSpecBars[i];
             rect.Width = barW;
-            rect.Height = bh;
             rect.Fill = pct > 0.7 ? BrushGreen : BrushCyan;
             Canvas.SetLeft(rect, i * step);
-            Canvas.SetTop(rect, h - bh);
+            if (rect.RenderTransform is ScaleTransform st)
+                st.ScaleY = Math.Max(0.03, pct);
         }
     }
 }

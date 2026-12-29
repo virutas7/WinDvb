@@ -204,6 +204,9 @@ public sealed class IsdbtOfdmEngine
                     _hasPrevFft = false;
                     _hasPrevTmcc = false;
                     OfdmSynced = false;
+                    TmccLocked = false;
+                    _lastSyncWord = 0;
+                    _consecutiveValidTmcc = 0;
                     _unlockStreak = 0;
                     _readPos += IsdbtConstants.FftSize / 2;
                     continue;
@@ -481,12 +484,13 @@ public sealed class IsdbtOfdmEngine
         int crCode = (_tmccRing[31] << 2) | (_tmccRing[32] << 1) | _tmccRing[33];
         string modStr = IsdbtConstants.DecodeModulation(modCode);
         string crStr = IsdbtConstants.DecodeCodeRate(crCode);
-        if (modStr == "—" || crStr == "—") return;
+        if (modStr is "—" or "Unused" or "Reserved" || crStr is "—" or "Unused" or "Reserved") return;
 
-        // Require alternating w0/w1 or clean valid parameters on consecutive decodes
+        // Require alternating w0/w1 or consecutive valid decodes before declaring TMCC lock
         if (_lastSyncWord == 0 || sync != _lastSyncWord)
             _consecutiveValidTmcc++;
         _lastSyncWord = sync;
+        if (_consecutiveValidTmcc < 2) return;
 
         EmergencyWarning = _tmccRing[26] != 0;
         Modulation = modStr;
@@ -610,7 +614,7 @@ public sealed class IsdbtOfdmEngine
         const int gi = 256; // 1/8
         const int n = IsdbtConstants.FftSize;
         const int symLen = n + gi;
-        const int totalSyms = 430; // Allows CFO lock (~11 syms) + full aligned 204-bit TMCC frame
+        const int totalSyms = 640; // Allows CFO lock (~11 syms) + 2 FULL alternating 204-bit TMCC frames (w0/w1 per ARIB STD-B31)
         const double targetCfoHz = 2300.0; // +2 integer bins (+1984.1 Hz) + +315.9 Hz fractional CFO!
         double freqRad = 2.0 * Math.PI * targetCfoHz / IsdbtConstants.SampleRate;
 
@@ -641,8 +645,12 @@ public sealed class IsdbtOfdmEngine
 
         for (int s = 0; s < totalSyms; s++)
         {
-            // DBPSK differential modulation on all 4 TMCC carriers
-            byte bit = tmcc[s % 204];
+            // DBPSK differential modulation on all 4 TMCC carriers (alternate w0/w1 per ARIB STD-B31 frame)
+            int posInFrame = s % 204;
+            ushort frameSync = ((s / 204) & 1) == 0 ? IsdbtConstants.TmccSyncWord0 : IsdbtConstants.TmccSyncWord1;
+            byte bit = (posInFrame >= 1 && posInFrame <= 16)
+                ? (byte)((frameSync >> (16 - posInFrame)) & 1)
+                : tmcc[posInFrame];
             if (bit == 1) tmccPhaseSign = -tmccPhaseSign;
 
             Array.Clear(specRe);

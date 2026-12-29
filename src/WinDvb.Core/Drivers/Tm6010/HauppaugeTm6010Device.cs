@@ -13,11 +13,12 @@ namespace WinDvb.Core.Drivers.Tm6010;
 public sealed class HauppaugeTm6010Device : IDvbDevice
 {
     private readonly WinUsbDeviceInfo _info;
+    private readonly object _ioLock = new();
     private LibUsbKDevice? _usb;
     private Tm6010Controller? _tm;
     private Xc3028Tuner? _tuner;
     private Zl10353Demod? _demod;
-    private bool _opened;
+    private volatile bool _opened;
 
     public LibUsbKDevice? Usb => _usb;
     public Tm6010Controller? Controller => _tm;
@@ -69,32 +70,41 @@ public sealed class HauppaugeTm6010Device : IDvbDevice
 
     public void EnsureDigitalMode()
     {
-        if (!_opened || _tm == null || _demod == null) return;
-        if (!_tm.IsDigitalMode)
+        lock (_ioLock)
         {
-            _tm.InitDigitalMode();
-            _demod.ProbeAndInit();
-            if (_usb?.BulkInEndpoint != null)
+            if (!_opened || _tm == null || _demod == null) return;
+            if (!_tm.IsDigitalMode)
             {
-                _usb.SetAltSetting(_usb.BulkInEndpoint.AltSetting);
-                _usb.ConfigureBulkPipe(_usb.BulkInEndpoint.PipeId, 500);
+                _tm.InitDigitalMode();
+                _demod.ProbeAndInit();
+                var usb = _usb;
+                var ep = usb?.BulkInEndpoint;
+                if (usb != null && ep != null)
+                {
+                    usb.SetAltSetting(ep.AltSetting);
+                    usb.ConfigureBulkPipe(ep.PipeId, 500);
+                }
             }
         }
     }
 
     public void Tune(long frequencyHz, int bandwidthHz, DeliverySystem system)
     {
-        if (!_opened || _tm == null || _demod == null || _usb == null)
-            throw new InvalidOperationException("TM6010 device not opened.");
-        if (system != DeliverySystem.DVBT)
-            throw new NotSupportedException("TM6010 / ZL10353 digital demodulator supports DVB-T only.");
+        lock (_ioLock)
+        {
+            var usb = _usb;
+            if (!_opened || _tm == null || _demod == null || usb == null)
+                throw new InvalidOperationException("TM6010 device not opened.");
+            if (system != DeliverySystem.DVBT)
+                throw new NotSupportedException("TM6010 / ZL10353 digital demodulator supports DVB-T only.");
 
-        EnsureDigitalMode();
-        if (!_demod.Tune((uint)frequencyHz, (uint)bandwidthHz))
-            throw new IOException($"XC3028L / ZL10353 failed to tune to {frequencyHz / 1_000_000.0:F2} MHz.");
+            EnsureDigitalMode();
+            if (!_demod.Tune((uint)frequencyHz, (uint)bandwidthHz))
+                throw new IOException($"XC3028L / ZL10353 failed to tune to {frequencyHz / 1_000_000.0:F2} MHz.");
 
-        if (_usb.BulkInEndpoint != null)
-            _usb.ResetBulkPipe(_usb.BulkInEndpoint.PipeId);
+            var ep = usb.BulkInEndpoint;
+            if (ep != null) usb.ResetBulkPipe(ep.PipeId);
+        }
     }
 
     public void SetBlogV4Options(int vgaCode, bool notchEnabled) { }
@@ -109,25 +119,46 @@ public sealed class HauppaugeTm6010Device : IDvbDevice
 
     public int ReadTsBulk(byte[] buffer, int length, out int win32Error)
     {
-        if (_usb?.BulkInEndpoint == null) { win32Error = 6; return -1; }
-        return _usb.ReadBulk(_usb.BulkInEndpoint.PipeId, buffer, length, out win32Error);
+        var usb = _usb;
+        var ep = usb?.BulkInEndpoint;
+        if (usb == null || ep == null) { win32Error = 6; return -1; }
+        return usb.ReadBulk(ep.PipeId, buffer, length, out win32Error);
     }
 
     public void ResetTsPipe()
     {
-        if (_usb?.BulkInEndpoint != null) _usb.ResetBulkPipe(_usb.BulkInEndpoint.PipeId);
+        var usb = _usb;
+        var ep = usb?.BulkInEndpoint;
+        if (usb != null && ep != null) usb.ResetBulkPipe(ep.PipeId);
     }
 
     public void AbortTsPipe()
     {
-        if (_usb?.BulkInEndpoint != null) _usb.AbortPipe(_usb.BulkInEndpoint.PipeId);
-        if (_usb?.IsocInEndpoint != null) _usb.AbortPipe(_usb.IsocInEndpoint.PipeId);
+        var usb = _usb;
+        if (usb == null) return;
+        if (usb.BulkInEndpoint != null) usb.AbortPipe(usb.BulkInEndpoint.PipeId);
+        if (usb.IsocInEndpoint != null) usb.AbortPipe(usb.IsocInEndpoint.PipeId);
     }
 
     public void Dispose()
     {
-        _opened = false;
-        _usb?.Dispose();
-        _usb = null;
+        lock (_ioLock)
+        {
+            _opened = false;
+            var tm = _tm;
+            if (tm != null)
+            {
+                lock (tm.BusLock)
+                {
+                    _usb?.Dispose();
+                    _usb = null;
+                }
+            }
+            else
+            {
+                _usb?.Dispose();
+                _usb = null;
+            }
+        }
     }
 }

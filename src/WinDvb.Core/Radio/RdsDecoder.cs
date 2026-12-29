@@ -522,21 +522,14 @@ public sealed class RdsDecoder
         if (syndrome == expectedOffset) return true;
         if (expectedBlock == 2 && syndrome == OffsetSyndrome[4]) return true;
 
+        // Only allow exact zero-syndrome matches on Block C/C' (high false-positive rate with 1-bit FEC on differential BPSK)
+        if (expectedBlock == 2) return false;
         // Single-bit FEC: XOR syndrome with expected offset and check if it matches a 1-bit flip
         ushort errSyn = (ushort)(syndrome ^ expectedOffset);
         if (SingleBitErrorPos.TryGetValue(errSyn, out int flipBit))
         {
             block26 ^= (1u << flipBit);
             return true;
-        }
-        if (expectedBlock == 2)
-        {
-            ushort errSynCp = (ushort)(syndrome ^ OffsetSyndrome[4]);
-            if (SingleBitErrorPos.TryGetValue(errSynCp, out int flipBitCp))
-            {
-                block26 ^= (1u << flipBitCp);
-                return true;
-            }
         }
         return false;
     }
