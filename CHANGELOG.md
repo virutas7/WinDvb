@@ -4,6 +4,20 @@ All notable changes to **WinDvb** are documented in this file.
 
 ---
 
+## [4.3.2] — 2026-12-29 — Analog TV Video/Audio Switch, Line Waveform Oscilloscope & Temporal Denoise
+
+### New Analog TV Features (RTL2832U / Blog V4)
+- **1-Click `Video (B/W)` ↔ `Audio Only` TV Carrier Switch (`AnalogEngine.cs`, `AnalogChannelPlan.cs`, `MainWindow.xaml`, `MainWindow.Analog.cs`):** Because an RTL2832U cannot capture both a 5 MHz vision carrier and its +4.5…+6.5 MHz sound carrier simultaneously inside 2.4 MS/s, users can now toggle instantly between full-frame B/W video and demodulated **48 kHz TV audio** on the exact broadcast sound carrier for all 11 standards (`+5.5 MHz` PAL-B/G, `+6.0 MHz` PAL-I, `+6.5 MHz` PAL-D/K & SECAM-D/K, `+4.5 MHz` NTSC-M/J & PAL-M/Nc, and `±6.5 MHz` **AM** for French SECAM-L/L').
+- **New `RtlTvAudioDemodulator` (`960 kHz IQ → 48 kHz stereo PCM`):** Polar FM discriminator with exact per-standard deviation (`±50 kHz` / `±25 kHz`) and `50/75 µs` de-emphasis, plus AM envelope demodulator for SECAM-L, DC blocker, soft limiter, calm Smart RF AGC, and real-time RMS/VU metering.
+- **Live RTL-SDR Video Tools (Zero-Retune):**
+  - **Line Scope:** Broadcast waveform oscilloscope overlay of the center scanline along the bottom edge (with dashed HSync threshold line).
+  - **Denoise (NR):** Temporal frame averaging (`0.60 × prev + 0.40 × curr`) to pull weak analog text and logos out of snow.
+  - **Invert:** Live negative ↔ positive video modulation polarity toggle.
+  - **H-Hold Trim (`±2.0%`):** Fine horizontal line-length adjustment for drifting VCRs and RF modulators.
+- **Expanded Verification:** Extended `AnalogEngine.RunSelfTest()` to cover all 11 sound offsets, `SECAM-L` Band I vs UHF offset sign, `FM`/`AM` TV audio demodulation, and `Line Scope + NR + Invert`.
+
+---
+
 ## [4.3.1] — 2026-12-29 — Full-Frame Analog TV Fix, 11 World Channel Plans & Multi-Tuner Auto-Scan
 
 ### Analog TV Studio Overhaul

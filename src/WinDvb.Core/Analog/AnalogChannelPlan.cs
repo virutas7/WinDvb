@@ -66,6 +66,31 @@ public static class AnalogChannelPlan
     public static bool IsPositiveModulation(AnalogVideoStandard std) =>
         std == AnalogVideoStandard.SECAM_L;
 
+    /// <summary>
+    /// Exact TV sound carrier offset relative to the vision carrier (Hz).
+    /// Note: French System L' VHF Band I (&lt; 100 MHz) places its AM sound carrier at -6.5 MHz.
+    /// </summary>
+    public static long GetSoundOffsetHz(AnalogVideoStandard std, long visionFreqHz) => std switch
+    {
+        AnalogVideoStandard.PAL_BG or AnalogVideoStandard.PAL_BG_AU or AnalogVideoStandard.PAL_BG_IT => 5_500_000L,
+        AnalogVideoStandard.PAL_I => 6_000_000L,
+        AnalogVideoStandard.PAL_DK or AnalogVideoStandard.SECAM_DK => 6_500_000L,
+        AnalogVideoStandard.SECAM_L => visionFreqHz < 100_000_000L ? -6_500_000L : 6_500_000L,
+        AnalogVideoStandard.NTSC_M or AnalogVideoStandard.NTSC_J or AnalogVideoStandard.PAL_M or AnalogVideoStandard.PAL_Nc => 4_500_000L,
+        _ => 5_500_000L
+    };
+
+    public static bool IsAmSound(AnalogVideoStandard std) =>
+        std == AnalogVideoStandard.SECAM_L;
+
+    public static int GetSoundDeEmphasisUs(AnalogVideoStandard std) =>
+        std is AnalogVideoStandard.NTSC_M or AnalogVideoStandard.NTSC_J or AnalogVideoStandard.PAL_M ? 75 : 50;
+
+    public static double GetSoundDeviationHz(AnalogVideoStandard std) =>
+        std is AnalogVideoStandard.NTSC_M or AnalogVideoStandard.NTSC_J or AnalogVideoStandard.PAL_M or AnalogVideoStandard.PAL_Nc
+            ? 25_000.0
+            : 50_000.0;
+
     public static int FindNearestIndex(AnalogVideoStandard std, long freqHz)
     {
         var list = GetChannels(std);
@@ -103,8 +128,19 @@ public static class AnalogChannelPlan
                 prev = ch.VisionCarrierHz;
             }
             totalCh += list.Count;
+            long sndOff = GetSoundOffsetHz(std, list[^1].VisionCarrierHz);
+            if (Math.Abs(sndOff) is not (4_500_000L or 5_500_000L or 6_000_000L or 6_500_000L))
+                return (false, $"Invalid sound offset {sndOff} for {std}");
+            int deEmp = GetSoundDeEmphasisUs(std);
+            if (deEmp is not (50 or 75))
+                return (false, $"Invalid de-emphasis {deEmp} for {std}");
         }
-        return (true, $"Standards={stds.Length}, TotalPresets={totalCh}, AllAscending+ValidBand=OK");
+        if (GetSoundOffsetHz(AnalogVideoStandard.SECAM_L, 55_750_000L) != -6_500_000L ||
+            GetSoundOffsetHz(AnalogVideoStandard.SECAM_L, 471_250_000L) != 6_500_000L)
+            return (false, "SECAM_L Band I / UHF sound offset mismatch");
+        if (!IsAmSound(AnalogVideoStandard.SECAM_L) || IsAmSound(AnalogVideoStandard.PAL_BG))
+            return (false, "IsAmSound flag mismatch");
+        return (true, $"Standards={stds.Length}, TotalPresets={totalCh}, AllAscending+SoundOffsets=OK");
     }
 
     private static List<AnalogChannelPreset> BuildPalBgEurope()

@@ -11,7 +11,8 @@ public enum AnalogCaptureMode
 {
     Off,
     Tm6010Hardware,
-    RtlExperimentalEnvelope
+    RtlExperimentalEnvelope,
+    RtlExperimentalAudioOnly
 }
 
 public sealed class SavedAnalogChannel
@@ -46,6 +47,8 @@ public sealed class AnalogStatusSnapshot
     public int AdcEnv { get; init; }
     public double AudioRmsDbfs { get; init; } = -90;
     public double AudioLevelPct { get; init; }
+    public long SoundCarrierHz { get; init; }
+    public string SoundModulation { get; init; } = "";
     public bool Scanning { get; init; }
     public int ScanPct { get; init; }
     public string ScanText { get; init; } = "";
@@ -62,6 +65,7 @@ public sealed class AnalogStatusSnapshot
 public sealed class AnalogEngine : IDisposable
 {
     private const int RtlSampleRate = 2_400_000; // Exact 28.8 MHz / 12 — zero USB drops on RTL2832U / Blog V4
+    private const int RtlAudioSampleRate = 960_000; // Exact 28.8 MHz / 30 -> 20:1 decimation = 48 kHz PCM
     private const int RtlFrameWidth = 384;
 
     private static readonly int[] RtlGainStepsTenthsDb =
@@ -93,6 +97,8 @@ public sealed class AnalogEngine : IDisposable
     private volatile int _scanFound;
 
     private long _freqHz = 471_250_000L;
+    private long _soundCarrierHz;
+    private string _soundModulation = "";
     private AnalogVideoStandard _std = AnalogVideoStandard.PAL_BG;
     private AnalogInputSource _input = AnalogInputSource.TV_Tuner;
     private AudioMuxSource _amux = AudioMuxSource.SIF1;
@@ -105,6 +111,10 @@ public sealed class AnalogEngine : IDisposable
     private Tm6010AnalogStatus _lastTmStatus;
     private volatile bool _rtlHSyncLock;
     private volatile bool _rtlVSyncLock;
+    private volatile bool _rtlInvertVideo;
+    private volatile bool _rtlLineScope;
+    private volatile bool _rtlNoiseReduction;
+    private double _rtlHHoldPct;
     private volatile float _rtlBrightOffset; // -0.5..+0.5
     private volatile float _rtlContrastGain = 1.0f; // 0.3..2.0
     private int _lastAdcEnv;
@@ -118,6 +128,10 @@ public sealed class AnalogEngine : IDisposable
     public bool IsActive => _mode != AnalogCaptureMode.Off;
     public bool IsScanning => _scanning;
     public bool SwapUv { get => _swapUv; set => _swapUv = value; }
+    public bool RtlInvertVideo { get => _rtlInvertVideo; set => _rtlInvertVideo = value; }
+    public bool RtlLineScope { get => _rtlLineScope; set => _rtlLineScope = value; }
+    public bool RtlNoiseReduction { get => _rtlNoiseReduction; set => _rtlNoiseReduction = value; }
+    public double RtlHHoldPct { get => Volatile.Read(ref _rtlHHoldPct); set => Volatile.Write(ref _rtlHHoldPct, Math.Clamp(value, -2.0, 2.0)); }
 
     public event Action<byte[], int, int>? BgraFrameReady;
 
@@ -341,6 +355,8 @@ public sealed class AnalogEngine : IDisposable
         _telemetryReported = false;
         _rtlHSyncLock = false;
         _rtlVSyncLock = false;
+        _soundCarrierHz = 0;
+        _soundModulation = "";
         _audioRmsDbfs = -90;
         _audioLevelPct = 0;
 
@@ -366,6 +382,7 @@ public sealed class AnalogEngine : IDisposable
                 if (n <= 0) { Thread.Sleep(err == 121 ? 5 : 20); continue; }
 
                 raster.SetBrightnessContrast(_rtlBrightOffset, _rtlContrastGain);
+                raster.SetTools(_rtlInvertVideo, _rtlLineScope, _rtlNoiseReduction, RtlHHoldPct);
                 int framesBefore = raster.FramesCompleted;
                 raster.ProcessIqBytes(iq.AsSpan(0, n), (frame) =>
                 {
@@ -401,6 +418,91 @@ public sealed class AnalogEngine : IDisposable
                 }
             }
         }) { IsBackground = true, Name = "WinDvb-AnalogRTL" };
+        _workerThread.Start();
+    }
+
+    /// <summary>
+    /// TV Sound Carrier Audio-Only Mode for RTL2832U / Blog V4 dongles.
+    /// Retunes to the exact broadcast sound carrier (+5.5 / +6.0 / +6.5 / +4.5 MHz FM or SECAM-L ±6.5 MHz AM)
+    /// at 960 kHz IQ and outputs clean 48 kHz stereo PCM audio so users can switch cleanly between video and sound.
+    /// </summary>
+    public void StartRtlAudioOnly(Rtl2832Device rtl, long visionFreqHz, AnalogVideoStandard std)
+    {
+        Stop();
+        long offsetHz = AnalogChannelPlan.GetSoundOffsetHz(std, visionFreqHz);
+        long soundFreqHz = visionFreqHz + offsetHz;
+        bool isAm = AnalogChannelPlan.IsAmSound(std);
+
+        _rtlDev = rtl;
+        _freqHz = visionFreqHz;
+        _soundCarrierHz = soundFreqHz;
+        _soundModulation = isAm ? "AM" : "FM";
+        _std = std;
+        _input = AnalogInputSource.TV_Tuner;
+        _width = 0;
+        _height = 0;
+        _framesCount = 0;
+        _fps = 0;
+        _rtlHSyncLock = false;
+        _rtlVSyncLock = false;
+        _audioRmsDbfs = -90;
+        _audioLevelPct = 0;
+        _tuneStartUtc = DateTime.UtcNow;
+        _telemetryReported = false;
+
+        if (!rtl.IsInSdrMode || rtl.SdrSampleRateHz != RtlAudioSampleRate)
+            rtl.EnterSdrMode(RtlAudioSampleRate);
+        int startGain = RtlGainStepsTenthsDb[Math.Clamp(_rtlGainStepIdx, 0, RtlGainStepsTenthsDb.Length - 1)];
+        rtl.TuneSdr(soundFreqHz, 250_000, true, startGain);
+        rtl.FlushSdrBuffer();
+
+        _audio ??= new WinMmAudioOut(48_000, 2, 32768);
+        _mode = AnalogCaptureMode.RtlExperimentalAudioOnly;
+        _running = true;
+
+        _workerThread = new Thread(() =>
+        {
+            byte[] iq = new byte[64 * 1024];
+            byte[] pcm = new byte[(iq.Length / 2 / 20 + 8) * 4];
+            var demod = new RtlTvAudioDemodulator(RtlAudioSampleRate, std);
+            DateTime lastAgc = DateTime.UtcNow;
+
+            while (_running)
+            {
+                int n = rtl.ReadIqBulk(iq, iq.Length, out int err);
+                if (n <= 0) { Thread.Sleep(err == 121 ? 5 : 20); continue; }
+
+                int pcmBytes = demod.DemodulateToPcm16Stereo(iq.AsSpan(0, n), pcm);
+                if (pcmBytes > 0)
+                    _audio?.WritePcm16(pcm.AsSpan(0, pcmBytes));
+
+                _audioRmsDbfs = demod.RmsDbfs;
+                _audioLevelPct = demod.LevelPct;
+                _lastAdcEnv = (int)Math.Clamp(demod.AvgMagnitude * 1000.0, 0, 999);
+
+                if ((DateTime.UtcNow - lastAgc).TotalMilliseconds >= 650)
+                {
+                    lastAgc = DateTime.UtcNow;
+                    int nextIdx = _rtlGainStepIdx;
+                    if (demod.ClipRatio > 0.015 || demod.AvgMagnitude > 0.62)
+                        nextIdx = Math.Max(4, _rtlGainStepIdx - 2);
+                    else if (demod.AvgMagnitude < 0.09 && _rtlGainStepIdx < RtlGainStepsTenthsDb.Length - 1)
+                        nextIdx = Math.Min(RtlGainStepsTenthsDb.Length - 1, _rtlGainStepIdx + 1);
+                    if (nextIdx != _rtlGainStepIdx)
+                    {
+                        _rtlGainStepIdx = nextIdx;
+                        try { rtl.SetSdrGain(true, RtlGainStepsTenthsDb[_rtlGainStepIdx]); } catch { }
+                    }
+                }
+
+                if (!_telemetryReported && (DateTime.UtcNow - _tuneStartUtc).TotalSeconds >= 4.0)
+                {
+                    _telemetryReported = true;
+                    Telemetry?.RecordAnalogTune("rtl_tv_audio", "RTL2832", _soundCarrierHz, _std.ToString(), "TV_Audio",
+                        0, 0, 0, false, false, false, _rtlGainStepIdx, 0, 0, _lastAdcEnv, _audioRmsDbfs, null);
+                }
+            }
+        }) { IsBackground = true, Name = "WinDvb-AnalogRTLAudio" };
         _workerThread.Start();
     }
 
@@ -671,6 +773,8 @@ public sealed class AnalogEngine : IDisposable
         AdcEnv = _lastAdcEnv,
         AudioRmsDbfs = _audioRmsDbfs,
         AudioLevelPct = _audioLevelPct,
+        SoundCarrierHz = _soundCarrierHz,
+        SoundModulation = _soundModulation,
         Scanning = _scanning,
         ScanPct = _scanPct,
         ScanText = _scanText,
@@ -716,11 +820,16 @@ public sealed class AnalogEngine : IDisposable
         private readonly int _width;
         private readonly int _height;
         private readonly bool _positiveMod;
-        private readonly double _exactLineSamples;
-        private readonly int _minLineSamples;
-        private readonly int _maxLineSamples;
+        private readonly double _baseExactLineSamples;
+        private double _exactLineSamples;
+        private int _minLineSamples;
+        private int _maxLineSamples;
         private readonly float[] _lineBuf;
+        private readonly float[] _scopeLineBuf;
+        private int _scopeLineLen;
         private readonly byte[] _frame;
+        private readonly float[] _nrBuf;
+        private bool _nrPrimed;
 
         private int _lineCount;
         private int _row;
@@ -739,6 +848,10 @@ public sealed class AnalogEngine : IDisposable
         private int _unlockedLines;
         private float _brightOffset;
         private float _contrastGain = 1.0f;
+        private bool _invertVideo;
+        private bool _lineScope;
+        private bool _noiseReduction;
+        private double _hHoldPct;
 
         public bool HSyncLocked { get; private set; }
         public bool VSyncLocked { get; private set; }
@@ -751,17 +864,35 @@ public sealed class AnalogEngine : IDisposable
             _width = width;
             _height = height;
             _positiveMod = AnalogChannelPlan.IsPositiveModulation(std);
-            _exactLineSamples = sampleRate / AnalogChannelPlan.GetLineFrequencyHz(std);
+            _baseExactLineSamples = sampleRate / AnalogChannelPlan.GetLineFrequencyHz(std);
+            _exactLineSamples = _baseExactLineSamples;
             _minLineSamples = (int)Math.Floor(_exactLineSamples * 0.92);
             _maxLineSamples = (int)Math.Ceiling(_exactLineSamples * 1.08);
-            _lineBuf = new float[_maxLineSamples + 8];
+            _lineBuf = new float[_maxLineSamples + 16];
+            _scopeLineBuf = new float[_maxLineSamples + 16];
             _frame = new byte[_width * _height * 4];
+            _nrBuf = new float[_width * _height];
         }
 
         public void SetBrightnessContrast(float brightOffset, float contrastGain)
         {
             _brightOffset = brightOffset;
             _contrastGain = contrastGain;
+        }
+
+        public void SetTools(bool invertVideo, bool lineScope, bool noiseReduction, double hHoldPct)
+        {
+            _invertVideo = invertVideo;
+            _lineScope = lineScope;
+            _noiseReduction = noiseReduction;
+            double clamped = Math.Clamp(hHoldPct, -2.0, 2.0);
+            if (Math.Abs(clamped - _hHoldPct) > 1e-4)
+            {
+                _hHoldPct = clamped;
+                _exactLineSamples = _baseExactLineSamples * (1.0 + clamped / 100.0);
+                _minLineSamples = (int)Math.Floor(_exactLineSamples * 0.92);
+                _maxLineSamples = Math.Min(_lineBuf.Length - 2, (int)Math.Ceiling(_exactLineSamples * 1.08));
+            }
         }
 
         public void ProcessIqBytes(ReadOnlySpan<byte> iq, Action<byte[]> onFrameReady)
@@ -814,8 +945,9 @@ public sealed class AnalogEngine : IDisposable
                 double range = Math.Max(0.05, _envMax - _envMin);
                 double norm = Math.Clamp((mag - _envMin) / range, 0.0, 1.0);
                 // Negative modulation (PAL/NTSC): sync tip is high RF power. Positive (SECAM-L): sync tip is low RF power.
-                bool inSyncLevel = _positiveMod ? norm <= 0.20 : norm >= 0.80;
-                float luma01 = _positiveMod ? (float)norm : (float)(1.0 - norm);
+                bool usePos = _positiveMod ^ _invertVideo;
+                bool inSyncLevel = usePos ? norm <= 0.20 : norm >= 0.80;
+                float luma01 = usePos ? (float)norm : (float)(1.0 - norm);
 
                 if (_lineCount < _lineBuf.Length)
                     _lineBuf[_lineCount++] = luma01;
@@ -884,6 +1016,7 @@ public sealed class AnalogEngine : IDisposable
                         VSyncLocked = true;
                         FramesCompleted++;
                         HSyncLocked = _syncedLines >= 40;
+                        if (_lineScope) DrawLineScopeOverlay();
                         onFrameReady(_frame);
                     }
                     else
@@ -897,6 +1030,7 @@ public sealed class AnalogEngine : IDisposable
                             _vsyncLines = 0;
                             _linesSinceVsync = 0;
                             FramesCompleted++;
+                            if (_lineScope) DrawLineScopeOverlay();
                             onFrameReady(_frame);
                         }
                     }
@@ -919,10 +1053,18 @@ public sealed class AnalogEngine : IDisposable
         private void ResampleLineIntoFrame(int row, int srcLen)
         {
             if (srcLen <= 0 || row < 0 || row >= _height) return;
+            if (_lineScope && row == _height / 2)
+            {
+                Array.Copy(_lineBuf, 0, _scopeLineBuf, 0, Math.Min(srcLen, _scopeLineBuf.Length));
+                _scopeLineLen = Math.Min(srcLen, _scopeLineBuf.Length);
+            }
+
             int rowOff = row * _width * 4;
+            int nrOff = row * _width;
             float scale = srcLen > 1 ? (srcLen - 1f) / Math.Max(1, _width - 1) : 0f;
             float bright = _brightOffset;
             float contrast = _contrastGain;
+            bool useNr = _noiseReduction;
 
             for (int x = 0; x < _width; x++)
             {
@@ -931,6 +1073,15 @@ public sealed class AnalogEngine : IDisposable
                 int idx1 = Math.Min(idx0 + 1, srcLen - 1);
                 float frac = pos - idx0;
                 float val = _lineBuf[idx0] + (_lineBuf[idx1] - _lineBuf[idx0]) * frac;
+                if (useNr)
+                {
+                    val = _nrPrimed ? (_nrBuf[nrOff + x] * 0.60f + val * 0.40f) : val;
+                    _nrBuf[nrOff + x] = val;
+                }
+                else
+                {
+                    _nrBuf[nrOff + x] = val;
+                }
                 // Apply user Brightness / Contrast around mid-gray (0.5)
                 float adj = (val - 0.5f) * contrast + 0.5f + bright;
                 byte luma = (byte)Math.Clamp((int)Math.Round(adj * 255f), 0, 255);
@@ -940,6 +1091,180 @@ public sealed class AnalogEngine : IDisposable
                 _frame[off + 2] = luma;
                 _frame[off + 3] = 255;
             }
+            if (useNr && row >= _height - 1) _nrPrimed = true;
+        }
+
+        private void DrawLineScopeOverlay()
+        {
+            const int scopeH = 52;
+            int yTop = Math.Max(0, _height - scopeH);
+            int innerH = _height - yTop - 4;
+            if (innerH <= 8 || _scopeLineLen <= 1) return;
+
+            // Translucent dark waveform bar across the bottom of the frame
+            for (int y = yTop; y < _height; y++)
+            {
+                int rowOff = y * _width * 4;
+                bool border = y == yTop;
+                bool thresh = y == yTop + (int)(innerH * 0.80);
+                for (int x = 0; x < _width; x++)
+                {
+                    int off = rowOff + x * 4;
+                    if (border)
+                    {
+                        _frame[off] = 0x55; _frame[off + 1] = 0xC8; _frame[off + 2] = 0x1E; _frame[off + 3] = 255;
+                    }
+                    else if (thresh && (x & 7) < 4)
+                    {
+                        _frame[off] = 0x20; _frame[off + 1] = 0x60; _frame[off + 2] = 0xF5; _frame[off + 3] = 255;
+                    }
+                    else
+                    {
+                        _frame[off] = (byte)(_frame[off] * 2 / 7);
+                        _frame[off + 1] = (byte)(_frame[off + 1] * 2 / 7 + 8);
+                        _frame[off + 2] = (byte)(_frame[off + 2] * 2 / 7);
+                        _frame[off + 3] = 255;
+                    }
+                }
+            }
+
+            // Bright emerald waveform trace of the center scanline
+            float scale = (_scopeLineLen - 1f) / Math.Max(1, _width - 1);
+            int prevY = -1;
+            for (int x = 0; x < _width; x++)
+            {
+                float pos = x * scale;
+                int i0 = (int)pos;
+                int i1 = Math.Min(i0 + 1, _scopeLineLen - 1);
+                float v = Math.Clamp(_scopeLineBuf[i0] + (_scopeLineBuf[i1] - _scopeLineBuf[i0]) * (pos - i0), 0f, 1f);
+                int py = yTop + 2 + (int)Math.Round((1f - v) * (innerH - 1));
+                int y0 = prevY < 0 ? py : Math.Min(prevY, py);
+                int y1 = prevY < 0 ? py : Math.Max(prevY, py);
+                for (int y = Math.Max(yTop + 1, y0); y <= Math.Min(_height - 1, y1); y++)
+                {
+                    int off = (y * _width + x) * 4;
+                    _frame[off] = 0x81; _frame[off + 1] = 0xE6; _frame[off + 2] = 0x10; _frame[off + 3] = 255;
+                }
+                prevY = py;
+            }
+        }
+    }
+
+    /// <summary>
+    /// TV sound carrier demodulator (960 kHz IQ -> 48 kHz 16-bit stereo PCM).
+    /// Supports both FM TV sound (±50 kHz PAL / ±25 kHz NTSC + 50/75 µs de-emphasis) and SECAM-L AM TV sound.
+    /// </summary>
+    internal sealed class RtlTvAudioDemodulator
+    {
+        private const int Decim = 20; // 960,000 / 20 = 48,000 Hz exact
+        private readonly bool _isAm;
+        private readonly float _fmScale;
+        private readonly float _deEmpAlpha;
+        private float _prevI, _prevQ;
+        private float _accAudio;
+        private int _decimCount;
+        private float _deEmpState;
+        private float _dcPrevX, _dcPrevY;
+        private float _amMean = 0.25f;
+
+        public double RmsDbfs { get; private set; } = -90;
+        public double LevelPct { get; private set; }
+        public double AvgMagnitude { get; private set; }
+        public double ClipRatio { get; private set; }
+
+        public RtlTvAudioDemodulator(int sampleRate, AnalogVideoStandard std)
+        {
+            _isAm = AnalogChannelPlan.IsAmSound(std);
+            double devHz = AnalogChannelPlan.GetSoundDeviationHz(std);
+            _fmScale = (float)(sampleRate / (2.0 * Math.PI * devHz));
+            double tau = AnalogChannelPlan.GetSoundDeEmphasisUs(std) * 1e-6;
+            _deEmpAlpha = (float)(1.0 / (1.0 + 48_000.0 * tau));
+        }
+
+        public int DemodulateToPcm16Stereo(ReadOnlySpan<byte> iq, Span<byte> pcmOut)
+        {
+            int pairs = iq.Length / 2;
+            if (pairs == 0) return 0;
+
+            double sumMag = 0;
+            int clipCount = 0;
+            double sumAudioSq = 0;
+            int outSamples = 0;
+            int outBytes = 0;
+            int maxBytes = pcmOut.Length - 4;
+
+            for (int i = 0; i < pairs; i++)
+            {
+                byte bi = iq[i * 2];
+                byte bq = iq[i * 2 + 1];
+                if (bi <= 1 || bi >= 254 || bq <= 1 || bq >= 254) clipCount++;
+
+                float fi = (bi - 127.5f) / 128f;
+                float fq = (bq - 127.5f) / 128f;
+                float mag = MathF.Sqrt(fi * fi + fq * fq);
+                sumMag += mag;
+
+                float raw;
+                if (_isAm)
+                {
+                    _amMean += 0.0002f * (mag - _amMean);
+                    raw = (mag - _amMean) / Math.Max(0.05f, _amMean);
+                }
+                else
+                {
+                    // Polar discriminator: Im(curr * conj(prev)) / Re(curr * conj(prev))
+                    float re = fi * _prevI + fq * _prevQ;
+                    float im = fq * _prevI - fi * _prevQ;
+                    raw = MathF.Atan2(im, re) * _fmScale;
+                    _prevI = fi;
+                    _prevQ = fq;
+                }
+
+                _accAudio += raw;
+                if (++_decimCount >= Decim)
+                {
+                    float s = _accAudio / Decim;
+                    _accAudio = 0;
+                    _decimCount = 0;
+
+                    if (!_isAm)
+                    {
+                        _deEmpState += _deEmpAlpha * (s - _deEmpState);
+                        s = _deEmpState;
+                    }
+
+                    // DC blocker (high-pass ~20 Hz)
+                    float y = s - _dcPrevX + 0.997f * _dcPrevY;
+                    _dcPrevX = s;
+                    _dcPrevY = y;
+
+                    // Soft limiter + headroom
+                    float outNorm = MathF.Tanh(y * 0.72f);
+                    sumAudioSq += outNorm * outNorm;
+                    outSamples++;
+
+                    if (outBytes <= maxBytes)
+                    {
+                        short sample16 = (short)Math.Clamp((int)Math.Round(outNorm * 30000f), -32767, 32767);
+                        byte lo = (byte)(sample16 & 0xFF);
+                        byte hi = (byte)((sample16 >> 8) & 0xFF);
+                        pcmOut[outBytes++] = lo;
+                        pcmOut[outBytes++] = hi;
+                        pcmOut[outBytes++] = lo;
+                        pcmOut[outBytes++] = hi;
+                    }
+                }
+            }
+
+            AvgMagnitude = sumMag / pairs;
+            ClipRatio = (double)clipCount / pairs;
+            if (outSamples > 0)
+            {
+                double rms = Math.Sqrt(sumAudioSq / outSamples);
+                RmsDbfs = Math.Round(20.0 * Math.Log10(Math.Max(1e-5, rms)), 1);
+                LevelPct = Math.Round(Math.Clamp(rms * 240.0, 0, 100), 0);
+            }
+            return outBytes;
         }
     }
 
@@ -1005,11 +1330,12 @@ public sealed class AnalogEngine : IDisposable
         bool palFull = palAllOpaque && pTl > 95 && pTr > 80 && pBl > 95 && pBr > 80;
         var (palScore, palDetected) = ComputeAnalogCarrierScore(palEnv.AsSpan(0, lineLag * 24), lineLag);
 
-        // 3) SECAM-L positive modulation + NTSC-M 525-line (height=240) check
+        // 3) SECAM-L positive modulation + NTSC-M 525-line (height=240) + LineScope/NR/Invert check
         var secamRaster = new RtlEnvelopeRasterizer(RtlSampleRate, w, h, AnalogVideoStandard.SECAM_L);
+        secamRaster.SetTools(invertVideo: true, lineScope: true, noiseReduction: true, hHoldPct: 0.25);
         byte[]? secamFrame = null;
         secamRaster.ProcessIqBytes(noiseIq, f => secamFrame = (byte[])f.Clone());
-        bool secamOk = secamFrame != null && secamFrame.Length == w * h * 4;
+        bool secamOk = secamFrame != null && secamFrame.Length == w * h * 4 && secamFrame[^1] == 255;
 
         int ntscH = AnalogChannelPlan.GetActiveHeight(AnalogVideoStandard.NTSC_M);
         var ntscRaster = new RtlEnvelopeRasterizer(RtlSampleRate, w, ntscH, AnalogVideoStandard.NTSC_M);
@@ -1017,8 +1343,31 @@ public sealed class AnalogEngine : IDisposable
         ntscRaster.ProcessIqBytes(noiseIq, f => ntscFrame = (byte[])f.Clone());
         bool ntscOk = ntscH == 240 && ntscFrame != null && ntscFrame.Length == w * ntscH * 4;
 
-        bool ok = noiseFull && palFull && palRaster.HSyncLocked && palDetected && palScore >= 50 && !noiseDetected && noiseScore < 25 && secamOk && ntscOk;
-        return (ok, $"{planRes.Summary}, Noise4Q={nTl:F0}/{nTr:F0}/{nBl:F0}/{nBr:F0}% (score={noiseScore}), Pal4Q={pTl:F0}/{pTr:F0}/{pBl:F0}/{pBr:F0}% (HSync={palRaster.HSyncLocked}, score={palScore}), SECAM_L={secamOk}, NTSC_240={ntscOk}");
+        // 4) TV Sound Carrier Audio-Only demodulator check (PAL-BG FM 1 kHz + SECAM-L AM 1 kHz)
+        const int audPairs = 48_000; // 50 ms @ 960 kHz
+        byte[] fmIq = new byte[audPairs * 2];
+        byte[] amIq = new byte[audPairs * 2];
+        byte[] pcmOut = new byte[(audPairs / 20 + 8) * 4];
+        double fmPhase = 0;
+        for (int i = 0; i < audPairs; i++)
+        {
+            double tone = Math.Sin(2.0 * Math.PI * 1000.0 * i / RtlAudioSampleRate);
+            fmPhase += 2.0 * Math.PI * (30_000.0 * tone) / RtlAudioSampleRate;
+            fmIq[i * 2] = (byte)Math.Clamp((int)Math.Round(Math.Cos(fmPhase) * 90 + 127.5), 0, 255);
+            fmIq[i * 2 + 1] = (byte)Math.Clamp((int)Math.Round(Math.Sin(fmPhase) * 90 + 127.5), 0, 255);
+
+            double amp = 0.55 * (1.0 + 0.5 * tone);
+            amIq[i * 2] = (byte)Math.Clamp((int)Math.Round(amp * 120 + 127.5), 0, 255);
+            amIq[i * 2 + 1] = 128;
+        }
+        var fmDemod = new RtlTvAudioDemodulator(RtlAudioSampleRate, AnalogVideoStandard.PAL_BG);
+        int fmBytes = fmDemod.DemodulateToPcm16Stereo(fmIq, pcmOut);
+        var amDemod = new RtlTvAudioDemodulator(RtlAudioSampleRate, AnalogVideoStandard.SECAM_L);
+        int amBytes = amDemod.DemodulateToPcm16Stereo(amIq, pcmOut);
+        bool audOk = fmBytes > 8000 && fmDemod.RmsDbfs > -22 && amBytes > 8000 && amDemod.RmsDbfs > -28;
+
+        bool ok = noiseFull && palFull && palRaster.HSyncLocked && palDetected && palScore >= 50 && !noiseDetected && noiseScore < 25 && secamOk && ntscOk && audOk;
+        return (ok, $"{planRes.Summary}, Noise4Q={nTl:F0}/{nTr:F0}/{nBl:F0}/{nBr:F0}% (score={noiseScore}), Pal4Q={pTl:F0}/{pTr:F0}/{pBl:F0}/{pBr:F0}% (HSync={palRaster.HSyncLocked}, score={palScore}), Scope+NR+Inv={secamOk}, NTSC_240={ntscOk}, TvAudio(FM={fmDemod.RmsDbfs:F1}dB/AM={amDemod.RmsDbfs:F1}dB)={audOk}");
     }
 
     public static (double Tl, double Tr, double Bl, double Br) MeasureQuadrantCoverage(byte[] bgra, int w, int h)

@@ -304,9 +304,11 @@ public partial class App : Application
                     }
                 };
 
-                // 1) Full-frame live capture @ PAL E21 (471.25 MHz) for 2.5 s
+                // 1) Full-frame live Video capture @ PAL E21 (471.25 MHz) with LineScope + NR enabled
+                analog.RtlLineScope = true;
+                analog.RtlNoiseReduction = true;
                 analog.StartRtlExperimental(rtl, 471_250_000L, AnalogVideoStandard.PAL_BG);
-                Thread.Sleep(2500);
+                Thread.Sleep(2000);
                 var snap = analog.GetSnapshot();
                 analog.Stop();
 
@@ -318,10 +320,31 @@ public partial class App : Application
                     (qTl, qTr, qBl, qBr) = AnalogEngine.MeasureQuadrantCoverage(frameSnap, fw, fh);
 
                 bool full4Q = fw == 384 && fh == 288 && snap.FramesCount >= 10 && qTl > 95 && qTr > 95 && qBl > 95 && qBr > 95;
-                lines.Add($"[{(full4Q ? "PASS" : "FAIL")}] Live RTL Analog E21 (471.25 MHz): frames={snap.FramesCount} (cb={cbCount}) {fw}x{fh} fps={snap.Fps} 4Q={qTl:F1}/{qTr:F1}/{qBl:F1}/{qBr:F1}% ADC={snap.AdcEnv} H={snap.HSyncLock} V={snap.VSyncLock}");
+                lines.Add($"[{(full4Q ? "PASS" : "FAIL")}] Live RTL Analog Video E21 (471.25 MHz, Scope+NR): frames={snap.FramesCount} (cb={cbCount}) {fw}x{fh} fps={snap.Fps} 4Q={qTl:F1}/{qTr:F1}/{qBl:F1}/{qBr:F1}% ADC={snap.AdcEnv}");
                 allOk &= full4Q;
 
-                // 2) Multi-channel standard-based live scan (first 5 PAL-B/G presets)
+                // 2) Live Video -> Audio-Only switch @ E21 sound carrier (476.75 MHz, +5.5 MHz FM)
+                analog.StartRtlAudioOnly(rtl, 471_250_000L, AnalogVideoStandard.PAL_BG);
+                Thread.Sleep(1500);
+                var audSnap = analog.GetSnapshot();
+                analog.Stop();
+                bool audModeOk = audSnap.Mode == AnalogCaptureMode.RtlExperimentalAudioOnly &&
+                                 audSnap.SoundCarrierHz == 476_750_000L &&
+                                 audSnap.SoundModulation == "FM" &&
+                                 audSnap.AudioRmsDbfs > -85.0;
+                lines.Add($"[{(audModeOk ? "PASS" : "FAIL")}] Live RTL TV Audio-Only E21 (476.75 MHz FM): mode={audSnap.Mode} snd={audSnap.SoundCarrierHz / 1_000_000.0:F2}MHz rms={audSnap.AudioRmsDbfs:F1}dBFS lvl={audSnap.AudioLevelPct}% ADC={audSnap.AdcEnv}");
+                allOk &= audModeOk;
+
+                // 3) Live Audio-Only -> Video return check
+                analog.StartRtlExperimental(rtl, 471_250_000L, AnalogVideoStandard.PAL_BG);
+                Thread.Sleep(1000);
+                var retSnap = analog.GetSnapshot();
+                analog.Stop();
+                bool retOk = retSnap.Mode == AnalogCaptureMode.RtlExperimentalEnvelope && retSnap.FramesCount >= 5;
+                lines.Add($"[{(retOk ? "PASS" : "FAIL")}] Live RTL Audio->Video Return: mode={retSnap.Mode} frames={retSnap.FramesCount} fps={retSnap.Fps}");
+                allOk &= retOk;
+
+                // 4) Multi-channel standard-based live scan (first 5 PAL-B/G presets)
                 analog.StartAnalogScan(rtl, AnalogVideoStandard.PAL_BG, maxChannels: 5);
                 var sw = Stopwatch.StartNew();
                 while (analog.IsScanning && sw.Elapsed.TotalSeconds < 12)

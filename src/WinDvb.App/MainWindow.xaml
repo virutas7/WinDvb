@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
         xmlns:loc="clr-namespace:WinDvb.App.Localization"
-        Title="WinDvb 4.3.1"
+        Title="WinDvb 4.3.2"
         Icon="windvb.ico"
         Width="1400" Height="860"
         MinWidth="1080" MinHeight="700"
@@ -764,7 +764,7 @@
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <Button Style="{StaticResource PrimaryButton}" Content="{Binding CheckNow}" Margin="0,0,10,0" Click="OnCheckUpdatesNow"/>
                                 <Button x:Name="BtnInstallUpdate" Style="{StaticResource DarkButton}" Content="{Binding InstallUpdate}" Visibility="Collapsed" Margin="0,0,12,0" Click="OnInstallUpdate"/>
-                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v4.3.1" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
+                                <TextBlock x:Name="TxtUpdateStatus" Text="WinDvb v4.3.2" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" FontSize="12.5"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
@@ -817,7 +817,7 @@
                         <StackPanel>
                             <TextBlock Text="Open-Source Credits &amp; Attributions (GPL-3.0)" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
                             <TextBlock FontSize="12" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" LineHeight="19">
-                                WinDvb v4.3.1 — open-source desktop TV &amp; radio receiver (GPL-3.0). Built with contributions and reference drivers from:&#x0a;
+                                WinDvb v4.3.2 — open-source desktop TV &amp; radio receiver (GPL-3.0). Built with contributions and reference drivers from:&#x0a;
                                 • signalwareltd/AndroidDvbDriver (RTL2832U, CXUSB Si2168/Si2157, AF9035/IT9135)&#x0a;
                                 • osmocom/rtl-sdr &amp; rtlsdrblog/rtl-sdr-blog (Blog V4 28.8 MHz R828D tuning)&#x0a;
                                 • AlbrechtL/welle.io (DAB / DAB+ Mode I OFDM &amp; FIC architecture)&#x0a;
@@ -1389,6 +1389,15 @@
                                 <Button Grid.Column="2" Style="{StaticResource DangerButton}" Content="■ Stop" Padding="14,6" Click="OnAnalogStopClick"/>
                             </Grid>
 
+                            <Border Background="#0B1322" BorderBrush="#263859" BorderThickness="1" CornerRadius="8" Padding="3" Margin="0,0,0,10">
+                                <UniformGrid Columns="2">
+                                    <RadioButton x:Name="RbRtlVideo" Style="{StaticResource PillRadio}" Content="📺 Video (B/W)" GroupName="RtlAnalogOut" IsChecked="True" Checked="OnRtlOutputModeChanged" HorizontalContentAlignment="Center"
+                                                 ToolTip="Full-frame AM envelope video (2.4 MS/s). Cannot receive sound simultaneously on RTL2832U."/>
+                                    <RadioButton x:Name="RbRtlAudio" Style="{StaticResource PillRadio}" Content="🔊 Audio Only" GroupName="RtlAnalogOut" Checked="OnRtlOutputModeChanged" HorizontalContentAlignment="Center"
+                                                 ToolTip="Retunes RTL-SDR to the exact TV sound carrier (+5.5 / +6.0 / +6.5 / +4.5 MHz FM or SECAM-L AM) at 960 kHz IQ → 48 kHz PCM."/>
+                                </UniformGrid>
+                            </Border>
+
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -1412,10 +1421,29 @@
                             <TextBlock Text="Hue" FontSize="10.5" Foreground="{StaticResource TextMuted}"/>
                             <Slider x:Name="SldAnalogHue" Minimum="0" Maximum="255" Value="0" ValueChanged="OnAnalogColorChanged" Margin="0,0,0,8"/>
 
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                                 <CheckBox x:Name="ChkAnalogSwapUv" Content="Swap U/V" Margin="0,0,14,0" Checked="OnAnalogSwapUvChanged" Unchecked="OnAnalogSwapUvChanged"/>
                                 <Button Style="{StaticResource DarkButton}" Content="Force Color" Padding="9,3" Click="OnAnalogForceColorClick"/>
                             </StackPanel>
+
+                            <Border Background="#0A101D" BorderBrush="#233454" BorderThickness="1" CornerRadius="8" Padding="9,7" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="RTL-SDR Video Tools" FontSize="11" FontWeight="SemiBold" Foreground="#67E8F9" Margin="0,0,0,5"/>
+                                    <WrapPanel Margin="0,0,0,6">
+                                        <CheckBox x:Name="ChkAnalogScope" Content="Line Scope" Margin="0,0,10,2" Checked="OnAnalogRtlOptionsChanged" Unchecked="OnAnalogRtlOptionsChanged"
+                                                  ToolTip="Draws a live waveform oscilloscope trace of the center scanline along the bottom edge."/>
+                                        <CheckBox x:Name="ChkAnalogNr" Content="Denoise" Margin="0,0,10,2" Checked="OnAnalogRtlOptionsChanged" Unchecked="OnAnalogRtlOptionsChanged"
+                                                  ToolTip="Temporal frame averaging to reduce snow on weak analog signals."/>
+                                        <CheckBox x:Name="ChkAnalogInvert" Content="Invert" Margin="0,0,0,2" Checked="OnAnalogRtlOptionsChanged" Unchecked="OnAnalogRtlOptionsChanged"
+                                                  ToolTip="Flips negative/positive video modulation polarity live."/>
+                                    </WrapPanel>
+                                    <Grid>
+                                        <TextBlock Text="H-Hold Trim" FontSize="10.5" Foreground="{StaticResource TextMuted}"/>
+                                        <TextBlock x:Name="TxtAnalogHHold" Text="0.00%" FontFamily="Consolas" FontSize="10.5" Foreground="#22D3EE" HorizontalAlignment="Right"/>
+                                    </Grid>
+                                    <Slider x:Name="SldAnalogHHold" Minimum="-2.0" Maximum="2.0" Value="0" TickFrequency="0.05" ValueChanged="OnAnalogRtlOptionsChanged"/>
+                                </StackPanel>
+                            </Border>
 
                             <DockPanel Margin="0,0,0,6">
                                 <Button DockPanel.Dock="Right" Style="{StaticResource DarkButton}" Content="{Binding ClearList}" Padding="8,2" FontSize="10.5" Click="OnAnalogClearListClick"/>

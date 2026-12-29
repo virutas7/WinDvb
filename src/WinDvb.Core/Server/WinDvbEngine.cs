@@ -96,7 +96,7 @@ public sealed class WinDvbStatusSnapshot
 /// </summary>
 public sealed class WinDvbEngine : IDisposable
 {
-    public const string CurrentVersion = "4.3.1";
+    public const string CurrentVersion = "4.3.2";
 
     public RadioEngine Radio { get; } = new();
     public AnalogEngine Analog { get; } = new();
@@ -582,7 +582,7 @@ public sealed class WinDvbEngine : IDisposable
         lock (_devLock) return _device;
     }
 
-    public void StartAnalogTv(long freqHz, AnalogVideoStandard std, AnalogInputSource input, AudioMuxSource amux)
+    public void StartAnalogTv(long freqHz, AnalogVideoStandard std, AnalogInputSource input, AudioMuxSource amux, bool rtlAudioOnly = false)
     {
         StopRadio();
         StopScan();
@@ -601,12 +601,18 @@ public sealed class WinDvbEngine : IDisposable
         else if (dev is Rtl2832Device rtlDev)
         {
             _analogActive = true;
-            try { Analog.StartRtlExperimental(rtlDev, freqHz, std); }
+            try
+            {
+                if (rtlAudioOnly)
+                    Analog.StartRtlAudioOnly(rtlDev, freqHz, std);
+                else
+                    Analog.StartRtlExperimental(rtlDev, freqHz, std);
+            }
             catch { _analogActive = false; throw; }
         }
         else
         {
-            throw new NotSupportedException("Analog TV requires a Hauppauge HVR-900H (TM6010 / libusbK) or an RTL2832U dongle (experimental envelope beta).");
+            throw new NotSupportedException("Analog TV requires a Hauppauge HVR-900H (TM6010 / libusbK) or an RTL2832U dongle (experimental video/audio mode).");
         }
     }
 

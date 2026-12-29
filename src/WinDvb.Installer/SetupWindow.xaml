@@ -1,7 +1,7 @@
 <Window x:Class="WinDvb.Installer.SetupWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="WinDvb 4.3.1 Setup (Administrator)"
+        Title="WinDvb 4.3.2 Setup (Administrator)"
         Icon="windvb.ico"
         Width="748" Height="515"
         ResizeMode="NoResize"
@@ -100,7 +100,7 @@
                     </Border>
                     <TextBlock Text="WinDvb" FontSize="25" FontWeight="Bold" Foreground="#F1F5F9"/>
                     <Border CornerRadius="6" Padding="8,2.5" HorizontalAlignment="Left" Margin="0,6,0,14" Background="#13293D" BorderBrush="#22D3EE" BorderThickness="1">
-                        <TextBlock x:Name="SideVersionBadge" Text="v4.3.1 · RF Studio · x64" FontSize="11" FontWeight="SemiBold" Foreground="#67E8F9"/>
+                        <TextBlock x:Name="SideVersionBadge" Text="v4.3.2 · RF Studio · x64" FontSize="11" FontWeight="SemiBold" Foreground="#67E8F9"/>
                     </Border>
                     <TextBlock x:Name="SideBlurb" Text="Native Windows DVB-T TV, FM Stereo RDS &amp; DAB/DAB+ Radio Studio with WinUSB Driver Assistant."
                                Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" LineHeight="17.5"/>

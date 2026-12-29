@@ -384,15 +384,32 @@ public partial class MainWindow
             var std = GetSelectedAnalogStd();
             var input = GetSelectedAnalogInput();
             var amux = GetSelectedAnalogAudio();
+            bool rtlAudioOnly = RbRtlAudio?.IsChecked == true;
             _engine.Analog.SwapUv = ChkAnalogSwapUv.IsChecked == true;
+            ApplyAnalogRtlOptions();
             _engine.Analog.SetAudioVolume((float)(SldAnalogVol.Value / 100.0), _analogMuted);
             long hz = (long)Math.Round(mhz * 1_000_000.0);
 
-            ImgAnalogVideo.Visibility = Visibility.Visible;
-            TxtAnalogStandby.Text = $"Starting Analog TV @ {mhz:F2} MHz...";
-            TxtAnalogStandby.Visibility = Visibility.Visible;
-            await Task.Run(() => _engine.StartAnalogTv(hz, std, input, amux));
-            TxtAnalogStatus.Text = $"Active @ {mhz:F2} MHz ({AnalogChannelPlan.GetStandardLabel(std)})";
+            if (rtlAudioOnly)
+            {
+                long sndOff = AnalogChannelPlan.GetSoundOffsetHz(std, hz);
+                long sndHz = hz + sndOff;
+                string mod = AnalogChannelPlan.IsAmSound(std) ? "AM" : "FM";
+                ImgAnalogVideo.Visibility = Visibility.Collapsed;
+                TxtAnalogStandby.Text = $"🔊 TV Audio-Only Mode\nVision: {mhz:F2} MHz → Sound Carrier: {sndHz / 1_000_000.0:F2} MHz ({sndOff / 1_000_000.0:+0.0;-0.0} MHz {mod})\nSwitch back to Video (B/W) anytime.";
+                TxtAnalogStandby.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                ImgAnalogVideo.Visibility = Visibility.Visible;
+                TxtAnalogStandby.Text = $"Starting Analog TV @ {mhz:F2} MHz...";
+                TxtAnalogStandby.Visibility = Visibility.Visible;
+            }
+
+            await Task.Run(() => _engine.StartAnalogTv(hz, std, input, amux, rtlAudioOnly));
+            TxtAnalogStatus.Text = rtlAudioOnly
+                ? $"Audio-Only @ {(hz + AnalogChannelPlan.GetSoundOffsetHz(std, hz)) / 1_000_000.0:F2} MHz ({AnalogChannelPlan.GetStandardLabel(std)})"
+                : $"Active @ {mhz:F2} MHz ({AnalogChannelPlan.GetStandardLabel(std)})";
         }
         catch (Exception ex)
         {
@@ -401,6 +418,35 @@ public partial class MainWindow
             MessageBox.Show(ex.Message, "WinDvb Analog TV", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { _hwBusy = false; }
+    }
+
+    private void OnRtlOutputModeChanged(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || !_analogUiInit) return;
+        if (_engine.Analog.IsActive && !_engine.Analog.IsScanning && !_hwBusy)
+        {
+            string raw = (TxtAnalogFreq.Text ?? "471.25").Trim().Replace(',', '.');
+            if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double mhz))
+                mhz = 471.25;
+            StartAnalogFrequency(Math.Clamp(mhz, 42.0, 864.0));
+        }
+    }
+
+    private void ApplyAnalogRtlOptions()
+    {
+        _engine.Analog.RtlInvertVideo = ChkAnalogInvert?.IsChecked == true;
+        _engine.Analog.RtlLineScope = ChkAnalogScope?.IsChecked == true;
+        _engine.Analog.RtlNoiseReduction = ChkAnalogNr?.IsChecked == true;
+        double hh = SldAnalogHHold?.Value ?? 0.0;
+        _engine.Analog.RtlHHoldPct = hh;
+        if (TxtAnalogHHold != null)
+            TxtAnalogHHold.Text = $"{hh:+0.00;-0.00;0.00}%";
+    }
+
+    private void OnAnalogRtlOptionsChanged(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || !_analogUiInit) return;
+        ApplyAnalogRtlOptions();
     }
 
     private async void OnAnalogStopClick(object sender, RoutedEventArgs e)
@@ -584,11 +630,17 @@ public partial class MainWindow
             return;
         }
         var a = _engine.Analog.GetSnapshot();
-        TxtAnalogResFps.Text = a.Active ? $"{a.Width}×{a.Height} · {a.Fps:F1} FPS" : "IDLE";
+        TxtAnalogResFps.Text = a.Mode switch
+        {
+            AnalogCaptureMode.RtlExperimentalAudioOnly => $"{a.SoundCarrierHz / 1_000_000.0:F2} MHz · {a.SoundModulation}",
+            _ when a.Active => $"{a.Width}×{a.Height} · {a.Fps:F1} FPS",
+            _ => "IDLE"
+        };
         TxtAnalogModeBadge.Text = a.Mode switch
         {
             AnalogCaptureMode.Tm6010Hardware => "TM6010 HW COLOR",
-            AnalogCaptureMode.RtlExperimentalEnvelope => "RTL ENVELOPE BETA",
+            AnalogCaptureMode.RtlExperimentalEnvelope => "RTL B/W VIDEO",
+            AnalogCaptureMode.RtlExperimentalAudioOnly => "RTL TV AUDIO",
             _ => "STANDBY"
         };
         SetAnalogLed(DotAnalogH, PillAnalogH, a.HSyncLock);

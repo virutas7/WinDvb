@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0ea5e9?style=for-the-badge&labelColor=0f172a)](https://virutas7.github.io/WinDvb/)
 [![License](https://img.shields.io/badge/License-GPL--3.0-f59e0b?style=for-the-badge&labelColor=0f172a)](LICENSE)
 
-[**Download Setup v4.3.1 (x64)**](https://github.com/virutas7/WinDvb/releases/download/v4.3.1/WinDvb-Setup-4.3.1.exe) &nbsp;·&nbsp; [**Portable ZIP (x64)**](https://github.com/virutas7/WinDvb/releases/download/v4.3.1/WinDvb-4.3.1-win-x64.zip) &nbsp;·&nbsp; [**Official Website**](https://virutas7.github.io/WinDvb/) &nbsp;·&nbsp; [**Changelog**](CHANGELOG.md) &nbsp;·&nbsp; [**AGENTS.md**](AGENTS.md) &nbsp;·&nbsp; [**Android PR #84**](https://github.com/signalwareltd/AndroidDvbDriver/pull/84)
+[**Download Setup v4.3.2 (x64)**](https://github.com/virutas7/WinDvb/releases/download/v4.3.2/WinDvb-Setup-4.3.2.exe) &nbsp;·&nbsp; [**Portable ZIP (x64)**](https://github.com/virutas7/WinDvb/releases/download/v4.3.2/WinDvb-4.3.2-win-x64.zip) &nbsp;·&nbsp; [**Official Website**](https://virutas7.github.io/WinDvb/) &nbsp;·&nbsp; [**Changelog**](CHANGELOG.md) &nbsp;·&nbsp; [**AGENTS.md**](AGENTS.md) &nbsp;·&nbsp; [**Android PR #84**](https://github.com/signalwareltd/AndroidDvbDriver/pull/84)
 
 </div>
 
@@ -63,7 +63,7 @@ flowchart LR
 
 ---
 
-## Key Features (`v4.3.1`)
+## Key Features (`v4.3.2`)
 
 | Module | Highlights |
 | :--- | :--- |
@@ -96,7 +96,7 @@ flowchart LR
 
 ## Quick Start
 
-1. **Install WinDvb:** Download and run [**`WinDvb-Setup-4.3.1.exe`**](https://github.com/virutas7/WinDvb/releases/download/v4.3.1/WinDvb-Setup-4.3.1.exe) (or extract the portable [**`WinDvb-4.3.1-win-x64.zip`**](https://github.com/virutas7/WinDvb/releases/download/v4.3.1/WinDvb-4.3.1-win-x64.zip)).
+1. **Install WinDvb:** Download and run [**`WinDvb-Setup-4.3.2.exe`**](https://github.com/virutas7/WinDvb/releases/download/v4.3.2/WinDvb-Setup-4.3.2.exe) (or extract the portable [**`WinDvb-4.3.2-win-x64.zip`**](https://github.com/virutas7/WinDvb/releases/download/v4.3.2/WinDvb-4.3.2-win-x64.zip)).
 2. **1-Click Auto Driver Setup (No Zadig):** In Setup Step 3 (or inside the app via **USB Driver**), click **Auto-Install Driver**. WinDvb automatically installs **WinUSB** (RTL2832/MyGica/AF9035) or embedded **`libusbK v3.1.0.0`** (Hauppauge HVR-900H / TM6010) with a live progress bar.
 3. **DirectShow / UVC capture sticks:** Plug in EasyCAP, USB-Live2, EM28xx, or CX231xx devices and open **Analog → DirectShow / UVC** — no driver swap required.
 4. **Connect & Explore:** Click **Connect**, scan your region for **DVB-T TV**, open **Radio** for FM RDS / DAB+ / ISDB-T 1-Seg, or use **Analog** for color PAL/SECAM/NTSC capture.
@@ -116,7 +116,7 @@ dotnet build WinDvb.sln -c Release
 .\src\WinDvb.App\bin\Release\net8.0-windows\WinDvb.exe --test-hvr900h
 ```
 
-*Note for source-only builds:* `VideoLAN.LibVLC.Windows 3.0.24` omits `libdshow_plugin.dll`. Both official v4.3.1 release packages already bundle the matching official VLC `3.0.24` x64 `libdshow_plugin.dll`; if building locally and using DirectShow capture, copy it from a matching VLC `3.0.24` installation into `libvlc\win-x64\plugins\access\`.
+*Note for source-only builds:* `VideoLAN.LibVLC.Windows 3.0.24` omits `libdshow_plugin.dll`. Both official v4.3.2 release packages already bundle the matching official VLC `3.0.24` x64 `libdshow_plugin.dll`; if building locally and using DirectShow capture, copy it from a matching VLC `3.0.24` installation into `libvlc\win-x64\plugins\access\`.
 
 <details>
 <summary><b>Under the Hood: Why the RTL-SDR Blog V4 Works Here</b></summary>
