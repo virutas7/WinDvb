@@ -283,8 +283,14 @@ public partial class App : Application
                 using var rtl = new WinDvb.Core.Drivers.Rtl28xx.Rtl2832Device(rtlInfo);
                 rtl.Open();
                 bool biasSafe = rtl.BiasTeeSafelyOff;
-                lines.Add($"[{(biasSafe ? "PASS" : "FAIL")}] RTL Open & Bias-T Safety: {rtl.DebugInfo} BiasTeeSafelyOff={biasSafe}");
+                lines.Add($"[{(biasSafe ? "PASS" : "FAIL")}] RTL Open & Bias-T Safety: {rtl.DebugInfo} {rtl.ReadGpioDiagnostics()}");
                 allOk = biasSafe;
+
+                // 0) Real DVB-T Tune Bias-T safety check
+                rtl.Tune(530_000_000L, 8_000_000, DeliverySystem.DVBT);
+                bool dvbBiasSafe = rtl.BiasTeeSafelyOff;
+                lines.Add($"[{(dvbBiasSafe ? "PASS" : "FAIL")}] RTL DVB-T Tune (530 MHz) Bias-T Safety: {rtl.ReadGpioDiagnostics()}");
+                allOk &= dvbBiasSafe;
 
                 using var analog = new AnalogEngine();
                 byte[]? lastFrame = null;
@@ -354,6 +360,12 @@ public partial class App : Application
                 bool scanOk = !scanSnap.Scanning && scanSnap.ScanPct == 100;
                 lines.Add($"[{(scanOk ? "PASS" : "FAIL")}] Live RTL Analog Scan (5 PAL-B/G presets): pct={scanSnap.ScanPct}% found={scanSnap.FoundCount} elapsed={sw.Elapsed.TotalSeconds:F2}s text='{scanSnap.ScanText}'");
                 allOk &= scanOk;
+
+                // 5) Exit SDR back to DVB-T and verify GPIO0 remains actively driven LOW
+                rtl.ExitSdrModeToDvbt();
+                bool postBiasSafe = rtl.BiasTeeSafelyOff;
+                lines.Add($"[{(postBiasSafe ? "PASS" : "FAIL")}] RTL Exit SDR->DVB-T Bias-T Safety: {rtl.ReadGpioDiagnostics()}");
+                allOk &= postBiasSafe;
             }
         }
         catch (Exception ex)

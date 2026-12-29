@@ -28,6 +28,7 @@ public sealed class Rtl2832Device : IDvbDevice
 
     private const int SYS_DEMOD_CTL = 0x3000;
     private const int SYS_GPIO_OUT_VAL = 0x3001;
+    private const int SYS_GPIO_IN = 0x3002;
     private const int SYS_GPIO_OUT_EN = 0x3003;
     private const int SYS_GPIO_DIR = 0x3004;
     private const int SYS_DEMOD_CTL1 = 0x300B;
@@ -140,7 +141,13 @@ public sealed class Rtl2832Device : IDvbDevice
                 if (TryReadEepromStrings(_usb, out string eM, out string eP, out _))
                 {
                     if (eM == "RTLSDRBlog" && eP == "Blog V4")
+                    {
                         _isBlogV4 = true;
+                        // Undo generic DVB-T GPIO3/GPIO6 output writes if PowerControl ran before V4 detection
+                        WrRegMask(SYS_GPIO_OUT_VAL, 0x00, 0x08);
+                        WrRegMask(SYS_GPIO_OUT_EN, 0x00, 0x48);
+                        EnsureBiasTeeOff();
+                    }
                 }
             }
 
@@ -171,6 +178,7 @@ public sealed class Rtl2832Device : IDvbDevice
 
             InitDvbtDemod();
             _tuner.Init();
+            EnsureBiasTeeOff();
             InitUsbStreaming();
             _usb.ConfigureBulkPipe(0x81, 500);
             _opened = true;
@@ -221,6 +229,7 @@ public sealed class Rtl2832Device : IDvbDevice
                 throw new IOException($"Tuner PLL failed to lock at {frequencyHz / 1_000_000.0:F2} MHz.");
 
             SetDemodParams(_tuner.IfFrequencyHz, bandwidthHz);
+            EnsureBiasTeeOff();
             _usb.ResetBulkPipe(0x81);
         }
     }
@@ -330,6 +339,7 @@ public sealed class Rtl2832Device : IDvbDevice
         _tuner.Init();
         SetIfFreqSdr(3_570_000L);
         SetSampleRateSdr(sampleRateHz);
+        EnsureBiasTeeOff();
 
         // Unstall USB EPA and flush bulk pipe
         WrReg(USB_EPA_CTL, [0x00, 0x00]);
@@ -351,6 +361,7 @@ public sealed class Rtl2832Device : IDvbDevice
             SetGpioOutputBit(5, true);
         InitDvbtDemod();
         _tuner.Init();
+        EnsureBiasTeeOff();
         InitUsbStreaming();
         _usb.ResetBulkPipe(0x81);
         _inSdrMode = false;
@@ -533,10 +544,30 @@ public sealed class Rtl2832Device : IDvbDevice
 
     private void EnsureBiasTeeOff()
     {
-        WrRegMask(SYS_GPIO_OUT_VAL, 0x00, 0x01);
-        WrRegMask(SYS_GPIO_OUT_EN, 0x00, 0x01);
-        WrRegMask(SYS_GPIO_DIR, 0x01, 0x01);
-        BiasTeeSafelyOff = (RdReg(SYS_GPIO_OUT_VAL) & 0x01) == 0 && (RdReg(SYS_GPIO_OUT_EN) & 0x01) == 0;
+        // Actively drive GPIO0 LOW (0V) as output — matches rtlsdr_set_bias_tee(dev, 0) in librtlsdr.c.
+        // Leaving GPIO0 Hi-Z (GPOE=0, GPD=1) allows the RTL-SDR Blog V4 Bias-T (4.5V DC) switch to float/latch ON.
+        WrRegMask(SYS_GPIO_DIR, 0x00, 0x01);     // GPIO0 = output
+        WrRegMask(SYS_GPIO_OUT_EN, 0x01, 0x01);  // GPIO0 output enabled
+        WrRegMask(SYS_GPIO_OUT_VAL, 0x00, 0x01); // GPIO0 = 0V LOW (Bias-T strictly OFF)
+        int gpo = RdReg(SYS_GPIO_OUT_VAL);
+        int gpoe = RdReg(SYS_GPIO_OUT_EN);
+        int gpd = RdReg(SYS_GPIO_DIR);
+        // Note: on RTL2832U, SYS_GPIO_IN (GPI) does not mirror pins configured as outputs,
+        // so verify output-driver registers directly: GPD[0]=0 (output), GPOE[0]=1 (enabled), GPO[0]=0 (0V LOW).
+        BiasTeeSafelyOff = (gpo & 0x01) == 0 && (gpoe & 0x01) != 0 && (gpd & 0x01) == 0;
+    }
+
+    public string ReadGpioDiagnostics()
+    {
+        lock (_ioLock)
+        {
+            if (_usb == null) return "USB closed";
+            int gpo = RdReg(SYS_GPIO_OUT_VAL);
+            int gpi = RdReg(SYS_GPIO_IN);
+            int gpoe = RdReg(SYS_GPIO_OUT_EN);
+            int gpd = RdReg(SYS_GPIO_DIR);
+            return $"GPO=0x{gpo:X2} GPI=0x{gpi:X2} GPOE=0x{gpoe:X2} GPD=0x{gpd:X2} BiasTeeSafelyOff={BiasTeeSafelyOff}";
+        }
     }
 
     internal void SetGpioOutputBit(int gpio, bool high)
@@ -552,22 +583,35 @@ public sealed class Rtl2832Device : IDvbDevice
     {
         if (on)
         {
-            WrRegMask(SYS_GPIO_OUT_VAL, 0x08, 0x18);
+            if (!_isBlogV4)
+                WrRegMask(SYS_GPIO_OUT_VAL, 0x08, 0x18);
             WrRegMask(SYS_DEMOD_CTL1, 0x00, 0x10);
             WrRegMask(SYS_DEMOD_CTL, 0x80, 0x80);
             WrRegMask(SYS_DEMOD_CTL, 0x20, 0x20);
             WrReg(USB_EPA_CTL, [0x00, 0x00]);
             WrRegMask(SYS_DEMOD_CTL, 0x48, 0x48);
-            WrRegMask(SYS_GPIO_DIR, 0x00, 0x40);
-            WrRegMask(SYS_GPIO_OUT_EN, 0x48, 0x48);
+            if (!_isBlogV4)
+            {
+                WrRegMask(SYS_GPIO_DIR, 0x00, 0x40);
+                WrRegMask(SYS_GPIO_OUT_EN, 0x48, 0x48);
+            }
+            else
+            {
+                // Clear any stale latched GPIO3/GPIO6 output state left by previous runs/drivers
+                WrRegMask(SYS_GPIO_OUT_VAL, 0x00, 0x08);
+                WrRegMask(SYS_GPIO_OUT_EN, 0x00, 0x48);
+                EnsureBiasTeeOff();
+            }
             Thread.Sleep(25);
         }
         else
         {
-            WrRegMask(SYS_GPIO_OUT_VAL, 0x10, 0x10);
+            if (!_isBlogV4)
+                WrRegMask(SYS_GPIO_OUT_VAL, 0x10, 0x10);
             WrRegMask(SYS_DEMOD_CTL, 0x00, 0x80);
             WrReg(USB_EPA_CTL, [0x10, 0x02]);
             WrRegMask(SYS_DEMOD_CTL, 0x00, 0x48);
+            EnsureBiasTeeOff();
         }
     }
 
@@ -753,6 +797,7 @@ public sealed class Rtl2832Device : IDvbDevice
             try { _tuner?.Standby(); } catch { }
             try { EnsureBiasTeeOff(); } catch { }
             try { PowerControl(false); } catch { }
+            try { EnsureBiasTeeOff(); } catch { }
             _opened = false;
         }
         _usb?.Dispose();

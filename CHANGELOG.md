@@ -4,6 +4,16 @@ All notable changes to **WinDvb** are documented in this file.
 
 ---
 
+## [4.3.3] — 2026-12-29 — Critical Hardware Safety Hotfix: RTL-SDR Blog V4 Bias-T (GPIO0) Active-LOW Fix
+
+### Critical Hardware Safety Fix
+- **Fixed RTL-SDR Blog V4 4.5V Bias-T (`GPIO0`) Turning ON in TV Mode (`Rtl2832Device.cs`):** Previously, `EnsureBiasTeeOff()` left RTL2832U `GPIO0` in Hi-Z input mode (`GPOE=0, GPD=1`) instead of actively driving `GPIO0` to `0V` LOW as an output (`GPD=0, GPOE=1, GPO=0`, matching `rtlsdr_set_bias_tee(dev, 0)` in `rtlsdrblog/rtl-sdr-blog`), which allowed the RTL-SDR Blog V4 4.5V DC Bias-T (and its red SMA LED) to activate during TV viewing. Verified live on physical RTL-SDR Blog V4 hardware — red Bias-T LED stays **100% OFF**.
+- **Removed Legacy `GPIO3`/`GPIO6` Writes on Blog V4 (`Rtl2832Device.cs`):** `PowerControl()` no longer drives generic DVB-T `GPIO3`/`GPIO6` pins on RTL-SDR Blog V4 devices and explicitly clears any stale latched `GPIO3`/`GPIO6` output state left by previous runs or drivers.
+- **Continuous Lifecycle Re-Assertion & Diagnostics (`Rtl2832Device.cs`, `App.xaml.cs`):** Re-asserts `EnsureBiasTeeOff()` after `Open()`, `Tune()`, `EnterSdrModeCore()`, `ExitSdrModeToDvbtCore()`, and `Dispose()`. Added `ReadGpioDiagnostics()` and live `GPO/GPI/GPOE/GPD` checks covering `Open`, DVB-T `Tune (530 MHz)`, and `Exit SDR->DVB-T` in `--test-rtl-analog`.
+- **Direct Output-Register Verification:** Updated `BiasTeeSafelyOff` to check `GPO[0]=0 && GPOE[0]=1 && GPD[0]=0` (on RTL2832U, `GPI`/`0x3002` does not mirror pins configured as outputs).
+
+---
+
 ## [4.3.2] — 2026-12-29 — Analog TV Video/Audio Switch, Line Waveform Oscilloscope & Temporal Denoise
 
 ### New Analog TV Features (RTL2832U / Blog V4)
